@@ -1,0 +1,460 @@
+import { Tema } from "tema.slint";
+import { Tasto, TastoSecondario, Filtro, Interruttore, Cursore, CampoNumero, Segmenti, Tendina } from "componenti.slint";
+import { Preferenze, Formato } from "preferenze.slint";
+
+component Pannello inherits Rectangle {
+    in property <string> titolo;
+    in property <string> nota;
+    in property <image> icona;
+    border-radius: Tema.raggio-scheda;
+    border-width: 1px;
+    border-color: Tema.linea;
+    background: Tema.pannello;
+    VerticalLayout {
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 9px;
+            VerticalLayout { alignment: center; Image { width: 15px; height: 15px; source: root.icona; colorize: Tema.accento; } }
+            Text { horizontal-stretch: 1; text: root.titolo; color: Tema.testo; font-size: Tema.marchio; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.nota; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
+        }
+        @children
+    }
+}
+
+component Riga inherits Rectangle {
+    in property <string> nome;
+    in property <string> nota;
+    in property <bool> attiva: true;
+    in property <bool> avviso;
+    Rectangle { x: 1px; y: 0; width: parent.width - 2px; height: 1px; background: Tema.linea; }
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 20px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.nome; color: root.attiva ? Tema.testo : Tema.spento-testo; font-weight: 600; }
+            Text { text: root.nota; color: !root.attiva ? Tema.spento-testo : root.avviso ? Tema.preferita : Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            @children
+        }
+    }
+}
+
+component Barra inherits Rectangle {
+    in property <float> parte;
+    in property <color> tinta: Tema.accento;
+    height: 6px;
+    border-radius: 3px;
+    background: Tema.controllo-sopra;
+    Rectangle { x: 0; width: parent.width * clamp(root.parte, 0, 1); border-radius: 3px; background: root.tinta; }
+}
+
+export component Impostazioni inherits Rectangle {
+    callback avvisa(string);
+
+    init => { Preferenze.elenca-microfoni(); }
+
+    property <int> sezione: 0;
+    // Quale scorciatoia aspetta i tasti, -1 = nessuna.
+    property <int> in-ascolto: -1;
+    property <[string]> risoluzioni: ["720p", "1080p", "1440p", "4K"];
+    property <[int]> fotogrammi: [30, 60, 120];
+    property <[string]> nomi-tasti: ["Salva clip", "Copia l'ultima per Discord", "Registra", "Microfono", "Aggiungi segnalibro"];
+    property <[string]> tasti-iniziali: ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
+
+    // Stessi conti del disegno: megabit al secondo di video e audio.
+    property <[float]> peso-qualita: [8, 16, 28];
+    property <[float]> peso-risoluzione: [0.55, 1, 1.65, 2.8];
+    property <[float]> peso-fotogrammi: [0.65, 1, 1.55];
+    property <float> video: root.peso-qualita[Preferenze.qualita] * root.peso-risoluzione[Preferenze.risoluzione] * root.peso-fotogrammi[Preferenze.fps];
+    property <float> al-secondo: (root.video + 0.19 + (Preferenze.microfono && Preferenze.tracce-separate ? 0.13 : 0)) / 8;
+    property <float> stima: root.al-secondo * Preferenze.durata;
+    property <bool> troppa-ram: Preferenze.posizione == 1 && root.stima >= 1500;
+
+    pure function gia-usata(i: int) -> int {
+        return i != 0 && Preferenze.tasti[0] == Preferenze.tasti[i] ? 0
+            : i != 1 && Preferenze.tasti[1] == Preferenze.tasti[i] ? 1
+            : i != 2 && Preferenze.tasti[2] == Preferenze.tasti[i] ? 2
+            : i != 3 && Preferenze.tasti[3] == Preferenze.tasti[i] ? 3
+            : i != 4 && Preferenze.tasti[4] == Preferenze.tasti[i] ? 4 : -1;
+    }
+    function vai(i: int) {
+        root.sezione = i;
+        scorri.content-y = -clamp((i == 0 ? replay.y : i == 1 ? video-qualita.y : i == 2 ? audio.y : i == 3 ? automatiche.y : i == 4 ? scorciatoie.y : sistema.y) - 14px, 0px, max(0px, scorri.content-height - scorri.height));
+    }
+
+    ascolto := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (root.in-ascolto < 0) {
+                return reject;
+            }
+            if (e.text == Key.Escape) {
+                root.in-ascolto = -1;
+                return accept;
+            }
+            if (e.text == Key.Control || e.text == Key.Alt || e.text == Key.Shift || e.text == Key.Meta || e.text == Key.AltGr || e.text == Key.ControlR || e.text == Key.ShiftR || e.text == Key.MetaR) {
+                return accept;
+            }
+            if (Preferenze.combinazione(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) == "") {
+                root.avvisa("Usa Ctrl o Alt con una lettera o un numero, oppure un tasto F");
+                return accept;
+            }
+            Preferenze.tasti[root.in-ascolto] = Preferenze.combinazione(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift);
+            Preferenze.cambiate();
+            root.in-ascolto = -1;
+            return accept;
+        }
+        changed has-focus => { if (!self.has-focus) { root.in-ascolto = -1; } }
+    }
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        Rectangle {
+            height: 57px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: Tema.margine;
+                padding-right: Tema.margine;
+                spacing: 6px;
+                for nome[i] in ["Replay", "Video", "Audio", "Clip automatiche", "Scorciatoie", "Sistema e archivio"]: Filtro {
+                    testo: nome;
+                    scelto: root.sezione == i;
+                    premuto => { root.vai(i); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Le modifiche si applicano subito";
+                    color: Tema.tenue;
+                    font-size: Tema.piccolo;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        scorri := Flickable {
+            vertical-stretch: 1;
+            flicked => {
+                root.sezione = -self.content-y >= self.content-height - self.height - 2px ? 5
+                    : -self.content-y > scorciatoie.y - 80px ? 4
+                    : -self.content-y > automatiche.y - 80px ? 3
+                    : -self.content-y > audio.y - 80px ? 2
+                    : -self.content-y > video-qualita.y - 80px ? 1 : 0;
+            }
+            VerticalLayout {
+                property <length> bordo: max(Tema.margine, (root.width - 860px) / 2);
+                width: scorri.width;
+                padding-left: self.bordo;
+                padding-right: self.bordo;
+                padding-top: 18px;
+                padding-bottom: 24px;
+                spacing: 14px;
+                alignment: start;
+                HorizontalLayout {
+                    Text { horizontal-stretch: 1; text: "Impostazioni"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; }
+                    Text {
+                        text: "Replay: " + Formato.durata(Preferenze.durata) + (Preferenze.posizione == 0 ? " su disco" : " in RAM") + "  ·  " + root.risoluzioni[Preferenze.risoluzione] + "  ·  " + root.fotogrammi[Preferenze.fps] + " fps";
+                        color: Tema.tenue;
+                        font-size: Tema.piccolo;
+                        vertical-alignment: center;
+                    }
+                }
+
+                replay := Pannello {
+                    titolo: "Replay";
+                    nota: "Da 15 s a 10 min";
+                    icona: @image-url("immagini/replay.svg");
+                    Rectangle {
+                        Rectangle { x: 1px; y: 0; width: parent.width - 2px; height: 1px; background: Tema.linea; }
+                        VerticalLayout {
+                            padding: 12px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "Durata del replay"; color: Tema.testo; font-weight: 600; }
+                                    Text { text: "Quanto viene salvato quando premi " + Preferenze.tasti[0]; color: Tema.tenue; font-size: Tema.piccolo; }
+                                }
+                                Text { text: Formato.durata(Preferenze.durata); color: Tema.accento; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                            }
+                            Cursore { descrizione: "Durata del replay in secondi"; minimo: 15; massimo: 600; passo: 15; valore <=> Preferenze.durata; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                for s in [15, 30, 60, 120, 300, 600]: Filtro {
+                                    height: 28px;
+                                    testo: Formato.durata(s);
+                                    scelto: Preferenze.durata == s;
+                                    premuto => { Preferenze.durata = s; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                    Riga {
+                        nome: "Posizione del replay";
+                        nota: "Dove tenere gli ultimi secondi mentre giochi";
+                        Segmenti { descrizione: "Posizione del replay"; voci: ["Su disco", "In RAM"]; scelta <=> Preferenze.posizione; }
+                    }
+                    VerticalLayout {
+                        padding: 16px;
+                        padding-top: 4px;
+                        Rectangle {
+                            border-radius: Tema.raggio;
+                            border-width: 1px;
+                            border-color: root.troppa-ram ? Tema.preferita-linea : Tema.linea;
+                            background: root.troppa-ram ? Tema.preferita-fondo : Tema.scheda;
+                            HorizontalLayout {
+                                padding: 10px;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: root.troppa-ram ? @image-url("immagini/attenzione.svg") : @image-url("immagini/info.svg"); colorize: root.troppa-ram ? Tema.preferita : Tema.tenue; } }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.troppa-ram ? "Consumo elevato in RAM: valuta una durata minore o il replay su disco."
+                                        : Preferenze.posizione == 1 ? "Consumo stimato in RAM: nessuna scrittura continua su disco mentre giochi."
+                                        : "Spazio temporaneo su disco: scrittura media di circa " + Formato.decimale(root.al-secondo) + " MB/s.";
+                                    color: root.troppa-ram ? Tema.attenzione-titolo : Tema.tenue;
+                                    font-size: Tema.piccolo;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                Text { text: root.stima >= 1024 ? Formato.mb(root.stima) : round(root.stima) + " MB"; color: root.troppa-ram ? Tema.preferita : Tema.testo; font-size: Tema.marchio; font-weight: 700; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+
+                video-qualita := Pannello {
+                    titolo: "Video e qualità";
+                    nota: "Circa " + Formato.decimale(root.video) + " Mbps";
+                    icona: @image-url("immagini/video.svg");
+                    Riga {
+                        nome: "Sorgente";
+                        nota: "Con la finestra del gioco non si registra nulla fuori dal gioco";
+                        Tendina { width: 270px; descrizione: "Sorgente"; voci: Preferenze.sorgenti; scelta <=> Preferenze.sorgente; }
+                    }
+                    Riga {
+                        nome: "Risoluzione";
+                        nota: "Dimensione video delle clip";
+                        Segmenti { descrizione: "Risoluzione"; voci: root.risoluzioni; scelta <=> Preferenze.risoluzione; }
+                    }
+                    Riga {
+                        nome: "Fotogrammi al secondo";
+                        nota: "60 fps bilancia fluidità e dimensione del file";
+                        Segmenti { descrizione: "Fotogrammi al secondo"; voci: ["30 fps", "60 fps", "120 fps"]; scelta <=> Preferenze.fps; }
+                    }
+                    Riga {
+                        nome: "Qualità";
+                        nota: "Più dettaglio nell'immagine, più spazio occupato";
+                        Segmenti { descrizione: "Qualità"; voci: ["Bassa", "Media", "Alta"]; scelta <=> Preferenze.qualita; }
+                    }
+                    Riga {
+                        nome: "Limite dimensione per Discord";
+                        nota: "Peso massimo usato da Copia per Discord";
+                        CampoNumero { descrizione: "Limite per Discord in MB"; minimo: 5; unita: "MB"; valore <=> Preferenze.limite-discord; }
+                    }
+                }
+
+                audio := Pannello {
+                    titolo: "Audio";
+                    nota: Preferenze.microfono ? "Microfono attivo" : "Microfono spento";
+                    icona: @image-url("immagini/microfono.svg");
+                    Riga {
+                        nome: "Microfono";
+                        nota: "Registra la voce insieme all'audio del gioco";
+                        Interruttore { descrizione: "Microfono"; acceso <=> Preferenze.microfono; }
+                    }
+                    Riga {
+                        attiva: Preferenze.microfono;
+                        nome: "Dispositivo microfono";
+                        nota: "Ingresso audio usato per la voce";
+                        Tendina { width: 320px; attivo: Preferenze.microfono; descrizione: "Dispositivo microfono"; voci: Preferenze.dispositivi; scelta <=> Preferenze.dispositivo; }
+                    }
+                    Riga {
+                        attiva: Preferenze.microfono;
+                        nome: "Tracce separate";
+                        nota: "Salva gioco e microfono su due tracce distinte nel file";
+                        Interruttore { attivo: Preferenze.microfono; descrizione: "Tracce separate"; acceso <=> Preferenze.tracce-separate; }
+                    }
+                }
+
+                automatiche := Pannello {
+                    titolo: "Clip automatiche";
+                    nota: Preferenze.automatiche ? "Attive" : "Spente";
+                    icona: @image-url("immagini/automatica.svg");
+                    Riga {
+                        nome: "Clip automatiche";
+                        nota: "Salva una clip da sola quando succede qualcosa, con il replay acceso";
+                        Interruttore { descrizione: "Clip automatiche"; acceso <=> Preferenze.automatiche; }
+                    }
+                    Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: "Uccisioni";
+                        nota: "Le tue uccisioni, da sole o di fila";
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Uccisioni"; acceso <=> Preferenze.uccisioni; }
+                    }
+                    if Preferenze.automatiche && Preferenze.uccisioni: Riga {
+                        nome: "Uccisioni di fila";
+                        nota: "Quante ne servono perché nasca una clip";
+                        Segmenti { descrizione: "Uccisioni di fila"; voci: ["1", "2", "3", "4", "5"]; scelta <=> Preferenze.uccisioni-minime; }
+                    }
+                    Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: "Vittorie";
+                        nota: "La fine di una partita vinta";
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Vittorie"; acceso <=> Preferenze.vittorie; }
+                    }
+                    Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: "Gol";
+                        nota: "I tuoi gol in Rocket League";
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Gol"; acceso <=> Preferenze.gol; }
+                    }
+                    Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: "Momenti speciali";
+                        nota: "I più rari, come ace, furti e progressi";
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Momenti speciali"; acceso <=> Preferenze.speciali; }
+                    }
+                    Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: "Morti";
+                        nota: "Anche quando a perdere sei tu";
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Morti"; acceso <=> Preferenze.morti; }
+                    }
+                    for g in Preferenze.giochi-automatici: Riga {
+                        attiva: Preferenze.automatiche;
+                        nome: g.nome;
+                        nota: !g.permesso ? "Nessuna modifica al gioco"
+                            : g.acceso ? "Ciak ha cambiato una sua impostazione: spegnendo torna com'era"
+                            : "Serve il tuo permesso: Ciak cambia una sua impostazione";
+                        Interruttore {
+                            attivo: Preferenze.automatiche;
+                            descrizione: "Clip automatiche in " + g.nome;
+                            acceso: g.acceso;
+                            cambiato => { Preferenze.gioco-automatico(g.id, self.acceso); }
+                        }
+                    }
+                }
+
+                scorciatoie := Pannello {
+                    titolo: "Scorciatoie";
+                    nota: root.in-ascolto >= 0 ? "Esc per annullare" : "Premi una scorciatoia per cambiarla";
+                    icona: @image-url("immagini/tastiera.svg");
+                    for spiega[i] in ["Salva gli ultimi secondi del replay", "Prepara l'ultima clip entro il limite impostato", "Avvia o ferma una registrazione manuale", "Attiva o silenzia il microfono mentre giochi", "Segna il momento nelle registrazioni lunghe"]: Riga {
+                        nome: root.nomi-tasti[i];
+                        avviso: root.gia-usata(i) >= 0;
+                        nota: self.avviso ? "Stessi tasti di “" + root.nomi-tasti[root.gia-usata(i)] + "”: scegline altri" : spiega;
+                        Tasto {
+                            property <bool> aspetta: root.in-ascolto == i;
+                            width: 140px;
+                            descrizione: "Scorciatoia " + root.nomi-tasti[i] + ": " + Preferenze.tasti[i];
+                            testo: self.aspetta ? "Premi i tasti..." : Preferenze.tasti[i];
+                            peso: 700;
+                            fondo: self.aspetta ? Tema.accento-fondo : Tema.controllo;
+                            fondo-sopra: self.aspetta ? Tema.accento-fondo : Tema.controllo-sopra;
+                            orlo: self.aspetta ? Tema.accento : parent.avviso ? Tema.preferita-linea : Tema.linea;
+                            inchiostro: self.aspetta ? Tema.accento : Tema.testo;
+                            inchiostro-sopra: self.inchiostro;
+                            premuto => {
+                                if (self.aspetta) {
+                                    root.in-ascolto = -1;
+                                } else {
+                                    ascolto.focus();
+                                    root.in-ascolto = i;
+                                }
+                            }
+                        }
+                    }
+                    if Preferenze.tasti[0] != root.tasti-iniziali[0] || Preferenze.tasti[1] != root.tasti-iniziali[1] || Preferenze.tasti[2] != root.tasti-iniziali[2] || Preferenze.tasti[3] != root.tasti-iniziali[3] || Preferenze.tasti[4] != root.tasti-iniziali[4]: HorizontalLayout {
+                        padding: 12px;
+                        padding-top: 4px;
+                        padding-right: 16px;
+                        alignment: end;
+                        Tasto {
+                            testo: "Ripristina predefiniti";
+                            premuto => {
+                                Preferenze.tasti = ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
+                                Preferenze.cambiate();
+                                root.in-ascolto = -1;
+                            }
+                        }
+                    }
+                }
+
+                sistema := Pannello {
+                    titolo: "Sistema e archivio";
+                    nota: Formato.decimale(Preferenze.spazio-usato) + " / " + Preferenze.spazio-massimo + " GB usati";
+                    icona: @image-url("immagini/cartella.svg");
+                    Riga {
+                        nome: "Avvio con Windows";
+                        nota: "Apri l'icona vicino all'orologio all'accesso";
+                        Interruttore { descrizione: "Avvio con Windows"; acceso <=> Preferenze.avvio; }
+                    }
+                    Riga {
+                        nome: "Notifica";
+                        nota: "Mostra un avviso quando una clip viene salvata";
+                        Interruttore { descrizione: "Notifica"; acceso <=> Preferenze.notifica; }
+                    }
+                    Riga {
+                        nome: "Suono";
+                        nota: "Un breve segnale di conferma al salvataggio";
+                        Interruttore { descrizione: "Suono"; acceso <=> Preferenze.suono; }
+                    }
+                    Riga {
+                        nome: "Cartella";
+                        nota: Preferenze.cartella;
+                        TastoSecondario { testo: "Cambia"; icona: @image-url("immagini/cartella.svg"); lato-icona: 13px; premuto => { Preferenze.scegli-cartella(); } }
+                    }
+                    Riga {
+                        nome: "Spazio massimo";
+                        nota: "Limite totale per le clip su disco";
+                        CampoNumero { descrizione: "Spazio massimo in GB"; minimo: 15; unita: "GB"; valore <=> Preferenze.spazio-massimo; }
+                    }
+                    Riga {
+                        nome: "Elimina da sole le clip automatiche più vecchie";
+                        nota: !Preferenze.elimina-vecchie ? "Spento: nessuna clip viene eliminata da sola, anche oltre lo spazio massimo."
+                            : "Quando le clip superano " + Preferenze.spazio-massimo + " GB, Ciak elimina per sempre le clip automatiche più vecchie: non vanno nel Cestino. Non tocca mai le preferite, le clip salvate da te, le registrazioni lunghe e le clip dell'ultimo giorno. Per tenere una clip, mettila tra le preferite.";
+                        Interruttore { descrizione: "Elimina da sole le clip automatiche più vecchie"; acceso <=> Preferenze.elimina-vecchie; }
+                    }
+                    VerticalLayout {
+                        padding: 16px;
+                        padding-top: 4px;
+                        spacing: 8px;
+                        if Preferenze.elimina-vecchie && Preferenze.protette-oltre: Text {
+                            text: "Le clip che Ciak non tocca superano da sole lo spazio massimo: eliminane qualcuna tu, oppure aumenta il limite.";
+                            color: Tema.preferita;
+                            font-size: Tema.piccolo;
+                            wrap: word-wrap;
+                        }
+                        Barra { parte: Preferenze.spazio-parte; tinta: Preferenze.spazio-scarso ? Tema.preferita : Tema.accento; }
+                        HorizontalLayout {
+                            Text { horizontal-stretch: 1; text: "Occupati " + Formato.decimale(Preferenze.spazio-usato) + " GB su " + Preferenze.spazio-massimo + " GB"; color: Tema.tenue; font-size: Tema.piccolo; }
+                            Text { text: Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato)) + " GB liberi"; color: Preferenze.spazio-scarso ? Tema.preferita : Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

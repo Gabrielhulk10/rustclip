@@ -1,0 +1,30 @@
+[package]
+name = "clip-online"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-only"
+description = "Talks to the social server, for the window. clip-upload shares one clip and ends. The engine never uses it."
+
+[[bin]]
+name = "clip-upload"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+clip-core.workspace = true
+clip-shared.workspace = true
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# The TLS and the certificates of Windows itself: nothing to ship and nothing to update.
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "json"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

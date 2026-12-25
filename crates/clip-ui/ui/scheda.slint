@@ -1,0 +1,201 @@
+import { Tema } from "tema.slint";
+import { Tasto, TastoIcona } from "componenti.slint";
+
+export struct Clip {
+    id: int,
+    titolo: string,
+    gioco: string,
+    data: string,
+    peso: string,
+    mb: float,
+    durata: string,
+    secondi: float,
+    preferita: bool,
+    nuova: bool,
+    automatica: bool,
+    segnalibri: int,
+    anteprima: image,
+}
+
+// Cosa esportare dall'editor. Profilo: 0 = per Discord, 1 = originale, 2 = leggera.
+export struct Taglio {
+    id: int,
+    inizio: float,
+    fine: float,
+    profilo: int,
+    volume-gioco: int,
+    volume-microfono: int,
+    copia: bool,
+}
+
+// Contrassegno piccolo sopra l'anteprima.
+component Segno inherits Rectangle {
+    in property <image> icona;
+    in property <string> testo;
+    in property <string> descrizione: root.testo;
+    accessible-role: text;
+    accessible-label: root.descrizione;
+    border-radius: Tema.raggio-etichetta;
+    border-width: 1px;
+    border-color: Tema.durata-linea;
+    background: Tema.durata-fondo;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 7px;
+        spacing: 4px;
+        VerticalLayout { alignment: center; Image { width: 11px; height: 11px; source: root.icona; colorize: Tema.accento; } }
+        Text { text: root.testo; color: Tema.testo; font-size: Tema.minuscolo; font-weight: 700; vertical-alignment: center; }
+    }
+}
+
+export component Scheda inherits Rectangle {
+    in property <Clip> dati;
+    callback apri();
+    callback copia();
+    callback preferita();
+    callback elimina();
+
+    border-radius: Tema.raggio-scheda;
+    background: tocco.has-hover ? Tema.scheda-sopra : Tema.scheda;
+    clip: true;
+    animate background { duration: Tema.passaggio; }
+
+    accessible-role: groupbox;
+    accessible-label: root.dati.titolo;
+
+    tocco := TouchArea { }
+
+    VerticalLayout {
+        Rectangle {
+            height: root.width * 9 / 16;
+            background: Tema.durata-fondo;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.dati.anteprima;
+                image-fit: cover;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Tema.linea;
+            }
+            if root.dati.nuova: Rectangle {
+                x: 8px;
+                y: 8px;
+                width: nuova.preferred-width + 16px;
+                height: 21px;
+                border-radius: Tema.raggio-etichetta;
+                background: Tema.accento;
+                nuova := Text {
+                    text: "APPENA ARRIVATA";
+                    color: Tema.su-accento;
+                    font-size: Tema.minuscolo;
+                    font-weight: 700;
+                }
+            }
+            Rectangle {
+                x: parent.width - self.width - 8px;
+                y: parent.height - self.height - 8px;
+                width: tempo.preferred-width + 14px;
+                height: 21px;
+                border-radius: Tema.raggio-etichetta;
+                border-width: 1px;
+                border-color: Tema.durata-linea;
+                background: Tema.durata-fondo;
+                tempo := Text {
+                    text: root.dati.durata;
+                    color: Tema.testo;
+                    font-size: Tema.minuscolo;
+                    font-weight: 700;
+                }
+            }
+            HorizontalLayout {
+                x: 8px;
+                y: parent.height - self.height - 8px;
+                height: 21px;
+                spacing: 6px;
+                alignment: start;
+                if root.dati.automatica: Segno { icona: @image-url("immagini/automatica.svg"); testo: "Automatica"; }
+                if root.dati.segnalibri > 0: Segno { icona: @image-url("immagini/segnalibro.svg"); testo: root.dati.segnalibri; descrizione: root.dati.segnalibri == 1 ? "1 segnalibro" : root.dati.segnalibri + " segnalibri"; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.apri(); }
+            }
+        }
+        VerticalLayout {
+            padding: 12px;
+            padding-top: 11px;
+            spacing: 10px;
+            VerticalLayout {
+                spacing: 3px;
+                Text {
+                    text: root.dati.titolo;
+                    color: Tema.testo;
+                    font-size: Tema.titolo-scheda;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text { text: root.dati.gioco; color: Tema.testo-gioco; font-size: Tema.piccolo; font-weight: 600; }
+                    Text { text: "·"; color: Tema.separatore; font-size: Tema.piccolo; }
+                    Text { text: root.dati.data; color: Tema.tenue; font-size: Tema.piccolo; }
+                    Text { text: "·"; color: Tema.separatore; font-size: Tema.piccolo; }
+                    Text { text: root.dati.peso; color: Tema.tenue; font-size: Tema.piccolo; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Tasto {
+                    horizontal-stretch: 1;
+                    testo: "Copia per Discord";
+                    icona: @image-url("immagini/copia.svg");
+                    lato-icona: 13px;
+                    peso: 700;
+                    fondo: root.dati.nuova ? Tema.accento : Tema.accento-fondo;
+                    fondo-sopra: root.dati.nuova ? Tema.accento-sopra : Tema.accento;
+                    fondo-premuto: Tema.accento-premuto;
+                    orlo: root.dati.nuova ? Tema.accento : Tema.accento-linea;
+                    orlo-sopra: self.fondo-sopra;
+                    inchiostro: root.dati.nuova ? Tema.su-accento : Tema.accento-testo;
+                    inchiostro-sopra: Tema.su-accento;
+                    premuto => { root.copia(); }
+                }
+                TastoIcona {
+                    icona: @image-url("immagini/apri.svg");
+                    descrizione: "Apri " + root.dati.titolo;
+                    premuto => { root.apri(); }
+                }
+                TastoIcona {
+                    icona: root.dati.preferita ? @image-url("immagini/stella-piena.svg") : @image-url("immagini/stella.svg");
+                    descrizione: root.dati.preferita ? "Togli dalle preferite" : "Aggiungi alle preferite";
+                    fondo: root.dati.preferita ? Tema.preferita-fondo : Tema.controllo;
+                    fondo-sopra: root.dati.preferita ? Tema.preferita-fondo : Tema.controllo-sopra;
+                    orlo: root.dati.preferita ? Tema.preferita-linea : Tema.linea;
+                    orlo-sopra: root.dati.preferita ? Tema.preferita-linea : Tema.linea-forte;
+                    inchiostro: root.dati.preferita ? Tema.preferita : Tema.tenue;
+                    inchiostro-sopra: root.dati.preferita ? Tema.preferita : Tema.testo;
+                    premuto => { root.preferita(); }
+                }
+                TastoIcona {
+                    icona: @image-url("immagini/cestino.svg");
+                    descrizione: "Elimina " + root.dati.titolo;
+                    fondo-sopra: Tema.pericolo-fondo;
+                    orlo-sopra: Tema.pericolo-linea;
+                    inchiostro-sopra: Tema.pericolo-testo;
+                    premuto => { root.elimina(); }
+                }
+            }
+        }
+    }
+    // Il bordo sta sopra l'anteprima.
+    Rectangle {
+        border-radius: Tema.raggio-scheda;
+        border-width: 1px;
+        border-color: root.dati.nuova ? (tocco.has-hover ? Tema.accento : Tema.accento-linea)
+            : tocco.has-hover ? Tema.linea-forte : Tema.linea;
+    }
+}

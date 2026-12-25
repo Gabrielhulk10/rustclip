@@ -1,0 +1,8 @@
+target/
+target-*/
+.env
+.env.*
+*.log
+*.mp4
+*.exe
+/strumenti/

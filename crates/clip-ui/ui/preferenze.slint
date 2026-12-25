@@ -1,0 +1,111 @@
+// Impostazioni e numeri che più schermate condividono. Il codice Rust le legge e le scrive da qui.
+export struct GiocoAutomatico {
+    id: string,
+    nome: string,
+    acceso: bool,
+    // Il gioco parla solo se si cambia una sua impostazione.
+    permesso: bool,
+}
+
+export global Preferenze {
+    // Replay
+    in-out property <float> durata: 60;
+    // 0 = su disco, 1 = in RAM
+    in-out property <int> posizione: 0;
+    // Video
+    in-out property <[string]> sorgenti: ["Finestra del gioco", "Monitor principale (2560×1440)", "Monitor 2 (1920×1080)"];
+    in-out property <int> sorgente: 0;
+    in-out property <int> risoluzione: 1;
+    in-out property <int> fps: 1;
+    in-out property <int> qualita: 1;
+    in-out property <int> limite-discord: 20;
+    // Audio
+    in-out property <bool> microfono: true;
+    in-out property <[string]> dispositivi: ["Predefinito di sistema", "Microfono USB da tavolo", "Cuffie con microfono"];
+    in-out property <int> dispositivo: 0;
+    in-out property <bool> tracce-separate: true;
+    // Scorciatoie: salva, copia, registra, microfono, segnalibro
+    in-out property <[string]> tasti: ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
+    // Clip automatiche
+    in-out property <bool> automatiche: true;
+    in-out property <bool> uccisioni: true;
+    // 0 = anche una sola, 1 = almeno due di fila...
+    in-out property <int> uccisioni-minime: 0;
+    in-out property <bool> vittorie: true;
+    in-out property <bool> gol: true;
+    in-out property <bool> morti: false;
+    in-out property <bool> speciali: true;
+    in property <[GiocoAutomatico]> giochi-automatici: [
+        { id: "cs2", nome: "Counter-Strike 2", permesso: true },
+        { id: "minecraft", nome: "Minecraft", acceso: true },
+    ];
+    in-out property <bool> elimina-vecchie: true;
+    // Le clip che non si eliminano da sole superano già lo spazio massimo.
+    in property <bool> protette-oltre: false;
+    // Sistema e archivio
+    in-out property <bool> avvio: true;
+    in-out property <bool> notifica: true;
+    in-out property <bool> suono: false;
+    in-out property <string> cartella: "Video\\Ciak";
+    in-out property <int> spazio-massimo: 50;
+    in-out property <float> spazio-usato: 14.2;
+
+    // Una modifica fatta dalla persona o da Rust: chi salva controlla se c'è davvero qualcosa di nuovo.
+    callback cambiate();
+    callback scegli-cartella();
+    // Chiesto quando si apre la pagina: i microfoni si collegano e si staccano.
+    callback elenca-microfoni();
+    changed durata => { root.cambiate(); }
+    changed posizione => { root.cambiate(); }
+    changed sorgente => { root.cambiate(); }
+    changed risoluzione => { root.cambiate(); }
+    changed fps => { root.cambiate(); }
+    changed qualita => { root.cambiate(); }
+    changed limite-discord => { root.cambiate(); }
+    changed microfono => { root.cambiate(); }
+    changed dispositivo => { root.cambiate(); }
+    changed tracce-separate => { root.cambiate(); }
+    changed avvio => { root.cambiate(); }
+    changed notifica => { root.cambiate(); }
+    changed suono => { root.cambiate(); }
+    changed cartella => { root.cambiate(); }
+    changed spazio-massimo => { root.cambiate(); }
+    changed automatiche => { root.cambiate(); }
+    changed uccisioni => { root.cambiate(); }
+    changed uccisioni-minime => { root.cambiate(); }
+    changed vittorie => { root.cambiate(); }
+    changed gol => { root.cambiate(); }
+    changed morti => { root.cambiate(); }
+    changed speciali => { root.cambiate(); }
+    changed elimina-vecchie => { root.cambiate(); }
+    // Un gioco per volta: per alcuni bisogna prima chiedere.
+    callback gioco-automatico(id: string, acceso: bool);
+
+    // Nome della combinazione premuta, vuoto se non è adatta. Lo decide il codice Rust.
+    pure callback combinazione(testo: string, ctrl: bool, alt: bool, maiusc: bool) -> string;
+
+    out property <float> spazio-parte: root.spazio-massimo > 0 ? root.spazio-usato / root.spazio-massimo : 0;
+    // Con l'eliminazione automatica è normale stare vicino al limite.
+    out property <bool> spazio-scarso: root.elimina-vecchie ? root.protette-oltre : root.spazio-parte >= 0.9;
+}
+
+export global Formato {
+    pure public function decimale(v: float) -> string {
+        return floor(round(v * 10) / 10) + "," + mod(round(v * 10), 10);
+    }
+    pure public function mb(v: float) -> string {
+        return v >= 1024 ? self.decimale(v / 1024) + " GB" : self.decimale(v) + " MB";
+    }
+    pure function due(v: float) -> string {
+        return v < 10 ? "0" + v : v;
+    }
+    pure public function tempo(s: float) -> string {
+        return self.due(floor(s / 60)) + ":" + self.due(floor(mod(s, 60)));
+    }
+    pure public function tempo-decimi(s: float) -> string {
+        return self.tempo(floor(s * 10 + 0.01) / 10) + "," + mod(floor(s * 10 + 0.01), 10);
+    }
+    pure public function durata(s: float) -> string {
+        return s <= 60 ? s + " s" : mod(s, 60) == 0 ? s / 60 + " min" : floor(s / 60) + " min " + mod(s, 60) + " s";
+    }
+}

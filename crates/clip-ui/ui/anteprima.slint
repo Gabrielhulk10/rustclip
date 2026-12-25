@@ -1,0 +1,31 @@
+export struct Segnalibro {
+    id: int,
+    secondi: float,
+    // Vuoto se l'ha messo la persona.
+    nome: string,
+}
+
+// La clip aperta nell'editor: la riempie il codice Rust. Con le clip di esempio resta com'è.
+export global Anteprima {
+    // Il lettore è pronto. Finché è falso, il tasto apre il video nel lettore del PC.
+    in property <bool> attiva;
+    in property <image> fotogramma;
+    in property <[image]> pellicola;
+    in property <[int]> onda-gioco;
+    in property <[int]> onda-microfono;
+    // La clip ha una traccia separata per il microfono.
+    in property <bool> microfono: true;
+    in-out property <bool> in-corso;
+    in-out property <float> testa;
+    // In ordine di tempo.
+    in property <[Segnalibro]> segnalibri;
+
+    callback apri(int);
+    callback chiudi();
+    callback riproduci(bool);
+    callback vai(float);
+    callback fino-a(float);
+    callback volumi(int, int);
+    callback aggiungi-segnalibro(float);
+    callback togli-segnalibro(int);
+}

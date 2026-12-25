@@ -1,0 +1,398 @@
+//! The video thread: one frame at each tick, from the screen to the packets.
+
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use clip_core::{
+    EngineEvents, Error, Event, PacketSink, Result, Ticks, TrackId, TrackInfo, VideoConfig, VideoPipeline,
+    TICKS_PER_SEC,
+};
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
+use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+
+use super::capture::{Capture, Look};
+use super::convert::{Converter, Surface};
+use super::device::{self, Adapter, Monitor};
+use super::encoder::Encoder;
+use super::explain;
+use super::signal::{now, Signal, Timer};
+use crate::geometry::{is_usable, output_size};
+use crate::pacing::Pacer;
+use crate::stats::{Missing, Stats, Step};
+
+const MODULE: &str = "video";
+/// Starting an encoder normally takes well under a second, but drivers wake slowly from sleep.
+const START_LIMIT: Duration = Duration::from_secs(10);
+/// How long a window must keep its new size before a new session is worth it.
+const SETTLE: Ticks = TICKS_PER_SEC;
+
+#[derive(Default)]
+pub struct GpuVideoPipeline {
+    running: Option<(Arc<Signal>, JoinHandle<()>)>,
+}
+
+impl VideoPipeline for GpuVideoPipeline {
+    fn start(
+        &mut self,
+        config: &VideoConfig,
+        track: u8,
+        sink: Arc<dyn PacketSink>,
+        events: Arc<dyn EngineEvents>,
+    ) -> Result<TrackInfo> {
+        self.stop();
+        let signal = Arc::new(Signal::new().map_err(explain("starting the video thread"))?);
+        let (ready, started) = mpsc::sync_channel(1);
+        let handle = thread::Builder::new().name("clip-video".into()).spawn({
+            let (signal, config) = (signal.clone(), config.clone());
+            move || run(&config, track, &*sink, &*events, &signal, ready)
+        })?;
+        self.running = Some((signal, handle));
+        let result = started
+            .recv_timeout(START_LIMIT)
+            .unwrap_or_else(|_| Err(Error::Other("the video encoder did not produce any frame".into())));
+        if result.is_err() {
+            self.stop();
+        }
+        result
+    }
+
+    fn request_keyframe(&self) {
+        if let Some((signal, _)) = &self.running {
+            signal.force_keyframe.store(true, Ordering::Release);
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some((signal, handle)) = self.running.take() {
+            signal.stop();
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for GpuVideoPipeline {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+static DIAGNOSTICS: Mutex<String> = Mutex::new(String::new());
+
+/// See `clip_video::diagnostics`.
+pub fn diagnostics() -> String {
+    DIAGNOSTICS.lock().map(|d| d.clone()).unwrap_or_default()
+}
+
+type Ready = mpsc::SyncSender<Result<TrackInfo>>;
+
+fn run(
+    config: &VideoConfig,
+    track: TrackId,
+    sink: &dyn PacketSink,
+    events: &dyn EngineEvents,
+    signal: &Arc<Signal>,
+    ready: Ready,
+) {
+    let mut ready = Some(ready);
+    let result = Platform::start().and_then(|_platform| {
+        // Dropped before `_platform`, because its objects need Media Foundation.
+        let mut session = Session::open(config, track, events, signal)?;
+        let result = session.run(sink, &mut ready);
+        session.describe();
+        result
+    });
+    let (event, error) = match result {
+        Ok(true) => return,
+        Ok(false) => (Event::SourceClosed, Error::Other("the window was closed".into())),
+        Err(e) => (Event::DeviceLost { module: MODULE, reason: e.to_string() }, e),
+    };
+    match ready.take() {
+        Some(ready) => {
+            let _ = ready.send(Err(error));
+        }
+        None => events.emit(event),
+    }
+}
+
+/// What Windows needs on this thread. When it is dropped, Media Foundation frees its memory.
+pub struct Platform;
+
+impl Platform {
+    pub fn start() -> Result<Self> {
+        // SAFETY: called once at the start of the thread, and undone in `drop` on the same thread.
+        unsafe {
+            RoInitialize(RO_INIT_MULTITHREADED).map_err(explain("starting the Windows runtime"))?;
+            if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) {
+                RoUninitialize();
+                return Err(explain("starting Media Foundation")(e));
+            }
+            // Window positions in real pixels, whatever the scale of the monitor.
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            // The thread works for a small part of each frame, but it must wake on time while a game uses the CPU.
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Platform {
+    fn drop(&mut self) {
+        // SAFETY: matches the calls in `start`.
+        unsafe {
+            let _ = MFShutdown();
+            RoUninitialize();
+        }
+    }
+}
+
+/// What the memory program (`misura-ram`) compares. Recording uses the default.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Tuning {
+    /// No worker threads of the graphics driver in our process.
+    pub no_driver_threads: bool,
+    /// Desktop Duplication for a whole monitor, instead of Windows Graphics Capture.
+    pub duplication: bool,
+}
+
+static TUNING: Mutex<Tuning> = Mutex::new(Tuning { no_driver_threads: false, duplication: false });
+
+pub fn tune(tuning: Tuning) {
+    if let Ok(mut t) = TUNING.lock() {
+        *t = tuning;
+    }
+}
+
+pub fn tuning() -> Tuning {
+    TUNING.lock().map(|t| *t).unwrap_or_default()
+}
+
+pub fn open_device(adapter: &Adapter) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let normal = || adapter.open(true);
+    if tuning().no_driver_threads { adapter.open(false).or_else(|_| normal()) } else { normal() }
+        .map_err(explain("opening the graphics card"))
+}
+
+struct Session<'a> {
+    config: &'a VideoConfig,
+    events: &'a dyn EngineEvents,
+    signal: &'a Arc<Signal>,
+    capture: Capture,
+    converter: Converter,
+    encoder: Encoder,
+    out: (u32, u32),
+    gpu: String,
+    hdr: bool,
+    /// Shown again while nothing moves.
+    last: Option<Rc<Surface>>,
+    opened: Ticks,
+    stats: Stats,
+    resize: Resize,
+}
+
+impl<'a> Session<'a> {
+    fn open(
+        config: &'a VideoConfig,
+        track: TrackId,
+        events: &'a dyn EngineEvents,
+        signal: &'a Arc<Signal>,
+    ) -> Result<Self> {
+        let monitor = Monitor::of(&config.target)?;
+        let mut failure = None;
+        for adapter in device::adapters(&monitor)? {
+            match Self::open_on(&adapter, &monitor, config, track, events, signal) {
+                Ok(session) => return Ok(session),
+                // The monitor's GPU matters most, so its error is the one to report.
+                Err(e) => {
+                    failure.get_or_insert(e);
+                }
+            }
+        }
+        Err(failure.unwrap_or_else(|| Error::Unsupported("no graphics card found".into())))
+    }
+
+    fn open_on(
+        adapter: &Adapter,
+        monitor: &Monitor,
+        config: &'a VideoConfig,
+        track: TrackId,
+        events: &'a dyn EngineEvents,
+        signal: &'a Arc<Signal>,
+    ) -> Result<Self> {
+        let (device, context) = open_device(adapter)?;
+        let capture = Capture::open(&device, adapter, &config.target, monitor, config.show_cursor)?;
+        let source = capture.size();
+        if !is_usable(source) {
+            return Err(Error::Other("the window is minimised or too small to record".into()));
+        }
+        let out = output_size(source, config.height);
+        let encoder = Encoder::open(&device, adapter, config, out, track, signal)?;
+        let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
+        let converter = Converter::new(&device, &context, out, config.fps, white)
+            .map_err(explain("preparing the video converter"))?;
+        let session = Self {
+            gpu: adapter.name.clone(),
+            hdr: adapter.hdr,
+            config,
+            events,
+            signal,
+            capture,
+            converter,
+            encoder,
+            out,
+            last: None,
+            opened: now(),
+            stats: Stats::default(),
+            resize: Resize::default(),
+        };
+        session.describe();
+        Ok(session)
+    }
+
+    fn describe(&self) {
+        if let Ok(mut d) = DIAGNOSTICS.lock() {
+            *d = format!(
+                "{}, {}, {}{}; {}",
+                self.gpu,
+                self.encoder.name,
+                self.capture.method(),
+                if self.hdr { ", HDR" } else { "" },
+                self.stats
+            );
+        }
+    }
+
+    /// Returns false if it ended because the window is gone.
+    fn run(&mut self, sink: &dyn PacketSink, ready: &mut Option<Ready>) -> Result<bool> {
+        let timer = Timer::new().map_err(explain("creating the timer"))?;
+        let mut pacer = Pacer::new(self.opened, self.config.fps);
+        while !self.signal.stopping() {
+            let t = now();
+            if t >= pacer.due() {
+                let (pts, missed) = pacer.take(t);
+                self.stats.at(t - self.opened);
+                self.stats.miss(Missing::Late, missed);
+                if !self.tick(pts, pacer.frame_duration(), t - self.opened)? {
+                    return Ok(false);
+                }
+                if let Some(total) = self.stats.news() {
+                    self.describe();
+                    self.events.emit(Event::FramesDropped { total });
+                }
+            }
+            let (out, fps) = (self.out, self.config.fps);
+            let (mut first, mut packets) = (ready.is_some(), Vec::new());
+            // Collected first because the encoder is borrowed; there is hardly ever more than one.
+            self.encoder.pump(&mut self.stats, &mut |p| packets.push(p))?;
+            for packet in packets {
+                if first && !self.encoder.header.is_empty() {
+                    first = false;
+                    if let Some(ready) = ready.take() {
+                        let _ = ready.send(Ok(TrackInfo::Video {
+                            codec: self.encoder.codec,
+                            width: out.0,
+                            height: out.1,
+                            fps,
+                            header: self.encoder.header.clone(),
+                        }));
+                    }
+                }
+                sink.push(packet);
+            }
+            timer.wait(self.signal, pacer.due()).map_err(explain("waiting for the next frame"))?;
+        }
+        Ok(true)
+    }
+
+    /// Returns false if the window is gone.
+    fn tick(&mut self, pts: Ticks, duration: Ticks, running: Ticks) -> Result<bool> {
+        if !self.encoder.has_room() {
+            // Nothing is lost in the pictures already encoded, so no keyframe is needed.
+            self.stats.miss(Missing::EncoderFull, 1);
+            return Ok(true);
+        }
+        let (converter, resize, last) = (&mut self.converter, &mut self.resize, &mut self.last);
+        let mut full = false;
+        let begin = now();
+        let look = self.capture.look(|texture, crop| {
+            resize.see((crop.w, crop.h), pts);
+            match converter.convert(texture, crop)? {
+                Some(surface) => *last = Some(surface),
+                None => full = true,
+            }
+            Ok(())
+        })?;
+        self.stats.time(Step::Picture, now() - begin);
+        if look == Look::Closed {
+            return Ok(false);
+        }
+        if look == Look::Reopened {
+            self.converter.forget_inputs();
+            self.describe();
+        }
+        if let Some(size) = self.resize.settled(pts) {
+            let wanted = output_size(size, self.config.height);
+            if wanted != self.out && self.resize.announce(wanted) {
+                self.events.emit(Event::FormatChanged);
+            }
+        }
+        if full {
+            self.stats.miss(Missing::NoSurface, 1);
+            return Ok(true);
+        }
+
+        let surface = match (&self.last, look) {
+            (Some(s), Look::Picture) => Some(s.clone()),
+            (Some(s), _) => {
+                self.stats.repeated += 1;
+                self.converter.duplicate(s).map_err(explain("repeating a frame"))?
+            }
+            // Nothing to show yet. After a moment start in black, so that the engine is not kept waiting.
+            (None, _) if running < TICKS_PER_SEC => return Ok(true),
+            (None, _) => {
+                let black = self.converter.black().map_err(explain("making a black frame"))?;
+                self.last.clone_from(&black);
+                black
+            }
+        };
+        match surface {
+            Some(s) => {
+                self.stats.frames += 1;
+                self.encoder.submit(s, pts, duration);
+            }
+            None => self.stats.miss(Missing::NoSurfaceToRepeat, 1),
+        }
+        Ok(true)
+    }
+}
+
+/// Follows the size of the source. Games change it several times while they load.
+#[derive(Default)]
+struct Resize {
+    size: Option<(u32, u32)>,
+    since: Ticks,
+    announced: Option<(u32, u32)>,
+}
+
+impl Resize {
+    fn see(&mut self, size: (u32, u32), t: Ticks) {
+        if self.size != Some(size) {
+            self.size = Some(size);
+            self.since = t;
+        }
+    }
+
+    fn settled(&self, t: Ticks) -> Option<(u32, u32)> {
+        self.size.filter(|_| t - self.since >= SETTLE)
+    }
+
+    /// True the first time a size is announced.
+    fn announce(&mut self, size: (u32, u32)) -> bool {
+        self.announced.replace(size) != Some(size)
+    }
+}

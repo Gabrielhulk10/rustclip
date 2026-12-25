@@ -1,0 +1,40 @@
+[package]
+name = "clip-server"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "clip_server"
+
+[dependencies]
+rusty-s3 = "0.12"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+getrandom = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "macros", "migrate", "runtime-tokio", "tls-rustls", "uuid"] }
+subtle = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tower = { version = "0.5", features = ["limit"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+overflow-checks = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["process"] }
