@@ -1,0 +1,18 @@
+import { Clip } from "scheda.slint";
+
+// Clip finte, finché la libreria vera non è pronta.
+export global Esempi {
+    out property <[Clip]> clip: [
+        { id: 9, titolo: "Tripla in rotazione sul ponte", gioco: "Vespera 9", data: "Oggi, 21:14", peso: "38,4 MB", mb: 38.4, durata: "00:42", secondi: 42, nuova: true, anteprima: @image-url("immagini/vespera1.svg") },
+        { id: 8, titolo: "Parata perfetta e contrattacco", gioco: "Ferro & Brace", data: "Oggi, 19:52", peso: "26,1 MB", mb: 26.1, durata: "00:28", secondi: 28, preferita: true, anteprima: @image-url("immagini/ferro1.svg") },
+        { id: 7, titolo: "Tornante cieco sul ghiaccio", gioco: "Deriva Nord", data: "Ieri, 23:08", peso: "51,7 MB", mb: 51.7, durata: "00:55", secondi: 55, anteprima: @image-url("immagini/deriva1.svg") },
+        { id: 6, titolo: "Fuga dal settore B al secondo", gioco: "Silo Zero", data: "Ieri, 21:40", peso: "54,2 MB", mb: 54.2, durata: "01:00", secondi: 60, preferita: true, anteprima: @image-url("immagini/silo1.svg") },
+        { id: 5, titolo: "Colpo di precisione dalla torre", gioco: "Vespera 9", data: "14 mag", peso: "17,8 MB", mb: 17.8, durata: "00:19", secondi: 19, anteprima: @image-url("immagini/vespera2.svg") },
+        { id: 4, titolo: "Boss finale senza danni", gioco: "Ferro & Brace", data: "13 mag", peso: "52,9 MB", mb: 52.9, durata: "00:58", secondi: 58, preferita: true, anteprima: @image-url("immagini/ferro2.svg") },
+        { id: 3, titolo: "Sorpasso doppio in galleria", gioco: "Deriva Nord", data: "11 mag", peso: "31,6 MB", mb: 31.6, durata: "00:34", secondi: 34, anteprima: @image-url("immagini/deriva2.svg") },
+        { id: 2, titolo: "Granata di rimbalzo nel corridoio", gioco: "Silo Zero", data: "10 mag", peso: "21,4 MB", mb: 21.4, durata: "00:23", secondi: 23, anteprima: @image-url("immagini/silo2.svg") },
+        { id: 1, titolo: "Salvataggio al limite della zona", gioco: "Vespera 9", data: "8 mag", peso: "43,0 MB", mb: 43.0, durata: "00:47", secondi: 47, anteprima: @image-url("immagini/vespera3.svg") },
+    ];
+    out property <[int]> onda-gioco: [16,22,20,30,42,36,24,18,28,46,60,72,58,34,26,38,54,84,96,74,48,30,22,40,66,78,52,32,26,44,68,90,100,82,60,40,28,22,38,62,76,64,42,30,46,72,88,92,68,46,32,24,36,58,70,50,36,28,40,56,80,94,72,48,34,28,42,60,52,38,26,20,30,44,36,24,18,26,34,22,16,24,32,28,18,14,20,16,12,18,14,12,16,22,18,12];
+    out property <[int]> onda-microfono: [6,8,6,18,36,28,10,6,6,8,48,74,62,24,8,6,6,14,52,88,96,64,28,10,6,6,8,12,26,40,22,8,6,6,8,60,92,100,78,46,16,8,6,8,10,6,18,44,68,54,26,8,6,6,6,12,30,52,40,14,8,6,16,58,86,72,38,14,6,8,6,6,22,46,36,12,6,6,8,14,30,24,10,6,6,8,6,6,10,16,12,8,6,6,6,6];
+}

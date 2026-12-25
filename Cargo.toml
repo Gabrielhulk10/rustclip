@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# Two programs of their own, with their own Cargo.lock: see server/README.md.
+exclude = ["server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+clip-core = { path = "crates/clip-core" }
+clip-video = { path = "crates/clip-video" }
+clip-audio = { path = "crates/clip-audio" }
+clip-storage = { path = "crates/clip-storage" }
+clip-system = { path = "crates/clip-system" }
+clip-shared = { path = "crates/clip-shared" }
+clip-highlights = { path = "crates/clip-highlights" }
+
+# One version for everybody; each crate lists the features it needs.
+windows = "0.58"
+windows-core = "0.58"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

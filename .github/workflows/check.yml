@@ -1,0 +1,76 @@
+name: Check
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  windows:
+    name: App on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup target add x86_64-pc-windows-gnu
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+      - name: Build
+        run: cargo build --locked --workspace --all-targets
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast
+      - name: Only one engine at a time
+        run: cargo test --locked -p clip-shared -- --ignored only_one_engine_can_listen
+
+  server:
+    name: Online part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/bin/s3s-fs
+            server/clip-server/target
+            server/clip-share/target
+          key: server-${{ hashFiles('server/*/Cargo.lock') }}
+      - name: Install the database, ffmpeg and a test file store
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg postgresql-16
+          command -v s3s-fs || cargo install s3s-fs --version 0.17.0 --features binary --locked
+      - name: Test the server
+        run: server/clip-server/test.sh --locked
+      - name: Test sharing between PCs
+        run: COMMAND="cd ../clip-share && cargo test --locked" server/clip-server/test.sh

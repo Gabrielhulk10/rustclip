@@ -1,0 +1,26 @@
+[package]
+name = "clip-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Background process: joins the modules, stays open while playing."
+
+[dependencies]
+clip-core.workspace = true
+clip-shared.workspace = true
+clip-storage.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+clip-video.workspace = true
+clip-audio.workspace = true
+clip-system.workspace = true
+clip-highlights.workspace = true
+windows = { workspace = true, features = ["Win32_System_Com", "Win32_System_Memory"] }
+
+[dev-dependencies]
+rusqlite.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Foundation_Metadata", "Win32_System_WinRT"] }

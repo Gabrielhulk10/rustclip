@@ -1,0 +1,32 @@
+[package]
+name = "clip-ui"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.92"
+license.workspace = true
+description = "Window: library, editor and settings. Runs only while it is open."
+
+[dependencies]
+clip-core.workspace = true
+clip-shared.workspace = true
+# Only for the list of microphones.
+clip-audio.workspace = true
+# Only for the names of the games with automatic clips.
+clip-highlights.workspace = true
+clip-media = { path = "../clip-media" }
+# Used under its GPL-3.0-only option. Live preview is turned on from the command line only (see dal-vivo.ps1).
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06"] }
+raw-window-handle = "0.6"
+serde_json.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Time",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "1.19"

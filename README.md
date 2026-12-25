@@ -1,0 +1,77 @@
+# rustclip
+
+[Italiano](#italiano) · [English](#english)
+
+## Italiano
+
+> **In sviluppo, non è pronto da usare.** Non ci sono ancora versioni da scaricare. L'app non è stata provata per intero su un PC vero: può bloccarsi o perdere registrazioni.
+
+Un registratore di clip di gioco per Windows, scritto in Rust e pensato per usare poca memoria. Tiene gli ultimi secondi di gioco e li salva quando premi un tasto. Il nome `rustclip` e il nome «Ciak» che si vede nell'app sono provvisori.
+
+**Cosa c'è nel codice**
+
+- Replay con salvataggio rapido e registrazioni lunghe con segnalibri
+- Audio del PC, del gioco e del microfono su tracce separate
+- Riconoscimento dei giochi e clip automatiche in alcuni di essi
+- Libreria, editor ed esportazione
+- Accesso, amici e condivisione delle clip: scritti, ma il servizio non è online
+
+**Com'è organizzato**
+
+| Cartella | Contenuto |
+|---|---|
+| `crates/` | L'app: il motore che registra (`clip-engine`), la finestra (`clip-ui`) e i loro moduli |
+| `server/` | Il servizio online, facoltativo, e lo scambio di clip tra PC. Si compilano a parte |
+| [`ARCHITETTURA.md`](ARCHITETTURA.md) | Come sono divisi i moduli e le regole comuni |
+
+**Compilare**
+
+Servono Rust 1.92 o più recente e un compilatore C per MinGW-w64.
+
+```
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+I programmi si trovano in `target/x86_64-pc-windows-gnu/release`. Per il servizio online vedi [`server/README.md`](server/README.md). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) descrive una configurazione particolare senza compilatore C, con file che non sono in questo repository: di norma non serve.
+
+**Licenza**
+
+GPL-3.0-only, vedi [`LICENSE`](LICENSE). Parti del codice derivano da [Rewind](https://github.com/BioBuch/Rewind) di BioBuch e collaboratori: l'elenco è in [`NOTICE.md`](NOTICE.md).
+
+## English
+
+> **In development, not ready to use.** There is nothing to download yet. The app has not been fully tested on a real PC: it may crash or lose recordings.
+
+A game clip recorder for Windows, written in Rust and meant to use little memory. It keeps the last seconds of play and saves them when you press a key. The name `rustclip`, and the name "Ciak" shown in the app, are provisional.
+
+**What the code contains**
+
+- Instant replay, and long recordings with bookmarks
+- PC, game and microphone sound on separate tracks
+- Game detection, and automatic clips in some games
+- Library, editor and export
+- Sign-in, friends and clip sharing: written, but the service is not online
+
+**Layout**
+
+| Folder | Content |
+|---|---|
+| `crates/` | The app: the engine that records (`clip-engine`), the window (`clip-ui`) and their modules |
+| `server/` | The optional online service, and clip exchange between PCs. Built separately |
+| [`ARCHITETTURA.md`](ARCHITETTURA.md) | How the modules are split and the shared rules (in Italian) |
+
+**Building**
+
+You need Rust 1.92 or newer and a MinGW-w64 C compiler.
+
+```
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+The programs end up in `target/x86_64-pc-windows-gnu/release`. For the online service see [`server/README.md`](server/README.md) (in Italian). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) describes one particular setup without a C compiler, which relies on files that are not in this repository: you normally don't need it.
+
+**License**
+
+GPL-3.0-only, see [`LICENSE`](LICENSE). Parts of the code come from [Rewind](https://github.com/BioBuch/Rewind) by BioBuch and contributors: the list is in [`NOTICE.md`](NOTICE.md).

@@ -1,0 +1,10 @@
+[package]
+name = "clip-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Replay buffer on disk and MP4 writer. Implements ReplayStore and ClipWriter."
+
+[dependencies]
+clip-core.workspace = true

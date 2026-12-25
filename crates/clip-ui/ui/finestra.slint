@@ -1,0 +1,369 @@
+import { Tema } from "tema.slint";
+import { Tasto, TastoPrimario, TastoSecondario, Combinazione, Voce, Replay } from "componenti.slint";
+import { Preferenze, Formato, GiocoAutomatico } from "preferenze.slint";
+import { Clip, Taglio } from "scheda.slint";
+import { Libreria } from "libreria.slint";
+import { Editor } from "editor.slint";
+import { Impostazioni } from "impostazioni.slint";
+import { Esempi } from "esempi.slint";
+import { Anteprima, Segnalibro } from "anteprima.slint";
+
+export { Tema, Clip, Taglio, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro }
+
+enum Vista { libreria, editor, impostazioni }
+
+export component Finestra inherits Window {
+    in-out property <[Clip]> elenco: Esempi.clip;
+    in property <int> totale: root.elenco.length;
+    in-out property <bool> errore-salvataggio: false;
+    in property <bool> motore-spento: false;
+    // Clip di esempio, senza file veri.
+    in property <bool> esempi: true;
+    // Percentuale dell'esportazione in corso, -1 = nessuna.
+    in property <int> esportazione: -1;
+    in property <[string]> giochi: ["Vespera 9", "Ferro & Brace", "Deriva Nord", "Silo Zero"];
+    // Vuoto = tutti i giochi.
+    in-out property <string> gioco: "";
+    in-out property <bool> solo-preferite: false;
+    in-out property <bool> solo-automatiche: false;
+    in property <bool> ci-sono-automatiche: false;
+    in-out property <string> cerca;
+    in-out property <int> ordine;
+    in-out property <bool> replay-attivo: true;
+
+    // Filtro, ordine ed eliminazione li esegue il codice Rust.
+    callback filtra();
+    callback elimina(int);
+    callback annulla-elimina();
+    callback preferita(int, bool);
+    callback rinomina(int, string);
+    callback guarda(int);
+    callback esporta(Taglio);
+    callback annulla-esportazione();
+    callback cambia-replay(bool);
+    callback riprova();
+    callback avvia-motore();
+    callback in-vista(int, int);
+    public function mostra-libreria() {
+        root.vista = Vista.libreria;
+    }
+    public function mostra-impostazioni() {
+        root.vista = Vista.impostazioni;
+    }
+    public function mostra-clip(posizione: int) {
+        root.vista = Vista.libreria;
+        root.aperta = posizione;
+        root.vista = Vista.editor;
+    }
+    callback copia(int);
+    callback salva();
+    // Una domanda alla volta, sopra tutto il resto. Vuota = nessuna. Senza "no" è un avviso da leggere.
+    in property <string> domanda;
+    in property <string> domanda-testo;
+    in property <string> domanda-si;
+    in property <string> domanda-no;
+    in property <bool> domanda-grave;
+    callback risposta(bool);
+    // Chiusa senza rispondere.
+    callback nessuna-risposta();
+
+    property <Vista> vista: Vista.libreria;
+    changed vista => { if (root.vista != Vista.editor) { Anteprima.chiudi(); } }
+    out property <bool> editor-aperto: root.vista == Vista.editor;
+    // Posizione nell'elenco della clip aperta nell'editor.
+    in-out property <int> aperta;
+    // Titolo della clip appena eliminata, finché si può annullare.
+    property <string> eliminata;
+    property <string> avviso;
+    property <bool> avviso-aperto: false;
+    public function avvisa(testo: string) {
+        root.avviso = testo;
+        root.avviso-aperto = false;
+        root.avviso-aperto = true;
+    }
+
+    title: "Ciak";
+    icon: @image-url("immagini/ciak.svg");
+    preferred-width: 1280px;
+    preferred-height: 860px;
+    min-width: 960px;
+    min-height: 480px;
+    background: Tema.sfondo;
+    default-font-family: Tema.carattere;
+    default-font-size: Tema.corpo;
+
+    Timer {
+        interval: 2.2s;
+        running: root.avviso-aperto;
+        triggered => { root.avviso-aperto = false; }
+    }
+
+    VerticalLayout {
+        // Barra in alto
+        Rectangle {
+            height: Tema.barra;
+            background: Tema.pannello;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+            HorizontalLayout {
+                padding-left: Tema.margine;
+                padding-right: Tema.margine;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 9px;
+                    Image { width: 20px; source: @image-url("immagini/ciak.svg"); image-fit: contain; }
+                    Text { text: "Ciak"; color: Tema.testo; font-size: Tema.marchio; font-weight: 700; vertical-alignment: center; }
+                }
+                VerticalLayout { alignment: center; Rectangle { width: 1px; height: 20px; background: Tema.linea; } }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    horizontal-stretch: 100;
+                    Voce { testo: "Libreria"; scelta: root.vista != Vista.impostazioni; icona: @image-url("immagini/libreria.svg"); premuto => { root.vista = Vista.libreria; } }
+                    Voce {
+                        testo: "Impostazioni";
+                        scelta: root.vista == Vista.impostazioni;
+                        icona: @image-url("immagini/impostazioni.svg");
+                        premuto => { root.vista = Vista.impostazioni; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: center;
+                    Replay { acceso <=> root.replay-attivo; cambiato => { root.cambia-replay(root.replay-attivo); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TastoPrimario {
+                        height: Tema.alto-grande;
+                        attivo: root.replay-attivo;
+                        testo: "Salva " + Formato.durata(Preferenze.durata);
+                        icona: @image-url("immagini/salva.svg");
+                        lato-icona: 14px;
+                        margine: 12px;
+                        stacco: 8px;
+                        premuto => {
+                            root.salva();
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Combinazione { testo: Preferenze.tasti[0]; chiara: root.replay-attivo; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            // Resta viva anche nascosta, così non perde la posizione.
+            Libreria {
+                visible: root.vista == Vista.libreria;
+                elenco <=> root.elenco;
+                totale: root.totale;
+                errore-salvataggio <=> root.errore-salvataggio;
+                giochi: root.giochi;
+                gioco <=> root.gioco;
+                solo-preferite <=> root.solo-preferite;
+                solo-automatiche <=> root.solo-automatiche;
+                ci-sono-automatiche: root.ci-sono-automatiche;
+                cerca <=> root.cerca;
+                ordine <=> root.ordine;
+                filtra => { root.filtra(); }
+                apri(i) => {
+                    root.aperta = i;
+                    root.vista = Vista.editor;
+                }
+                copia(id) => { root.copia(id); }
+                elimina(id, titolo) => {
+                    root.avviso-aperto = false;
+                    root.eliminata = "";
+                    root.eliminata = titolo;
+                    root.elimina(id);
+                }
+                riprova => { root.riprova(); }
+                motore-spento: root.motore-spento;
+                avvia-motore => { root.avvia-motore(); }
+                preferita(id, si) => { root.preferita(id, si); }
+                in-vista(a, b) => { root.in-vista(a, b); }
+                apri-impostazioni => { root.vista = Vista.impostazioni; }
+                avvisa(t) => { root.avvisa(t); }
+            }
+            if root.vista == Vista.impostazioni: Impostazioni {
+                avvisa(t) => { root.avvisa(t); }
+            }
+            if root.vista == Vista.editor: Editor {
+                dati: root.elenco[root.aperta];
+                indietro => {
+                    root.vista = Vista.libreria;
+                    // Il titolo può essere cambiato.
+                    root.filtra();
+                }
+                rinomina(t) => {
+                    root.rinomina(root.elenco[root.aperta].id, t);
+                    root.elenco[root.aperta].titolo = t;
+                }
+                anteprima-finta: root.esempi;
+                onda-gioco: root.esempi ? Esempi.onda-gioco : Anteprima.onda-gioco;
+                onda-microfono: root.esempi ? Esempi.onda-microfono : Anteprima.onda-microfono;
+                occupato: root.esportazione >= 0;
+                guarda => { root.guarda(root.elenco[root.aperta].id); }
+                esporta(t) => { root.esporta(t); }
+            }
+        }
+    }
+
+    Timer {
+        interval: 6s;
+        running: root.eliminata != "";
+        triggered => { root.eliminata = ""; }
+    }
+
+    // Eliminazione con ripensamento
+    if root.eliminata != "" && !root.avviso-aperto: Rectangle {
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 20px;
+        width: min(riga.preferred-width, parent.width - 40px);
+        height: 48px;
+        border-radius: Tema.raggio;
+        border-width: 1px;
+        border-color: Tema.linea-forte;
+        background: Tema.scheda;
+        riga := HorizontalLayout {
+            padding: 8px;
+            padding-left: 14px;
+            spacing: 8px;
+            Text { text: "“" + root.eliminata + "” eliminata"; color: Tema.testo; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Rectangle { width: 4px; }
+            Tasto {
+                testo: "Annulla";
+                fondo: Tema.accento-fondo;
+                fondo-sopra: Tema.accento-fondo;
+                orlo: Tema.accento-linea;
+                orlo-sopra: Tema.accento;
+                inchiostro: Tema.accento;
+                inchiostro-sopra: Tema.accento;
+                premuto => {
+                    root.eliminata = "";
+                    root.annulla-elimina();
+                }
+            }
+            Tasto {
+                width: Tema.alto;
+                margine: 0px;
+                icona: @image-url("immagini/chiudi.svg");
+                lato-icona: 12px;
+                descrizione: "Chiudi";
+                fondo: transparent;
+                orlo: transparent;
+                premuto => { root.eliminata = ""; }
+            }
+        }
+    }
+
+    // Esportazione in corso
+    if root.esportazione >= 0 && !root.avviso-aperto: Rectangle {
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 20px;
+        width: 320px;
+        height: 52px;
+        border-radius: Tema.raggio;
+        border-width: 1px;
+        border-color: Tema.linea-forte;
+        background: Tema.scheda;
+        HorizontalLayout {
+            padding: 9px;
+            padding-left: 14px;
+            spacing: 14px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 6px;
+                Text { text: "Esportazione " + root.esportazione + "%"; color: Tema.testo; font-weight: 600; }
+                Rectangle {
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: Tema.controllo-sopra;
+                    Rectangle { x: 0; width: parent.width * clamp(root.esportazione / 100, 0, 1); border-radius: 2.5px; background: Tema.accento; }
+                }
+            }
+            Tasto { testo: "Annulla"; premuto => { root.annulla-esportazione(); } }
+        }
+    }
+
+    // Avviso in basso a destra
+    if root.avviso-aperto: Rectangle {
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 20px;
+        width: min(messaggio.preferred-width + 28px, parent.width - 40px);
+        height: 40px;
+        border-radius: Tema.raggio;
+        border-width: 1px;
+        border-color: Tema.accento-linea;
+        background: Tema.avviso-fondo;
+        messaggio := Text {
+            x: 14px;
+            width: parent.width - 28px;
+            text: root.avviso;
+            color: Tema.testo;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+
+    // Domanda: copre la finestra finché non c'è una risposta
+    if root.domanda != "": Rectangle {
+        background: Tema.palco.with-alpha(0.72);
+        TouchArea { }
+        fuoco := FocusScope {
+            init => { self.focus(); }
+            // Altrimenti il fuoco passa al primo campo di testo della pagina.
+            function rispondi(si: bool) {
+                self.clear-focus();
+                root.risposta(si);
+            }
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    self.clear-focus();
+                    root.nessuna-risposta();
+                }
+                // Tab arriva ai pulsanti, il resto non deve passare sotto.
+                return e.text == Key.Tab || e.text == Key.Backtab ? reject : accept;
+            }
+            Rectangle {
+                width: min(440px, parent.width - 40px);
+                height: contenuto.preferred-height;
+                border-radius: Tema.raggio-scheda;
+                border-width: 1px;
+                border-color: root.domanda-grave ? Tema.pericolo-linea : Tema.linea-forte;
+                background: Tema.scheda;
+                accessible-role: groupbox;
+                accessible-label: root.domanda + " " + root.domanda-testo;
+                contenuto := VerticalLayout {
+                    padding: 20px;
+                    spacing: 10px;
+                    Text { text: root.domanda; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; wrap: word-wrap; }
+                    Text { text: root.domanda-testo; color: Tema.testo-gioco; wrap: word-wrap; }
+                    Rectangle { height: 4px; }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        if root.domanda-no != "": TastoSecondario { height: Tema.alto-grande; testo: root.domanda-no; premuto => { fuoco.rispondi(false); } }
+                        if !root.domanda-grave: TastoPrimario { height: Tema.alto-grande; testo: root.domanda-si; premuto => { fuoco.rispondi(true); } }
+                        if root.domanda-grave: Tasto {
+                            height: Tema.alto-grande;
+                            testo: root.domanda-si;
+                            peso: 700;
+                            fondo: Tema.pericolo-fondo;
+                            fondo-sopra: Tema.pericolo-tasto;
+                            orlo: Tema.pericolo-linea;
+                            orlo-sopra: Tema.pericolo-testo;
+                            inchiostro: Tema.pericolo-testo;
+                            inchiostro-sopra: Tema.pericolo-titolo;
+                            premuto => { fuoco.rispondi(true); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

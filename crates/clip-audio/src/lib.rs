@@ -1,0 +1,30 @@
+//! Audio capture, mixing and AAC. Implements AudioCapture.
+//!
+//! One thread does everything: it reads the Windows devices, places each piece of sound on a common timeline, mixes
+//! the tracks and compresses them. Sound is never kept uncompressed for longer than [`mixer::LATENCY`] plus one
+//! wake-up of the thread.
+//!
+//! - `Mix` is all the sound of the PC (default output device) plus the microphone.
+//! - `Game` is only the process tree of `game_pid`. Without a pid it is all the sound of the PC.
+//! - `Voice` and `Music` are the process trees of the listed programs.
+//! - `Microphone` is the microphone alone.
+//!
+//! Every track always produces packets, silent when there is nothing to hear, and all tracks have the same times.
+//!
+//! When a device disappears, the default one takes its place, until the chosen microphone is back. If nothing
+//! can be opened, `Event::DeviceLost` is sent once and the track stays silent while this module keeps trying. The engine
+//! must not restart the session for it.
+
+// Outside Windows only the tests use these modules.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod compress;
+mod mixer;
+mod processes;
+mod timeline;
+
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+pub use crate::windows::{capture, encoder_check, memory_steps, microphones, program_pid, Microphone};

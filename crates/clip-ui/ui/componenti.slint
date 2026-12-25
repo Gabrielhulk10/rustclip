@@ -1,0 +1,553 @@
+import { Tema } from "tema.slint";
+
+// Base di tutti i pulsanti: comportamento, tastiera e accessibilità. L'aspetto arriva da chi la usa.
+export component Tasto inherits Rectangle {
+    in property <string> testo;
+    in property <string> descrizione: root.testo;
+    in property <image> icona;
+    in property <length> lato-icona: 0px;
+    in property <bool> attivo: true;
+    in property <length> corpo: Tema.piccolo;
+    in property <int> peso: 600;
+    in property <length> margine: 11px;
+    in property <length> stacco: 6px;
+    // Il testo che non ci sta finisce con i puntini.
+    in property <bool> accorcia;
+    in property <color> fondo: Tema.pannello;
+    in property <color> fondo-sopra: Tema.scheda;
+    in property <color> fondo-premuto: Tema.controllo;
+    in property <color> orlo: Tema.linea;
+    in property <color> orlo-sopra: Tema.linea-forte;
+    in property <color> inchiostro: Tema.tenue;
+    in property <color> inchiostro-sopra: Tema.testo;
+    in property <color> sottolinea: transparent;
+    out property <bool> sopra: tocco.has-hover && root.attivo;
+    callback premuto();
+
+    height: Tema.alto;
+    horizontal-stretch: 0;
+    border-radius: Tema.raggio;
+    border-width: tasti.has-focus ? 2px : 1px;
+    border-color: tasti.has-focus ? Tema.fuoco : root.sopra ? root.orlo-sopra : root.orlo;
+    background: tocco.pressed ? root.fondo-premuto : root.sopra ? root.fondo-sopra : root.fondo;
+    animate background, border-color { duration: Tema.passaggio; }
+
+    accessible-role: button;
+    accessible-label: root.descrizione;
+    accessible-enabled: root.attivo;
+    accessible-action-default => { if (root.attivo) { root.premuto(); } }
+
+    tasti := FocusScope {
+        enabled: root.attivo;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.premuto();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.margine;
+        padding-right: root.margine;
+        spacing: root.stacco;
+        alignment: center;
+        if root.lato-icona > 0px: VerticalLayout {
+            alignment: center;
+            Image {
+                width: root.lato-icona;
+                height: root.lato-icona;
+                source: root.icona;
+                colorize: root.sopra ? root.inchiostro-sopra : root.inchiostro;
+            }
+        }
+        if root.testo != "" && root.accorcia: Text {
+            text: root.testo;
+            color: root.sopra ? root.inchiostro-sopra : root.inchiostro;
+            font-size: root.corpo;
+            font-weight: root.peso;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.testo != "" && !root.accorcia: Text {
+            text: root.testo;
+            color: root.sopra ? root.inchiostro-sopra : root.inchiostro;
+            font-size: root.corpo;
+            font-weight: root.peso;
+            vertical-alignment: center;
+        }
+        @children
+    }
+    Rectangle {
+        x: 10px;
+        y: root.height - 2px;
+        width: root.width - 20px;
+        height: 2px;
+        background: root.sottolinea;
+    }
+    tocco := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : not-allowed;
+        clicked => { root.premuto(); }
+    }
+}
+
+export component Filtro inherits Tasto {
+    in property <bool> scelto;
+    in property <bool> di-preferite;
+    accessible-checkable: true;
+    accessible-checked: root.scelto;
+    fondo: !root.scelto ? Tema.pannello : root.di-preferite ? Tema.preferita-fondo : Tema.accento-fondo;
+    fondo-sopra: root.scelto ? root.fondo : Tema.scheda;
+    orlo: !root.scelto ? Tema.linea : root.di-preferite ? Tema.preferita-linea : Tema.accento-linea;
+    orlo-sopra: root.scelto ? root.orlo : Tema.linea-forte;
+    inchiostro: !root.scelto ? Tema.tenue : root.di-preferite ? Tema.preferita : Tema.accento;
+    inchiostro-sopra: root.scelto ? root.inchiostro : Tema.testo;
+}
+
+export component TastoIcona inherits Tasto {
+    width: Tema.alto;
+    margine: 0px;
+    lato-icona: 14px;
+    fondo: Tema.controllo;
+    fondo-sopra: Tema.controllo-sopra;
+    fondo-premuto: Tema.controllo-premuto;
+}
+
+export component Voce inherits Tasto {
+    in property <bool> scelta;
+    height: Tema.barra - 1px;
+    border-radius: 0px;
+    margine: 12px;
+    stacco: 7px;
+    corpo: Tema.corpo;
+    lato-icona: 15px;
+    fondo: Tema.pannello;
+    orlo: transparent;
+    orlo-sopra: transparent;
+    inchiostro: root.scelta ? Tema.testo : Tema.tenue;
+    sottolinea: root.scelta ? Tema.accento : transparent;
+}
+
+export component Replay inherits Rectangle {
+    in-out property <bool> acceso;
+    callback cambiato();
+    function cambia() {
+        root.acceso = !root.acceso;
+        root.cambiato();
+    }
+
+    height: Tema.alto-grande;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: tasti.has-focus ? 2px : 1px;
+    border-color: tasti.has-focus ? Tema.fuoco
+        : root.acceso ? (tocco.has-hover ? Tema.accento : Tema.accento-linea) : Tema.linea-forte;
+    background: root.acceso ? Tema.accento-fondo : tocco.has-hover ? Tema.controllo-sopra : Tema.controllo;
+    animate background, border-color { duration: Tema.passaggio; }
+
+    accessible-role: switch;
+    accessible-label: "Replay";
+    accessible-checkable: true;
+    accessible-checked: root.acceso;
+    accessible-action-default => { root.cambia(); }
+
+    tasti := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.cambia();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.acceso ? Tema.accento : Tema.tenue;
+            }
+        }
+        Text {
+            text: root.acceso ? "Replay attivo" : "Replay spento";
+            color: root.acceso ? Tema.accento : Tema.tenue;
+            font-size: Tema.piccolo;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 32px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.acceso ? Tema.accento : Tema.spento-interruttore;
+                Rectangle {
+                    x: root.acceso ? 16px : 2px;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: root.acceso ? Tema.su-accento : Tema.testo;
+                    animate x { duration: Tema.passaggio; }
+                }
+            }
+        }
+    }
+    tocco := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.cambia(); }
+    }
+}
+
+export component Ricerca inherits Rectangle {
+    in-out property <string> testo <=> campo.text;
+    callback cambiato();
+
+    width: 220px;
+    height: Tema.alto;
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: campo.has-focus ? Tema.accento : tocco.has-hover ? Tema.linea-forte : Tema.linea;
+    background: campo.has-focus ? Tema.scheda : Tema.pannello;
+    clip: true;
+
+    tocco := TouchArea {
+        mouse-cursor: text;
+        clicked => { campo.focus(); }
+    }
+    Image {
+        x: 10px;
+        width: 14px;
+        height: 14px;
+        source: @image-url("immagini/cerca.svg");
+        colorize: Tema.tenue;
+    }
+    if campo.text == "": Text {
+        x: 32px;
+        text: "Cerca clip o gioco...";
+        color: Tema.tenue;
+    }
+    campo := TextInput {
+        x: 32px;
+        width: parent.width - 42px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: Tema.testo;
+        selection-background-color: Tema.accento;
+        selection-foreground-color: Tema.su-accento;
+        accessible-label: "Cerca clip o gioco";
+        edited => { root.cambiato(); }
+    }
+}
+
+export component Tendina inherits Rectangle {
+    in property <[string]> voci;
+    in property <string> descrizione;
+    in property <bool> attivo: true;
+    in-out property <int> scelta: 0;
+    callback cambiato();
+
+    width: 135px;
+    height: Tema.alto;
+    Tasto {
+        width: 100%;
+        attivo: root.attivo;
+        testo: root.voci[root.scelta];
+        accorcia: true;
+        descrizione: root.descrizione + ": " + root.voci[root.scelta];
+        fondo: root.attivo ? Tema.pannello : Tema.spento-fondo;
+        inchiostro: root.attivo ? Tema.testo : Tema.spento-testo;
+        premuto => { menu.show(); }
+        Image {
+            width: 14px;
+            source: @image-url("immagini/freccia.svg");
+            image-fit: contain;
+            colorize: Tema.tenue;
+        }
+    }
+    menu := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: root.voci.length * Tema.alto + 8px;
+        Rectangle {
+            background: Tema.scheda;
+            border-radius: Tema.raggio;
+            border-width: 1px;
+            border-color: Tema.linea-forte;
+            VerticalLayout {
+                padding: 4px;
+                for voce[i] in root.voci: Tasto {
+                    testo: voce;
+                    accorcia: true;
+                    fondo: Tema.scheda;
+                    fondo-sopra: Tema.controllo;
+                    orlo: transparent;
+                    orlo-sopra: transparent;
+                    inchiostro: root.scelta == i ? Tema.accento : Tema.testo;
+                    inchiostro-sopra: self.inchiostro;
+                    premuto => {
+                        root.scelta = i;
+                        root.cambiato();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Pulsante pieno, per l'azione principale.
+export component TastoPrimario inherits Tasto {
+    peso: 700;
+    fondo: self.attivo ? Tema.accento : Tema.spento-fondo;
+    fondo-sopra: Tema.accento-sopra;
+    fondo-premuto: Tema.accento-premuto;
+    orlo: self.attivo ? Tema.accento : Tema.spento-linea;
+    orlo-sopra: Tema.accento-sopra;
+    inchiostro: self.attivo ? Tema.su-accento : Tema.spento-testo;
+    inchiostro-sopra: Tema.su-accento;
+}
+
+export component TastoSecondario inherits Tasto {
+    fondo: self.attivo ? Tema.controllo : Tema.spento-fondo;
+    fondo-sopra: Tema.controllo-sopra;
+    fondo-premuto: Tema.controllo-premuto;
+    orlo: self.attivo ? Tema.linea : Tema.spento-linea;
+    inchiostro: self.attivo ? Tema.testo : Tema.spento-testo;
+}
+
+export component Interruttore inherits Rectangle {
+    in-out property <bool> acceso;
+    in property <bool> attivo: true;
+    in property <string> descrizione;
+    callback cambiato();
+    function cambia() {
+        root.acceso = !root.acceso;
+        root.cambiato();
+    }
+
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: tasti.has-focus ? 2px : 1px;
+    border-color: tasti.has-focus ? Tema.fuoco : !root.attivo ? Tema.spento-linea : root.acceso ? Tema.accento-linea : Tema.linea-forte;
+    background: !root.attivo ? Tema.spento-fondo
+        : root.acceso ? (tocco.has-hover ? Tema.accento-sopra : Tema.accento)
+        : tocco.has-hover ? Tema.controllo-sopra : Tema.controllo;
+    animate background { duration: Tema.passaggio; }
+
+    accessible-role: switch;
+    accessible-label: root.descrizione;
+    accessible-checkable: true;
+    accessible-checked: root.acceso;
+    accessible-enabled: root.attivo;
+    accessible-action-default => { if (root.attivo) { root.cambia(); } }
+
+    tasti := FocusScope {
+        enabled: root.attivo;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.cambia();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Rectangle {
+        x: root.acceso ? 19px : 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: !root.attivo ? Tema.spento-testo : root.acceso ? Tema.su-accento : Tema.testo;
+        animate x { duration: Tema.passaggio; }
+    }
+    tocco := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : not-allowed;
+        clicked => { root.cambia(); }
+    }
+}
+
+export component Cursore inherits Rectangle {
+    in-out property <float> valore;
+    in property <float> minimo: 0;
+    in property <float> massimo: 100;
+    in property <float> passo: 1;
+    in property <bool> attivo: true;
+    in property <string> descrizione;
+    in property <color> pieno: Tema.accento;
+    in property <length> spessore: 6px;
+    in property <length> pomello: 16px;
+    callback cambiato();
+    function porta(v: float) {
+        root.valore = clamp(round(v / root.passo) * root.passo, root.minimo, root.massimo);
+        root.cambiato();
+    }
+    property <float> parte: (root.valore - root.minimo) / (root.massimo - root.minimo);
+
+    height: root.pomello + 4px;
+    opacity: root.attivo ? 1 : 0.45;
+
+    accessible-role: slider;
+    accessible-label: root.descrizione;
+    accessible-value: root.valore;
+    accessible-value-minimum: root.minimo;
+    accessible-value-maximum: root.massimo;
+    accessible-value-step: root.passo;
+    accessible-action-increment => { root.porta(root.valore + root.passo); }
+    accessible-action-decrement => { root.porta(root.valore - root.passo); }
+
+    tasti := FocusScope {
+        enabled: root.attivo;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) {
+                root.porta(root.valore - root.passo);
+                return accept;
+            }
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) {
+                root.porta(root.valore + root.passo);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Rectangle {
+        height: root.spessore;
+        border-radius: self.height / 2;
+        background: Tema.controllo-sopra;
+    }
+    Rectangle {
+        x: 0;
+        width: manico.x + root.pomello / 2;
+        height: root.spessore;
+        border-radius: self.height / 2;
+        background: root.pieno;
+    }
+    manico := Rectangle {
+        x: (root.width - self.width) * root.parte;
+        width: root.pomello;
+        height: root.pomello;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: tasti.has-focus ? Tema.fuoco : Tema.su-accento;
+        background: root.pieno;
+    }
+    tocco := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : not-allowed;
+        function segui() {
+            root.porta(root.minimo + (root.massimo - root.minimo) * clamp((self.mouse-x - root.pomello / 2) / (root.width - root.pomello), 0, 1));
+        }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.segui(); } }
+        moved => { self.segui(); }
+    }
+}
+
+export component CampoNumero inherits Rectangle {
+    in-out property <int> valore;
+    in property <int> minimo: 1;
+    in property <int> massimo: 500;
+    in property <string> unita;
+    in property <string> descrizione;
+    callback cambiato();
+    function conferma() {
+        if (campo.text.is-float()) {
+            root.valore = clamp(round(campo.text.to-float()), root.minimo, root.massimo);
+        }
+        campo.text = root.valore;
+        root.cambiato();
+    }
+
+    width: 104px;
+    height: Tema.alto;
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: campo.has-focus ? Tema.accento : Tema.linea;
+    background: Tema.pannello;
+    clip: true;
+    campo := TextInput {
+        x: 8px;
+        width: 52px;
+        height: 100%;
+        text: root.valore;
+        input-type: number;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Tema.testo;
+        font-weight: 700;
+        selection-background-color: Tema.accento;
+        selection-foreground-color: Tema.su-accento;
+        accessible-label: root.descrizione;
+        accepted => { root.conferma(); }
+        changed has-focus => { if (!self.has-focus) { root.conferma(); } }
+    }
+    changed valore => { if (!campo.has-focus) { campo.text = root.valore; } }
+    Rectangle {
+        x: 68px;
+        y: 1px;
+        width: root.width - 69px;
+        height: root.height - 2px;
+        background: Tema.controllo;
+        Text { text: root.unita; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 700; }
+    }
+}
+
+// Gruppo di scelte affiancate.
+export component Segmenti inherits Rectangle {
+    in property <[string]> voci;
+    in property <string> descrizione;
+    in-out property <int> scelta;
+    callback cambiato();
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: Tema.linea;
+    background: Tema.pannello;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 3px;
+        for voce[i] in root.voci: Tasto {
+            height: 28px;
+            border-radius: Tema.raggio-etichetta;
+            testo: voce;
+            descrizione: root.descrizione + ": " + voce;
+            accessible-checkable: true;
+            accessible-checked: root.scelta == i;
+            fondo: root.scelta == i ? Tema.accento-fondo : Tema.pannello;
+            fondo-sopra: root.scelta == i ? Tema.accento-fondo : Tema.scheda;
+            orlo: root.scelta == i ? Tema.accento-linea : transparent;
+            orlo-sopra: self.orlo;
+            inchiostro: root.scelta == i ? Tema.accento : Tema.tenue;
+            inchiostro-sopra: root.scelta == i ? Tema.accento : Tema.testo;
+            premuto => {
+                root.scelta = i;
+                root.cambiato();
+            }
+        }
+    }
+}
+
+export component Combinazione inherits Rectangle {
+    in property <string> testo;
+    in property <bool> chiara: true;
+    width: scritta.preferred-width + 12px;
+    height: 20px;
+    border-radius: Tema.raggio-etichetta;
+    background: root.chiara ? Tema.tasto-fondo : Tema.controllo;
+    scritta := Text {
+        text: root.testo;
+        color: root.chiara ? Tema.tasto-testo : Tema.spento-testo;
+        font-size: Tema.minuscolo;
+        font-weight: 700;
+    }
+}

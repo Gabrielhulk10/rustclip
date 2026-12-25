@@ -1,0 +1,343 @@
+import { Tema } from "tema.slint";
+import { Tasto, TastoSecondario, Filtro, Ricerca, Tendina, Combinazione } from "componenti.slint";
+import { Preferenze, Formato } from "preferenze.slint";
+import { Clip, Scheda } from "scheda.slint";
+
+// Messaggio grande al posto della griglia.
+component Riquadro inherits Rectangle {
+    in property <image> icona;
+    in property <string> titolo;
+    in property <string> testo;
+    border-radius: Tema.raggio-scheda;
+    border-width: 1px;
+    border-color: Tema.linea;
+    background: Tema.pannello;
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: 16px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                border-width: 1px;
+                border-color: Tema.accento-linea;
+                background: Tema.accento-fondo;
+                Image { width: 20px; height: 20px; source: root.icona; colorize: Tema.accento; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: root.titolo; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                Text { width: min(460px, root.width - 40px); text: root.testo; color: Tema.tenue; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        @children
+    }
+}
+
+// Avviso sopra la griglia, rosso o ambra.
+component Banda inherits Rectangle {
+    in property <bool> grave;
+    in property <string> titolo;
+    in property <string> testo;
+    in property <string> azione;
+    in property <bool> si-chiude;
+    callback agisci();
+    callback chiudi();
+    border-radius: Tema.raggio-scheda;
+    border-width: 1px;
+    border-color: root.grave ? Tema.pericolo-linea : Tema.preferita-linea;
+    background: root.grave ? Tema.pericolo-fondo : Tema.preferita-fondo;
+    accessible-role: text;
+    accessible-label: root.titolo + ". " + root.testo;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Image { width: 18px; height: 18px; source: @image-url("immagini/attenzione.svg"); colorize: root.grave ? Tema.pericolo-testo : Tema.preferita; } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.titolo; color: root.grave ? Tema.pericolo-titolo : Tema.attenzione-titolo; font-weight: 700; }
+            Text { text: root.testo; color: Tema.testo-gioco; font-size: Tema.piccolo; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Tasto {
+                    testo: root.azione;
+                    fondo: root.grave ? Tema.pericolo-tasto : Tema.attenzione-tasto;
+                    fondo-sopra: self.fondo;
+                    orlo: root.grave ? Tema.pericolo-linea : Tema.preferita-linea;
+                    orlo-sopra: root.grave ? Tema.pericolo-testo : Tema.preferita;
+                    inchiostro: root.grave ? Tema.pericolo-titolo : Tema.attenzione-titolo;
+                    inchiostro-sopra: self.inchiostro;
+                    premuto => { root.agisci(); }
+                }
+                if root.si-chiude: Tasto {
+                    width: Tema.alto;
+                    margine: 0px;
+                    icona: @image-url("immagini/chiudi.svg");
+                    lato-icona: 12px;
+                    descrizione: "Chiudi avviso";
+                    fondo: transparent;
+                    fondo-sopra: Tema.pericolo-tasto;
+                    orlo: transparent;
+                    orlo-sopra: transparent;
+                    premuto => { root.chiudi(); }
+                }
+            }
+        }
+    }
+}
+
+export component Libreria inherits Rectangle {
+    in-out property <[Clip]> elenco;
+    // Tutte le clip, anche quelle nascoste dai filtri.
+    in property <int> totale;
+    in-out property <bool> errore-salvataggio;
+    in property <bool> motore-spento;
+    in property <[string]> giochi;
+    // Vuoto = tutti i giochi.
+    in-out property <string> gioco;
+    in-out property <bool> solo-preferite;
+    in-out property <bool> solo-automatiche;
+    // Il filtro compare solo se ce ne sono.
+    in property <bool> ci-sono-automatiche;
+    in-out property <string> cerca <=> ricerca.testo;
+    in-out property <int> ordine <=> ordina.scelta;
+    callback filtra();
+    callback apri(int);
+    callback copia(int);
+    callback elimina(int, string);
+    callback riprova();
+    callback avvia-motore();
+    callback preferita(int, bool);
+    // Prima e ultima scheda in vista, per caricare solo le anteprime che servono.
+    callback in-vista(int, int);
+    callback apri-impostazioni();
+    callback avvisa(string);
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        // Ricerca, filtri e spazio
+        Rectangle {
+            height: 57px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+            HorizontalLayout {
+                // Posizione fissa: la larghezza minima la decide la finestra, non questa riga.
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                padding: 12px;
+                padding-left: Tema.margine;
+                padding-right: Tema.margine;
+                spacing: 10px;
+                ricerca := Ricerca { cambiato => { root.filtra(); } }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    spacing: 6px;
+                    Filtro {
+                        testo: "Tutti";
+                        scelto: root.gioco == "";
+                        premuto => { root.gioco = ""; root.filtra(); }
+                    }
+                    for nome in root.giochi: Filtro {
+                        testo: nome;
+                        scelto: root.gioco == nome;
+                        premuto => { root.gioco = nome; root.filtra(); }
+                    }
+                    Filtro {
+                        testo: "Preferite";
+                        icona: @image-url("immagini/stella-filtro.svg");
+                        lato-icona: 12px;
+                        di-preferite: true;
+                        scelto: root.solo-preferite;
+                        premuto => { root.solo-preferite = !root.solo-preferite; root.filtra(); }
+                    }
+                    if root.ci-sono-automatiche: Filtro {
+                        testo: "Automatiche";
+                        icona: @image-url("immagini/automatica.svg");
+                        lato-icona: 12px;
+                        scelto: root.solo-automatiche;
+                        premuto => { root.solo-automatiche = !root.solo-automatiche; root.filtra(); }
+                    }
+                }
+                ordina := Tendina {
+                    voci: ["Più recenti", "Meno recenti", "Titolo A–Z", "Più grandi"];
+                    descrizione: "Ordina";
+                    cambiato => { root.filtra(); }
+                }
+                // Con la finestra stretta lo spazio serve ai filtri.
+                if root.width >= 1100px: HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; padding-left: 4px; padding-right: 4px; Rectangle { width: 1px; height: 20px; background: Tema.linea; } }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            Text { text: "Disco "; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                            Text { text: Formato.decimale(Preferenze.spazio-usato); color: Preferenze.spazio-scarso ? Tema.preferita : Tema.testo; font-size: Tema.minuscolo; font-weight: 700; }
+                            Text { text: " / " + Preferenze.spazio-massimo + " GB"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                        }
+                        Rectangle {
+                            width: 96px;
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: Tema.controllo;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * clamp(Preferenze.spazio-parte, 0, 1);
+                                border-radius: 2.5px;
+                                background: Preferenze.spazio-scarso ? Tema.preferita : Tema.accento;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        scorri := Flickable {
+            vertical-stretch: 1;
+            property <int> prima: max(0, floor((-self.content-y - 120px) / griglia.passo)) * griglia.colonne;
+            property <int> ultima: ceil((-self.content-y + self.height) / griglia.passo) * griglia.colonne;
+            changed prima => { root.in-vista(self.prima, self.ultima); }
+            changed ultima => { root.in-vista(self.prima, self.ultima); }
+            VerticalLayout {
+                width: scorri.width;
+                padding: Tema.margine;
+                padding-top: 18px;
+                spacing: 14px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Libreria"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; vertical-alignment: center; }
+                    Rectangle {
+                        width: conto.preferred-width + 16px;
+                        height: 21px;
+                        border-radius: Tema.raggio-etichetta;
+                        border-width: 1px;
+                        border-color: Tema.linea;
+                        background: Tema.pannello;
+                        conto := Text { text: root.elenco.length + " clip"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        text: "Premi " + Preferenze.tasti[0] + " in gioco per salvare gli ultimi " + Formato.durata(Preferenze.durata);
+                        color: Tema.tenue;
+                        font-size: Tema.piccolo;
+                    }
+                }
+                if root.motore-spento: Banda {
+                    titolo: "La registrazione è spenta";
+                    testo: "Il motore di Ciak non è acceso: il replay e le scorciatoie non funzionano.";
+                    azione: "Avvia";
+                    agisci => { root.avvia-motore(); }
+                }
+                if root.errore-salvataggio: Banda {
+                    grave: true;
+                    si-chiude: true;
+                    titolo: "Salvataggio non riuscito";
+                    testo: "L'ultima clip non è stata scritta nella cartella. Controlla i permessi e lo spazio disponibile.";
+                    azione: "Riprova";
+                    agisci => {
+                        root.errore-salvataggio = false;
+                        root.riprova();
+                    }
+                    chiudi => { root.errore-salvataggio = false; }
+                }
+                if Preferenze.spazio-scarso: Banda {
+                    titolo: Preferenze.elimina-vecchie ? "Le clip superano lo spazio massimo di " + Preferenze.spazio-massimo + " GB"
+                        : "Disco quasi pieno: restano " + Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato)) + " GB";
+                    testo: Preferenze.elimina-vecchie ? "Non ci sono clip automatiche da eliminare. Elimina qualche clip tu, oppure aumenta lo spazio massimo nelle Impostazioni."
+                        : "Elimina qualche clip oppure aumenta lo spazio massimo nelle Impostazioni.";
+                    azione: "Apri Impostazioni";
+                    agisci => { root.apri-impostazioni(); }
+                }
+                griglia := Rectangle {
+                    property <length> larga: scorri.width - 2 * Tema.margine;
+                    property <int> colonne: scorri.width < 1060px ? 2 : max(3, floor(scorri.width / 460px));
+                    property <length> scheda: (self.larga - (self.colonne - 1) * Tema.spazio-schede) / self.colonne;
+                    property <length> alta: self.scheda * 9 / 16 + 105px;
+                    property <length> passo: self.alta + Tema.spazio-schede;
+                    visible: root.elenco.length > 0;
+                    height: ceil(root.elenco.length / self.colonne) * self.passo;
+                    for c[i] in root.elenco: Scheda {
+                        x: mod(i, griglia.colonne) * (griglia.scheda + Tema.spazio-schede);
+                        y: floor(i / griglia.colonne) * griglia.passo;
+                        width: griglia.scheda;
+                        height: griglia.alta;
+                        dati: c;
+                        apri => { root.apri(i); }
+                        copia => { root.copia(c.id); }
+                        preferita => {
+                            root.preferita(c.id, !c.preferita);
+                            root.elenco[i].preferita = !c.preferita;
+                        }
+                        elimina => { root.elimina(c.id, c.titolo); }
+                    }
+                }
+                if root.totale == 0: Riquadro {
+                    height: 330px;
+                    icona: @image-url("immagini/mirino.svg");
+                    titolo: "Nessuna clip ancora";
+                    testo: "Il replay è pronto. Quando succede qualcosa da tenere, usa la scorciatoia in gioco: la clip comparirà qui.";
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        for nome[i] in ["Salva clip", "Copia l'ultima", "Registra", "Microfono"]: Rectangle {
+                            height: 34px;
+                            border-radius: Tema.raggio;
+                            border-width: 1px;
+                            border-color: Tema.linea;
+                            background: Tema.scheda;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 11px;
+                                spacing: 8px;
+                                VerticalLayout { alignment: center; Combinazione { testo: Preferenze.tasti[i]; } }
+                                Text { text: nome; color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                if root.totale > 0 && root.elenco.length == 0: Riquadro {
+                    height: 230px;
+                    icona: @image-url("immagini/cerca.svg");
+                    titolo: "Nessuna clip trovata";
+                    testo: "Nessun risultato" + (root.cerca != "" ? " per “" + root.cerca + "”" : "") + (root.gioco != "" ? " in " + root.gioco : "") + (root.solo-preferite ? " tra le preferite" : "") + (root.solo-automatiche ? " tra le automatiche" : "") + ". Cambia ricerca o togli i filtri.";
+                    HorizontalLayout {
+                        alignment: center;
+                        TastoSecondario {
+                            testo: "Azzera filtri";
+                            premuto => {
+                                root.cerca = "";
+                                root.gioco = "";
+                                root.solo-preferite = false;
+                                root.solo-automatiche = false;
+                                root.filtra();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
