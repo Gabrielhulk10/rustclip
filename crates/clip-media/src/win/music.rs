@@ -108,6 +108,9 @@ impl Song {
             // Left and right come first. A single channel goes on both sides.
             frames.map(|f| [value(&f[..size]), value(&f[size * (channels.min(2) - 1)..][..size])]).collect()
         })?;
+        if self.skip.is_none() {
+            eprintln!("DIAG first at {at} len {} rate {} float {float} target {}", sound.len(), self.rate, self.target);
+        }
         // A jump arrives a little before the place.
         let skip = self.skip.get_or_insert((self.target - to_samples(at, self.rate)).max(0));
         let unwanted = (*skip).min(sound.len() as i64);

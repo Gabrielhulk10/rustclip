@@ -277,4 +277,37 @@ mod tests {
         assert_eq!(starts.len(), 3, "{starts:?}");
         assert!(starts.iter().zip([1000, 2000, 3000]).all(|(a, b)| (a - b).abs() <= 30), "{starts:?}");
     }
+
+    #[test]
+    fn diag_music() {
+        let _session = Session::start().unwrap();
+        let path = std::env::temp_dir().join(format!("clip-diag-{}.mp4", std::process::id()));
+        let info = synthetic::stream(&[AudioTrack::Mix]);
+        let mut w = clip_storage::mp4_writer(&path, &info).unwrap();
+        for p in synthetic::Signal::new(0, 1).take_while(|p| p.pts < 5 * TICKS_PER_SEC) {
+            w.write(&p).unwrap();
+        }
+        w.finish().unwrap();
+        for from in [0_i64, 24_000, 12_000, 40_000] {
+            let mut clip = ClipSound::open(&path, &[]).unwrap();
+            let mut song = Song::open(&path).unwrap();
+            for (name, s) in [("clip", &mut clip as &mut dyn Source), ("song", &mut song)] {
+                s.seek(from).unwrap();
+                let mut out = vec![[0.0; 2]; 48 * 1500];
+                out.chunks_mut(1024).for_each(|b| {
+                    s.read(b).unwrap();
+                });
+                let first = out.iter().position(|v| v[0].abs() > 0.1);
+                let last = out.iter().rposition(|v| v[0].abs() > 0.1);
+                let peak = out.iter().map(|v| v[0].abs()).fold(0.0, f32::max);
+                eprintln!("DIAG {name} from {from}: first {first:?} last {last:?} peak {peak}");
+                if let Some(first) = first {
+                    let part: Vec<_> = out[first + 1500..].iter().take(60).map(|v| (v[0] * 100.0) as i32).collect();
+                    eprintln!("DIAG {part:?}");
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+        panic!("diagnostic");
+    }
 }
