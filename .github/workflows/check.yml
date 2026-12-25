@@ -44,6 +44,7 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace --no-fail-fast
       - name: Only one engine at a time
+        if: ${{ !cancelled() }}
         run: cargo test --locked -p clip-shared -- --ignored only_one_engine_can_listen
 
   server:

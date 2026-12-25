@@ -1,6 +1,7 @@
 //! Runs one export job.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use clip_core::{AudioTrack, Codec, Error, Packet, Result, Ticks, TrackInfo, TICKS_PER_SEC};
@@ -297,15 +298,20 @@ pub(crate) struct TempFile(pub std::path::PathBuf);
 
 impl TempFile {
     pub fn new() -> Self {
-        let dir = std::env::temp_dir();
+        static COUNT: AtomicU32 = AtomicU32::new(0);
         const PREFIX: &str = "clip-export-";
+        let dir = std::env::temp_dir();
+        let ours = format!("{PREFIX}{}-", std::process::id());
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if entry.file_name().to_string_lossy().starts_with(PREFIX) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            // Another job of this process may be between writing its file and reading it.
+            if name.starts_with(PREFIX) && !name.starts_with(&ours) {
                 // Windows refuses while another export is using it.
                 let _ = std::fs::remove_file(entry.path());
             }
         }
-        Self(dir.join(format!("{PREFIX}{}.mp4", std::process::id())))
+        Self(dir.join(format!("{ours}{}.mp4", COUNT.fetch_add(1, Ordering::Relaxed))))
     }
 }
 
