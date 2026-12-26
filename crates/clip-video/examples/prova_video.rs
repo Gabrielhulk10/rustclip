@@ -46,7 +46,7 @@ prova_video [opzioni]
   --altezza N      altezza del video (quella dello schermo)
   --codec NOME     h264, hevc o av1 (h264)
   --qualita N      da 0 a 100 (72)
-  --max-kbps N     tetto del bitrate (30000)
+  --max-bit N      tetto, in millesimi di bit per pixel (240, circa 30 Mbps a 1080p60)
   --cbr N          bitrate costante in kbps, al posto della qualita'
   --finestra       registra la finestra in primo piano dopo 5 secondi, invece dello schermo
   --senza-cursore  non registra il cursore";
@@ -66,7 +66,7 @@ prova_video [opzioni]
                 height: None,
                 fps: 60,
                 codec: Codec::H264,
-                rate: RateControl::Quality { level: 72, max_kbps: 30_000 },
+                rate: RateControl::Quality { level: 72, max_millibits_per_pixel: 240 },
                 keyframe_secs: 2,
                 show_cursor: true,
             },
@@ -89,10 +89,10 @@ prova_video [opzioni]
                         *level = n;
                     }
                 }
-                "--max-kbps" => {
+                "--max-bit" => {
                     let n = number()?;
-                    if let RateControl::Quality { max_kbps, .. } = &mut o.config.rate {
-                        *max_kbps = n;
+                    if let RateControl::Quality { max_millibits_per_pixel, .. } = &mut o.config.rate {
+                        *max_millibits_per_pixel = n;
                     }
                 }
                 "--cbr" => o.config.rate = RateControl::Constant { kbps: number()? },

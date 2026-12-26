@@ -195,22 +195,21 @@ impl Settings {
         (self.auto_clips.delete_old && self.max_storage_gb > 0).then(|| u64::from(self.max_storage_gb) << 30)
     }
 
-    /// Ceiling of the video, about 16 Mbps at medium quality in 1080p60. The window can use it to estimate sizes.
-    pub fn video_kbps(&self) -> u32 {
-        let height = u64::from(if self.height == 0 { 1080 } else { self.height });
-        let pixels_per_sec = height * height * 16 / 9 * u64::from(self.fps);
-        let bits_per_1000_pixels = match self.quality {
-            Quality::Low => 80,
-            Quality::Medium => 129,
-            Quality::High => 220,
+    /// The quality, and a ceiling of about 25 Mbps at medium quality in 1920x1080 at 60 fps. Only busy pictures get
+    /// there. Games full of small details, like Minecraft, looked coarse with 16.
+    fn rate(&self) -> RateControl {
+        let (level, max_millibits_per_pixel) = match self.quality {
+            Quality::Low => (60, 80),
+            Quality::Medium => (72, 200),
+            Quality::High => (85, 320),
         };
-        u32::try_from(pixels_per_sec * bits_per_1000_pixels / 1_000_000).unwrap_or(u32::MAX).clamp(2_000, 120_000)
+        RateControl::Quality { level, max_millibits_per_pixel }
     }
 
-    /// Bytes per second written while the replay runs.
-    pub fn bytes_per_sec(&self) -> u64 {
+    /// The most that is written each second while the replay runs, for a video of this size.
+    pub fn bytes_per_sec(&self, video: (u32, u32)) -> u64 {
         let audio = AUDIO_KBPS * u32::try_from(self.audio_tracks().len()).unwrap_or(1);
-        u64::from(self.video_kbps() + audio) * 1000 / 8
+        u64::from(self.rate().max_kbps(video, self.fps) + audio) * 1000 / 8
     }
 
     /// What to record now, or `None` when the source is the game and there is none.
@@ -228,14 +227,7 @@ impl Settings {
             fps: self.fps,
             // Plays everywhere, Discord's preview included.
             codec: Codec::H264,
-            rate: RateControl::Quality {
-                level: match self.quality {
-                    Quality::Low => 60,
-                    Quality::Medium => 72,
-                    Quality::High => 85,
-                },
-                max_kbps: self.video_kbps(),
-            },
+            rate: self.rate(),
             keyframe_secs: KEYFRAME_SECS,
             show_cursor: true,
         }
@@ -262,13 +254,14 @@ impl Settings {
         }
     }
 
-    pub fn replay_limits(&self) -> ReplayLimits {
+    /// `video` is the size of the picture that is recorded.
+    pub fn replay_limits(&self, video: (u32, u32)) -> ReplayLimits {
         let secs = self.replay_secs + KEYFRAME_SECS;
         let max_ram_bytes = if self.replay_on_disk {
             DISK_MODE_RAM
         } else {
             // Room for an encoder that goes a little over its ceiling.
-            usize::try_from(self.bytes_per_sec() * u64::from(secs) * 5 / 4).unwrap_or(usize::MAX)
+            usize::try_from(self.bytes_per_sec(video) * u64::from(secs) * 5 / 4).unwrap_or(usize::MAX)
         };
         ReplayLimits { duration: i64::from(self.replay_secs) * TICKS_PER_SEC, max_ram_bytes }
     }
@@ -346,8 +339,14 @@ mod tests {
     #[test]
     fn rates_match_the_design() {
         let s = Settings::default();
-        assert!((15_900..=16_200).contains(&s.video_kbps()), "{}", s.video_kbps());
-        assert_eq!(s.replay_limits().max_ram_bytes, 16 << 20);
+        let normal = s.rate().max_kbps((1920, 1080), s.fps);
+        assert!((24_500..=25_500).contains(&normal), "{normal}");
+        // The same for each pixel on an ultrawide screen, also in memory.
+        let wide = s.rate().max_kbps((2580, 1080), s.fps);
+        assert!((33_000..=33_900).contains(&wide), "{wide}");
+        assert_eq!(s.replay_limits((1920, 1080)).max_ram_bytes, 16 << 20);
+        let ram = Settings { replay_on_disk: false, ..s.clone() };
+        assert!(ram.replay_limits((2580, 1080)).max_ram_bytes > ram.replay_limits((1920, 1080)).max_ram_bytes);
         assert!(s.target(None).is_none());
     }
 }

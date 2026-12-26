@@ -542,9 +542,13 @@ impl<O: Outside> Engine<O> {
                 self.emit(&Event::DeviceLost { module: "audio", reason: e.to_string() });
             }
         }
+        let picture = tracks.iter().find_map(|t| match t {
+            TrackInfo::Video { width, height, .. } => Some((*width, *height)),
+            TrackInfo::Audio { .. } => None,
+        });
         let info = StreamInfo { tracks };
         log::write(&format!("session: {info:?}"));
-        self.hub.begin(store, info.clone(), self.settings.replay_limits());
+        self.hub.begin(store, info.clone(), self.settings.replay_limits(picture.unwrap_or((1920, 1080))));
         // Packets before `begin` are gone, the first keyframe among them.
         self.modules.video.request_keyframe();
 

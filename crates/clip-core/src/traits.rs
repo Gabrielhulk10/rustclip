@@ -28,11 +28,27 @@ pub enum RateControl {
     /// `level` goes from 0 to 100, higher is better (the Media Foundation scale).
     Quality {
         level: u8,
-        max_kbps: u32,
+        /// The ceiling, in thousandths of a bit for each pixel. Only the capture knows the size of the picture, and an
+        /// ultrawide one has a third more pixels than a 16:9 one of the same height.
+        max_millibits_per_pixel: u32,
     },
     Constant {
         kbps: u32,
     },
+}
+
+impl RateControl {
+    /// The most that comes out of the encoder at this size.
+    pub fn max_kbps(self, (width, height): (u32, u32), fps: u32) -> u32 {
+        match self {
+            Self::Constant { kbps } => kbps,
+            Self::Quality { max_millibits_per_pixel, .. } => {
+                let pixels_per_sec = u64::from(width) * u64::from(height) * u64::from(fps);
+                let kbps = pixels_per_sec * u64::from(max_millibits_per_pixel) / 1_000_000;
+                u32::try_from(kbps).unwrap_or(u32::MAX).clamp(2_000, 120_000)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
