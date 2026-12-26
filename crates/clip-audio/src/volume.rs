@@ -21,9 +21,10 @@ pub type Ramp = [f32; 2];
 pub struct VolumeCorrection {
     /// The sound of this output has its volume in it.
     proven: bool,
-    score: u32,
-    /// Blocks heard so far, and the energy of the output and of the game in them.
-    heard: (u32, f64, f64),
+    /// Signs that the volume is in the sound, or that it is not.
+    signs: (u32, u32),
+    /// The last sound of the output and of the game, in one channel, not compared yet.
+    heard: (Vec<f32>, Vec<f32>),
     /// When the volume changed, and to what.
     changes: Vec<(i64, Volume)>,
     output: Option<f32>,
@@ -35,19 +36,25 @@ impl VolumeCorrection {
     const MARGIN: i64 = SAMPLE_RATE * 60 / 1000;
     /// Blocks can be this late.
     const KEPT: i64 = 2 * SAMPLE_RATE;
-    /// Blocks compared together, about 85 ms, so that a small shift between the two sounds does not matter.
-    const GROUP: u32 = 4;
+    /// Frames compared together: 64 ms.
+    const GROUP: usize = 3 * BLOCK;
+    /// The two sounds can be this far apart: 10 ms.
+    const SHIFT: usize = 480;
     /// Above this the volume cannot be told from no volume, and makes no real difference.
-    const NEARLY_FULL: f32 = 0.9;
+    const NEARLY_FULL: f32 = 0.85;
     /// Below this the output counts as silent.
     const NEARLY_SILENT: f32 = 0.01;
-    /// Average level at which the game counts as audible.
-    const AUDIBLE: f64 = 0.001;
-    const PROOF: u32 = 8;
+    /// The game is compared from this average level on. Nobody hears it, so the proof is often there before the sound.
+    const ENOUGH: f32 = 0.000_03;
+    /// How close a measured volume must be.
+    const TOLERANCE: f32 = 0.1;
+    const PROOF: u32 = 4;
+    /// More, because after it the question is closed for this session.
+    const DISPROOF: u32 = 40;
 
     /// `proven` if an earlier session found it out for the same output.
     pub fn new(proven: bool) -> Self {
-        Self { proven, score: 0, heard: (0, 0.0, 0.0), changes: Vec::new(), output: None, game: 0.0 }
+        Self { proven, signs: (0, 0), heard: Default::default(), changes: Vec::new(), output: None, game: 0.0 }
     }
 
     pub fn proven(&self) -> bool {
@@ -77,6 +84,9 @@ impl VolumeCorrection {
 
         if let Some(game) = game.filter(|_| steady && !self.proven && level < Self::NEARLY_FULL) {
             self.compare(level, output, game);
+        } else {
+            self.heard.0.clear();
+            self.heard.1.clear();
         }
         let silent = (muted && output.iter().all(|f| *f == [0.0; 2])) || (self.proven && level < Self::NEARLY_SILENT);
         let (output, instead) = match (silent, self.proven) {
@@ -89,25 +99,61 @@ impl VolumeCorrection {
     }
 
     fn compare(&mut self, level: f32, output: &[Frame], game: &[Frame]) {
-        let energy = |sound: &[Frame]| sound.iter().flatten().map(|s| (*s as f64).powi(2)).sum::<f64>();
-        let (count, o, g) = self.heard;
-        self.heard = (count + 1, o + energy(output), g + energy(game));
-        if self.heard.0 < Self::GROUP {
+        if self.signs.1 >= Self::DISPROOF {
             return;
         }
-        let (count, output, game) = std::mem::take(&mut self.heard);
-        if game < Self::AUDIBLE.powi(2) * (count as usize * BLOCK * 2) as f64 {
+        let (o, g) = &mut self.heard;
+        o.extend(output.iter().map(|f| f[0] + f[1]));
+        g.extend(game.iter().map(|f| f[0] + f[1]));
+        if g.len() < Self::GROUP {
             return;
         }
-        // The output has the game and maybe more. With the volume in it, it can be quieter than the game.
-        let ratio = (output / game).sqrt() as f32;
-        if (level * 0.85..level.sqrt()).contains(&ratio) {
-            self.score += 1;
-            self.proven = self.score >= Self::PROOF;
+        let found = share(o, g, Self::SHIFT, Self::ENOUGH);
+        o.clear();
+        g.clear();
+        let Some((share, likeness)) = found else { return };
+        // The clearer the game is in the output, the more a sign is worth.
+        let worth = match likeness {
+            0.95.. => 2,
+            0.6.. => 1,
+            _ => return,
+        };
+        let near = |volume: f32| (share / volume - 1.0).abs() < Self::TOLERANCE;
+        if near(level) {
+            self.signs.0 += worth;
+            self.proven = self.signs.0 >= Self::PROOF;
+        } else if near(1.0) {
+            self.signs = (0, self.signs.1 + worth);
         } else {
-            self.score = self.score.saturating_sub(2);
+            self.signs.0 = self.signs.0.saturating_sub(1);
         }
     }
+}
+
+/// How loud `part` is inside `whole`, where it can be up to `shift` frames early or late, and how much of `whole` it
+/// explains, from 0 to 1. Other sounds in `whole` lower the second number and hardly touch the first, because they do
+/// not follow `part`. `None` when `part` is quieter than `enough`.
+fn share(whole: &[f32], part: &[f32], shift: usize, enough: f32) -> Option<(f32, f32)> {
+    let product = |a: &[f32], b: &[f32]| {
+        // Eight sums side by side: the compiler turns them into one vector.
+        let mut sums = [0.0_f32; 8];
+        for (a, b) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
+            for i in 0..8 {
+                sums[i] += a[i] * b[i];
+            }
+        }
+        sums.iter().sum::<f32>()
+    };
+    let part = part.get(shift..part.len().checked_sub(shift)?)?;
+    let energy = product(part, part);
+    // Both channels are added up in one, hence the 2.
+    if energy <= (2.0 * enough).powi(2) * part.len() as f32 {
+        return None;
+    }
+    let windows = whole.windows(part.len());
+    let (common, there) = windows.map(|w| (product(w, part), w)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    let whole = product(there, there);
+    Some((common / energy, common / (energy * whole).sqrt().max(f32::MIN_POSITIVE)))
 }
 
 /// Adds `sound` to `out`.
@@ -136,6 +182,18 @@ mod tests {
         sound.iter().map(|f| f.map(|s| s * by)).collect()
     }
 
+    /// The same for every run, but like nothing else: `seed` picks another one.
+    fn noise(block: i64, seed: u64, loudness: f32) -> Vec<Frame> {
+        let mut x = (block as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ seed.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x as i64 as f64 / i64::MAX as f64) as f32 * loudness
+        };
+        (0..BLOCK).map(|_| [next(); 2]).collect()
+    }
+
     /// Gain of the output after `blocks`, given what reaches it when the game plays `sound(block, 0.1)`.
     fn after(blocks: i64, volume: Volume, output: impl Fn(i64, &[Frame]) -> Vec<Frame>) -> f32 {
         let mut correction = VolumeCorrection::new(false);
@@ -151,30 +209,64 @@ mod tests {
 
     #[test]
     fn a_volume_found_in_the_sound_is_undone() {
-        assert_eq!(after(20, HALF, |_, game| scaled(game, 0.5)), 1.0);
-        assert_eq!(after(40, HALF, |_, game| scaled(game, 0.5)), 2.0);
+        assert_eq!(after(5, HALF, |_, game| scaled(game, 0.5)), 1.0);
+        assert_eq!(after(6, HALF, |_, game| scaled(game, 0.5)), 2.0);
     }
 
     #[test]
     fn sound_without_the_volume_in_it_is_left_alone() {
-        assert_eq!(after(2000, HALF, |_, game| game.to_vec()), 1.0);
+        assert_eq!(after(300, HALF, |_, game| game.to_vec()), 1.0);
         // The game plays on another output, where nothing or something else is heard.
-        assert_eq!(after(2000, HALF, |_, _| sound(0, 0.0)), 1.0);
-        assert_eq!(after(2000, HALF, |b, _| sound(b * 7, if b % 40 < 20 { 0.3 } else { 0.01 })), 1.0);
+        assert_eq!(after(300, HALF, |_, _| sound(0, 0.0)), 1.0);
+        assert_eq!(after(300, HALF, |b, _| sound(b * 7, if b % 40 < 20 { 0.3 } else { 0.01 })), 1.0);
         // At full volume there is nothing to undo.
-        assert_eq!(after(2000, Volume { level: 1.0, muted: false }, |_, game| game.to_vec()), 1.0);
+        assert_eq!(after(300, Volume { level: 1.0, muted: false }, |_, game| game.to_vec()), 1.0);
     }
 
     #[test]
-    fn music_over_the_game_only_delays_the_proof() {
-        let gain = after(400, HALF, |b, game| {
-            let mut out = scaled(game, 0.5);
-            if b < 300 {
-                add(&sound(b, 0.4), [1.0, 1.0], &mut out);
+    fn a_whisper_is_enough_and_silence_is_not() {
+        for (loudness, gain) in [(0.0002, 2.0), (0.0, 1.0)] {
+            let mut correction = VolumeCorrection::new(false);
+            correction.note(0, HALF);
+            for b in 0..6 {
+                let game = sound(b, loudness);
+                correction.block(b * BLOCK as i64, &scaled(&game, 0.5), Some(&game));
             }
-            out
-        });
-        assert_eq!(gain, 2.0);
+            assert_eq!(correction.block(6 * BLOCK as i64, &sound(0, 0.0), None).0[1], gain);
+        }
+    }
+
+    #[test]
+    fn other_sounds_over_the_game_neither_hide_nor_fake_the_volume() {
+        for seed in 0..8 {
+            for (volume, gain) in [(0.5, 2.0), (1.0, 1.0)] {
+                let mut correction = VolumeCorrection::new(false);
+                correction.note(0, HALF);
+                for b in 0..150 {
+                    let game = noise(b, seed, 0.1);
+                    let mut out = scaled(&game, volume);
+                    // As loud as the game is there.
+                    add(&noise(b, seed + 100, 0.1), [volume, volume], &mut out);
+                    correction.block(b * BLOCK as i64, &out, Some(&game));
+                }
+                assert_eq!(correction.proven(), gain == 2.0, "{seed} {volume}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_sounds_can_be_a_little_apart() {
+        for shift in [-450_i64, -7, 450] {
+            let all: Vec<Frame> = (0..16).flat_map(|b| noise(b, 1, 0.1)).collect();
+            let mut correction = VolumeCorrection::new(false);
+            correction.note(0, HALF);
+            for start in (1..14).map(|b| b * BLOCK) {
+                let late = (start as i64 - shift) as usize;
+                let output = scaled(&all[late..late + BLOCK], 0.5);
+                correction.block(start as i64, &output, Some(&all[start..start + BLOCK]));
+            }
+            assert!(correction.proven(), "{shift}");
+        }
     }
 
     #[test]
