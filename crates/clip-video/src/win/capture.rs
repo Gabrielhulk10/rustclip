@@ -4,7 +4,7 @@
 //! and can draw the cursor, and Desktop Duplication, which only sees a whole monitor. Windows 10 draws a yellow
 //! border around whatever WGC captures, so there Desktop Duplication is used whenever it can do the job.
 
-use clip_core::{CaptureTarget, Result, Ticks, WindowId, TICKS_PER_SEC};
+use clip_core::{CaptureTarget, Error, Result, Ticks, WindowId, TICKS_PER_SEC};
 use windows::core::{h, Interface};
 use windows::Foundation::Metadata::ApiInformation;
 use windows::Foundation::TimeSpan;
@@ -16,7 +16,7 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{POINT, RECT};
-use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D, D3D11_TEXTURE2D_DESC};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT};
 use windows::Win32::Graphics::Dxgi::{
@@ -39,6 +39,8 @@ const FIRST_PICTURE: Ticks = TICKS_PER_SEC;
 /// Silence after which a window in front is captured anew. It doubles every time it does not help.
 const SILENCE: Ticks = 2 * TICKS_PER_SEC;
 const MAX_SILENCE: Ticks = 60 * TICKS_PER_SEC;
+/// Pictures in a row that may fail before the capture is given up. One can fail while a window changes size.
+const MAX_FAILURES: u32 = 60;
 
 pub struct Capture {
     device: ID3D11Device,
@@ -52,6 +54,10 @@ pub struct Capture {
     pictures: u32,
     last_picture: Ticks,
     silence: Ticks,
+    /// Failures since the last good picture, all of them so far, and what the last one was.
+    failures: u32,
+    skipped: u32,
+    last_failure: String,
 }
 
 enum Source {
@@ -119,6 +125,9 @@ impl Capture {
             pictures: 0,
             last_picture: t,
             silence: SILENCE,
+            failures: 0,
+            skipped: 0,
+            last_failure: String::new(),
         })
     }
 
@@ -126,6 +135,14 @@ impl Capture {
         match self.source {
             Source::Wgc(_) => "Windows Graphics Capture",
             Source::Duplication(_) => "Desktop Duplication",
+        }
+    }
+
+    /// Pictures skipped because of an error, and the last error. Empty if there were none.
+    pub fn trouble(&self) -> String {
+        match self.skipped {
+            0 => String::new(),
+            n => format!(", {n} pictures skipped (last: {})", self.last_failure),
         }
     }
 
@@ -144,16 +161,29 @@ impl Capture {
     /// Gives the newest picture to `take`, if there is a new one. Never waits.
     pub fn look(&mut self, take: impl FnOnce(&ID3D11Texture2D, Rect) -> WinResult<()>) -> Result<Look> {
         let t = now();
+        let mut converting = false;
+        let take = |texture: &ID3D11Texture2D, crop: Rect| {
+            converting = true;
+            take(texture, crop)
+        };
         let got = match &mut self.source {
             Source::Wgc(w) => w.look(self.window, take),
             // Duplication sees the whole monitor: while the game is behind something else, keep the last picture
             // instead of recording other programs.
             Source::Duplication(_) if self.window.is_some_and(|w| !device::is_foreground(w)) => Ok(false),
             Source::Duplication(d) => d.look(&self.device, take),
-        }
-        .map_err(explain("capturing the screen"))?;
+        };
+        let got = match got {
+            Ok(got) => got,
+            Err(e) => {
+                let doing = if converting { "converting a picture of the screen" } else { "capturing the screen" };
+                self.fail(doing, e)?;
+                false
+            }
+        };
 
         if got {
+            self.failures = 0;
             self.pictures = self.pictures.saturating_add(1);
             self.last_picture = t;
             // The first picture always comes when a capture opens. Only the next ones prove that it works.
@@ -169,6 +199,20 @@ impl Capture {
             return Ok(Look::Reopened);
         }
         Ok(Look::Nothing)
+    }
+
+    /// Lets a picture go, unless the graphics card is lost or it keeps happening.
+    fn fail(&mut self, doing: &str, e: windows::core::Error) -> Result<()> {
+        // SAFETY: plain query on a live object.
+        unsafe { self.device.GetDeviceRemovedReason() }.map_err(explain(doing))?;
+        let error = explain(doing)(e);
+        self.failures += 1;
+        self.skipped = self.skipped.saturating_add(1);
+        self.last_failure = error.to_string();
+        if self.failures > MAX_FAILURES || matches!(error, Error::DeviceLost(_)) {
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// WGC can go silent when a game changes fullscreen mode. A still picture looks the same from here, but then
@@ -326,6 +370,13 @@ impl Wgc {
         let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
         // SAFETY: the surface of a capture frame is always a texture.
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: writes to a local variable.
+        unsafe { texture.GetDesc(&mut desc) };
+        if desc.Width < size.0 || desc.Height < size.1 {
+            // Made before the pool got its new size: part of the picture is missing.
+            return Ok(false);
+        }
         take(&texture, crop(window, size))?;
         Ok(true)
     }

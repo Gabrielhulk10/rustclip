@@ -262,11 +262,12 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}; {}",
+                "{}, {}, {}{}{}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
+                self.capture.trouble(),
                 self.stats
             );
         }
@@ -326,9 +327,14 @@ impl<'a> Session<'a> {
         let begin = now();
         let look = self.capture.look(|texture, crop| {
             resize.see((crop.w, crop.h), pts);
-            match converter.convert(texture, crop)? {
-                Some(surface) => *last = Some(surface),
-                None => full = true,
+            match converter.convert(texture, crop) {
+                Ok(Some(surface)) => *last = Some(surface),
+                Ok(None) => full = true,
+                Err(e) => {
+                    // The next picture starts from a clean state.
+                    converter.reset();
+                    return Err(e);
+                }
             }
             Ok(())
         })?;
