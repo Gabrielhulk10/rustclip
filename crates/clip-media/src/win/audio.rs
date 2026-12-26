@@ -10,7 +10,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use super::transform::{bytes, sample, subtype, time, Output, Transform};
 use super::{explain, Session, WinResult};
 pub use crate::edit::sound::Stereo;
-use crate::{edit::sound::limit, export::audio_tracks};
+use crate::{edit::limiter::Limiter, export::audio_tracks};
 
 /// One audio track, decoded a little at a time.
 struct Track {
@@ -170,6 +170,7 @@ pub struct Mixer {
     tracks: Vec<(Track, f32)>,
     pub rate: u32,
     at: i64,
+    limiter: Limiter,
 }
 
 impl Mixer {
@@ -182,27 +183,24 @@ impl Mixer {
         if tracks.iter().any(|(t, _)| t.rate != rate) {
             return Err(Error::Unsupported("audio tracks at different rates".into()));
         }
-        Ok(Self { tracks, rate, at: 0 })
+        Ok(Self { tracks, rate, at: 0, limiter: Limiter::default() })
     }
 
     pub fn seek(&mut self, pts: Ticks) -> Result<()> {
         self.at = to_samples(pts, self.rate);
+        self.limiter.clear();
         self.tracks.iter_mut().try_for_each(|(t, _)| t.seek(self.at))
     }
 
     /// Replaces `out` with what comes next.
     pub fn read(&mut self, out: &mut [Stereo]) -> Result<()> {
-        out.fill([0.0; 2]);
-        for (track, gain) in &mut self.tracks {
-            track.mix(self.at, out, *gain)?;
-        }
-        self.at += out.len() as i64;
-        // Several loud tracks together would be cut hard. One alone stays as it was recorded.
-        let several = self.tracks.len() > 1;
-        for v in out.iter_mut().flatten() {
-            *v = if several { limit(*v) } else { v.clamp(-1.0, 1.0) };
-        }
-        Ok(())
+        let Self { tracks, at, limiter, .. } = self;
+        limiter.read(out, |out| {
+            out.fill([0.0; 2]);
+            tracks.iter_mut().try_for_each(|(track, gain)| track.mix(*at, out, *gain))?;
+            *at += out.len() as i64;
+            Ok(())
+        })
     }
 }
 
