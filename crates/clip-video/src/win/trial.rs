@@ -76,6 +76,7 @@ pub fn encoder_trial(
             warm = true;
             (stats, packets, bytes) = (Stats::default(), 0, 0);
         }
+        stats.in_front = true;
         while encoder.has_room() {
             // The view goes up and down, right and left, a few pixels at a time.
             let swing = |step: u32| (frames * step % (2 * MARGIN)).abs_diff(MARGIN) & !1;
@@ -92,7 +93,7 @@ pub fn encoder_trial(
             reordered |= p.pts < last;
             last = p.pts;
         })?;
-        timer.wait(&signal, now() + TICKS_PER_SEC / 1000).map_err(explain("waiting"))?;
+        timer.wait(&signal, encoder.unfinished(), now() + TICKS_PER_SEC / 1000).map_err(explain("waiting"))?;
     }
     measured();
     let took = (now() - begin - WARM_UP) as f64 / TICKS_PER_SEC as f64;

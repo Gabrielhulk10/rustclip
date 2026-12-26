@@ -42,8 +42,8 @@ pub struct Effort {
 impl Effort {
     /// A frame that is lost shows more than one compressed a little worse, so large pictures get less effort.
     ///
-    /// Measured on a Radeon RX 6700 XT with low latency and 75: about 15 ms for a frame of 2580x1080, and only about
-    /// 50 frames per second at 3440x1368.
+    /// Measured on a Radeon RX 6700 XT with a real game at 2580x1080: 10 to 11 ms for a frame with an effort of 50,
+    /// out of the 16.7 available. The values for larger pictures are a guess.
     pub fn new((w, h): (u32, u32), fps: u32) -> Self {
         const FULL_HD_60: u64 = 1920 * 1080 * 60;
         let pixels = u64::from(w) * u64::from(h) * u64::from(fps);
