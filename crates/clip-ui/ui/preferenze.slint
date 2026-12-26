@@ -23,6 +23,10 @@ export global Preferenze {
     in-out property <bool> microfono: true;
     in-out property <[string]> dispositivi: ["Predefinito di sistema", "Microfono USB da tavolo", "Cuffie con microfono"];
     in-out property <int> dispositivo: 0;
+    in-out property <int> volume-microfono: 100;
+    // Le voci degli amici su Discord.
+    in-out property <bool> amici: true;
+    in-out property <int> volume-amici: 100;
     in-out property <bool> tracce-separate: true;
     // Scorciatoie: salva, copia, registra, microfono, segnalibro
     in-out property <[string]> tasti: ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
@@ -64,6 +68,9 @@ export global Preferenze {
     changed limite-discord => { root.cambiate(); }
     changed microfono => { root.cambiate(); }
     changed dispositivo => { root.cambiate(); }
+    changed volume-microfono => { root.cambiate(); }
+    changed amici => { root.cambiate(); }
+    changed volume-amici => { root.cambiate(); }
     changed tracce-separate => { root.cambiate(); }
     changed avvio => { root.cambiate(); }
     changed notifica => { root.cambiate(); }
@@ -95,6 +102,9 @@ export global Formato {
     }
     pure public function mb(v: float) -> string {
         return v >= 1024 ? self.decimale(v / 1024) + " GB" : self.decimale(v) + " MB";
+    }
+    pure public function secondi(s: float) -> string {
+        return self.decimale(s) + " s";
     }
     pure function due(v: float) -> string {
         return v < 10 ? "0" + v : v;

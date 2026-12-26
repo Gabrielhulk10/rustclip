@@ -12,10 +12,12 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
+use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW,
-    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, MONITORINFOF_PRIMARY, SW_SHOWNORMAL};
 
@@ -23,6 +25,17 @@ use crate::format::Local;
 
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+/// Gives the empty parts of the heaps back to Windows. The player and the graphics driver leave some behind.
+pub fn give_back() {
+    // HEAP_OPTIMIZE_RESOURCES_INFORMATION, which the crate does not have: version 1, no flags.
+    let info = [1u32, 0];
+    // SAFETY: the structure is read before the call returns. Without a heap it applies to all of them, and only
+    // touches blocks that are already free.
+    let _ = unsafe {
+        HeapSetInformation(None, HeapOptimizeResources, Some(info.as_ptr().cast()), std::mem::size_of_val(&info))
+    };
 }
 
 /// Seconds since 1970 as local time, daylight saving included.
@@ -88,11 +101,25 @@ pub fn init_com() {
 
 /// Asks for a folder. `None` when the person cancels.
 pub fn pick_folder(owner: isize) -> Option<PathBuf> {
+    pick(owner, w!("Cartella delle clip"), true)
+}
+
+/// Asks for a song.
+pub fn pick_song(owner: isize) -> Option<PathBuf> {
+    pick(owner, w!("Scegli la musica"), false)
+}
+
+fn pick(owner: isize, title: PCWSTR, folder: bool) -> Option<PathBuf> {
     // SAFETY: COM is ready on the window's thread; the returned string is copied and freed once.
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-        dialog.SetTitle(w!("Cartella delle clip")).ok()?;
+        let what = if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
+        dialog.SetOptions(dialog.GetOptions().ok()? | what | FOS_FORCEFILESYSTEM).ok()?;
+        if !folder {
+            let songs = COMDLG_FILTERSPEC { pszName: w!("Musica"), pszSpec: w!("*.mp3;*.m4a;*.wav;*.flac;*.wma;*.aac") };
+            dialog.SetFileTypes(&[songs]).ok()?;
+        }
+        dialog.SetTitle(title).ok()?;
         dialog.Show(HWND(owner as *mut _)).ok()?;
         let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = name.to_string().ok();
@@ -150,10 +177,13 @@ unsafe fn pixels(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     if read == 0 {
         return None;
     }
-    for p in data.chunks_exact_mut(4) {
-        p.swap(0, 2);
-        p[3] = 255;
+    // Clips are opaque: three bytes a pixel are enough.
+    let count = data.len() / 4;
+    for i in 0..count {
+        let (b, g, r) = (data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+        data[i * 3..i * 3 + 3].copy_from_slice(&[r, g, b]);
     }
+    data.truncate(count * 3);
     Some((w as u32, h as u32, data))
 }
 

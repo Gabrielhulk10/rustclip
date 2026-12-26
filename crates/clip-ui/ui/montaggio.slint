@@ -1,0 +1,1167 @@
+import { Tema } from "tema.slint";
+import { Tendina, Tasto, TastoIcona, TastoPrimario, TastoSecondario, Cursore, Interruttore } from "componenti.slint";
+import { Preferenze, Formato } from "preferenze.slint";
+import { Clip, Volumi } from "scheda.slint";
+import { Anteprima } from "anteprima.slint";
+import { Etichetta, Profilo, Traccia, Palco, LimiteDiscord, AvvisoVolumi } from "parti-editor.slint";
+
+// Una parte di una clip. I tempi sono in secondi.
+export struct Pezzo {
+    id: int,
+    nome: string,
+    // Nel risultato.
+    inizio: float,
+    durata: float,
+    // Quanto resta ancora visibile il pezzo precedente.
+    sovrapposto: float,
+    // Nella sua clip.
+    da: float,
+    intera: float,
+    transizione: int,
+    pellicola: [image],
+    onda-gioco: [int],
+    onda-microfono: [int],
+    onda-voci: [int],
+}
+
+export struct Scritta {
+    id: int,
+    testo: string,
+    inizio: float,
+    durata: float,
+    // Riga nella linea del tempo.
+    riga: int,
+    // Il centro, in millesimi del video.
+    x: float,
+    y: float,
+    // In millesimi del lato corto.
+    grandezza: float,
+    colore: int,
+    stile: int,
+    movimento: int,
+    carattere: int,
+}
+
+export struct Brano {
+    nome: string,
+    inizio: float,
+    durata: float,
+    // Punto di partenza e lunghezza della canzone.
+    da: float,
+    intera: float,
+    volume: float,
+    entra: float,
+    esce: float,
+    ripeti: bool,
+    abbassa: bool,
+}
+
+// Il montaggio aperto: lo riempie il codice Rust, che applica anche ogni modifica.
+export global Montaggio {
+    in property <[Pezzo]> pezzi;
+    in property <float> durata: 1;
+    // Somma dei pezzi, senza le sovrapposizioni.
+    in property <float> somma;
+    // Peso in qualità originale e leggera.
+    in property <float> mb;
+    in property <float> mb-leggera;
+    // Un taglio soltanto: il video non va ricodificato.
+    in property <bool> semplice: true;
+    in property <bool> si-annulla;
+    in property <bool> si-ripete;
+    in property <[Clip]> clip;
+    in property <[Scritta]> scritte;
+    in property <int> righe;
+    // Come in Anteprima, guardando tutti i pezzi.
+    in property <bool> voci;
+    in property <bool> voci-silenziose;
+    in property <bool> tracce-separate;
+    in property <bool> con-musica;
+    // Quelli che si stanno modificando.
+    in-out property <Scritta> scritta;
+    in-out property <Brano> brano;
+    // Nello stesso ordine del codice Rust.
+    out property <[color]> colori: [#ffffff, #ffe270, #3bd686, #ff6b6b, #67b8d6, #d69eff];
+    out property <[string]> caratteri: ["Segoe UI", "Impact", "Arial Black", "Trebuchet MS", "Consolas", "Georgia"];
+
+    // 0 = niente, 1 = un pezzo, 2 = la transizione prima di quel pezzo, 3 = una scritta, 4 = la musica.
+    in-out property <int> scelta;
+    in-out property <int> quale;
+
+    // 0 = originale, 1 = verticale, 2 = quadrato, 3 = largo.
+    in-out property <int> formato;
+    in-out property <float> zoom;
+    in-out property <float> posizione: 50;
+    in-out property <float> dal-nero;
+    in-out property <float> al-nero;
+    // Della transizione scelta.
+    in-out property <float> durata-transizione: 0.5;
+
+    callback apri(int);
+    // Da qui comincia un trascinamento: si annulla tutto insieme.
+    callback comincia();
+    callback inizio-pezzo(int, float);
+    callback fine-pezzo(int, float);
+    callback dividi(float);
+    callback elimina(int);
+    callback sposta(int, int);
+    // Il posto di un pezzo lasciato a quel tempo.
+    pure callback posto(int, float) -> int;
+    callback aggiungi(int);
+    callback transizione(int, int);
+    callback cambia-durata(int);
+    callback cambia-formato();
+    callback cambia-inquadratura();
+    callback cambia-nero();
+    callback aggiungi-scritta(float);
+    // Dopo aver cambiato `scritta` o `brano`. Il numero dice che cosa, per annullare un trascinamento tutto insieme.
+    callback cambia-scritta(int);
+    callback cambia-brano(int);
+    // Barra (0 è la musica), presa (0 tutta, 1 inizio, 2 fine) e secondi.
+    callback tira(int, int, float);
+    callback duplica-scritta(int);
+    callback elimina-scritta(int);
+    callback scegli-musica();
+    callback togli-musica();
+    callback annulla();
+    callback ripeti();
+    callback volumi(Volumi);
+    // Profilo, e se copiare negli appunti.
+    callback esporta(int, bool);
+}
+
+component Titolo inherits Text {
+    color: Tema.testo-gioco;
+    font-size: Tema.minuscolo;
+    font-weight: 700;
+}
+
+component Nota inherits Rectangle {
+    in property <string> testo;
+    in property <bool> avviso;
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: root.avviso ? Tema.preferita-linea : Tema.linea;
+    background: root.avviso ? Tema.preferita-fondo : Tema.scheda;
+    VerticalLayout {
+        padding: 8px;
+        Text { text: root.testo; color: root.avviso ? Tema.attenzione-titolo : Tema.tenue; font-size: Tema.minuscolo; wrap: word-wrap; }
+    }
+}
+
+// Una scelta tra poche, con una riga di spiegazione se serve.
+component Scelta inherits Tasto {
+    in property <bool> scelto;
+    in property <string> nota;
+    height: root.nota == "" ? 30px : 40px;
+    horizontal-stretch: 1;
+    margine: 4px;
+    corpo: Tema.minuscolo;
+    descrizione: root.nome + (root.nota == "" ? "" : ", " + root.nota);
+    in property <string> nome;
+    accessible-checkable: true;
+    accessible-checked: root.scelto;
+    fondo: root.scelto ? Tema.accento-fondo : Tema.scheda;
+    fondo-sopra: root.scelto ? Tema.accento-fondo : Tema.scheda-sopra;
+    orlo: root.scelto ? Tema.accento-linea : Tema.linea;
+    VerticalLayout {
+        alignment: center;
+        Text { text: root.nome; color: root.scelto ? Tema.accento-testo : root.sopra ? Tema.testo : Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; horizontal-alignment: center; }
+        if root.nota != "": Text { text: root.nota; color: root.scelto ? Tema.accento : Tema.spento-testo; font-size: 10px; horizontal-alignment: center; }
+    }
+}
+
+component Regolazione inherits VerticalLayout {
+    in property <string> nome;
+    in property <string> mostra;
+    in-out property <float> valore <=> cursore.valore;
+    in property <float> minimo;
+    in property <float> massimo: 100;
+    in property <float> passo: 1;
+    callback cambiato();
+    spacing: 2px;
+    HorizontalLayout {
+        Text { horizontal-stretch: 1; text: root.nome; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+        Text { text: root.mostra; color: Tema.testo; font-size: Tema.minuscolo; font-weight: 700; }
+    }
+    cursore := Cursore {
+        descrizione: root.nome;
+        minimo: root.minimo;
+        massimo: root.massimo;
+        passo: root.passo;
+        spessore: 4px;
+        pomello: 14px;
+        cambiato => { root.cambiato(); }
+    }
+}
+
+component Nero inherits VerticalLayout {
+    in property <string> nome;
+    in-out property <float> secondi;
+    callback cambiato();
+    spacing: 4px;
+    HorizontalLayout {
+        Text { horizontal-stretch: 1; text: root.nome; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+        Interruttore {
+            acceso: root.secondi > 0;
+            descrizione: root.nome;
+            cambiato => {
+                root.secondi = root.secondi > 0 ? 0 : 0.5;
+                root.cambiato();
+            }
+        }
+    }
+    if root.secondi > 0: Regolazione {
+        nome: "Durata";
+        mostra: Formato.secondi(root.secondi);
+        minimo: 0.2;
+        massimo: 1.5;
+        passo: 0.1;
+        valore <=> root.secondi;
+        cambiato => { root.cambiato(); }
+    }
+}
+
+// Un bordo del pezzo, da trascinare. Le misure sono della finestra, perché il pezzo si muove mentre si tira.
+component Presa inherits Rectangle {
+    in property <bool> scelto;
+    in property <string> descrizione;
+    in property <float> secondi;
+    in property <length> al-secondo;
+    callback presa();
+    callback portata(float);
+    callback lasciata();
+    property <length> dove;
+    property <float> prima;
+    property <length> scala;
+    width: 9px;
+    background: tocco.pressed || tocco.has-hover ? Tema.accento-sopra : root.scelto ? Tema.accento : Tema.linea-forte;
+    accessible-role: slider;
+    accessible-label: root.descrizione;
+    accessible-value: root.secondi;
+    accessible-action-increment => { root.portata(root.secondi + 0.1); }
+    accessible-action-decrement => { root.portata(root.secondi - 0.1); }
+    Rectangle { width: 1px; height: 14px; background: Tema.su-accento; }
+    tocco := TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.dove = self.absolute-position.x + self.mouse-x;
+                root.prima = root.secondi;
+                root.scala = root.al-secondo;
+                root.presa();
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.lasciata(); }
+        }
+        moved => { root.portata(root.prima + (self.absolute-position.x + self.mouse-x - root.dove) / root.scala); }
+    }
+}
+
+// Una scritta o la musica sulla linea del tempo.
+component Barra inherits Rectangle {
+    in property <string> nome;
+    in property <string> descrizione;
+    in property <bool> scelto;
+    in property <float> inizio;
+    in property <float> durata;
+    in property <length> al-secondo;
+    in property <color> tinta;
+    in property <color> riempimento;
+    in property <color> contorno;
+    callback presa();
+    callback tira(int, float);
+    callback lasciata();
+    callback scegli();
+    x: root.inizio * root.al-secondo;
+    width: root.durata * root.al-secondo;
+    border-radius: Tema.raggio-etichetta;
+    border-width: root.scelto ? 2px : 1px;
+    border-color: root.scelto ? root.tinta : root.contorno;
+    background: root.riempimento;
+    accessible-role: button;
+    accessible-label: root.descrizione;
+    accessible-action-default => { root.scegli(); }
+    Text {
+        x: 14px;
+        width: max(0px, parent.width - 28px);
+        text: root.nome;
+        color: root.tinta;
+        font-size: Tema.minuscolo;
+        font-weight: 700;
+        overflow: elide;
+    }
+    tocco := TouchArea {
+        property <length> dove;
+        property <float> prima;
+        property <length> scala;
+        mouse-cursor: self.pressed ? grabbing : pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.dove = self.absolute-position.x + self.mouse-x;
+                self.prima = root.inizio;
+                self.scala = root.al-secondo;
+                root.scegli();
+                root.presa();
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.lasciata(); }
+        }
+        moved => { root.tira(0, self.prima + (self.absolute-position.x + self.mouse-x - self.dove) / self.scala); }
+    }
+    Presa {
+        x: 0;
+        scelto: root.scelto;
+        descrizione: "Inizio, " + root.descrizione;
+        secondi: root.inizio;
+        al-secondo: root.al-secondo;
+        presa => { root.scegli(); root.presa(); }
+        portata(s) => { root.tira(1, s); }
+        lasciata => { root.lasciata(); }
+    }
+    Presa {
+        x: parent.width - self.width;
+        scelto: root.scelto;
+        descrizione: "Fine, " + root.descrizione;
+        secondi: root.inizio + root.durata;
+        al-secondo: root.al-secondo;
+        presa => { root.scegli(); root.presa(); }
+        portata(s) => { root.tira(2, s); }
+        lasciata => { root.lasciata(); }
+    }
+}
+
+// Una scritta sull'anteprima, da trascinare. Le lettere vere le disegna il video.
+component ScrittaSulVideo inherits Rectangle {
+    in property <Scritta> dati;
+    in property <bool> scelta;
+    // Solo con le clip finte, che non hanno un video vero.
+    in property <bool> in-chiaro;
+    in property <length> largo;
+    in property <length> alto;
+    callback scegli();
+    callback lasciata();
+    property <length> lettere: root.dati.grandezza / 1000 * min(root.largo, root.alto);
+    property <length> aria: root.lettere * 0.24;
+    x: clamp(root.dati.x / 1000 * root.largo - self.width / 2, 0px, max(0px, root.largo - self.width));
+    y: clamp(root.dati.y / 1000 * root.alto - self.height / 2, 0px, max(0px, root.alto - self.height));
+    width: parole.width + 2 * root.aria;
+    height: parole.height + 2 * root.aria;
+    border-radius: 3px;
+    border-width: root.scelta || tocco.has-hover ? 1px : 0px;
+    border-color: root.scelta ? Tema.scritta : Tema.testo;
+    background: root.in-chiaro && root.dati.stile == 2 ? #000000aa : transparent;
+    parole := Text {
+        width: min(self.preferred-width, max(1px, root.largo * 0.9 - root.lettere * 0.3));
+        height: self.preferred-height;
+        text: root.dati.testo;
+        font-family: Montaggio.caratteri[root.dati.carattere];
+        font-size: max(1px, root.lettere);
+        font-weight: 700;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: Montaggio.colori[root.dati.colore];
+        stroke: #000000;
+        stroke-width: root.dati.stile == 1 ? 2px : 0px;
+        visible: root.in-chiaro;
+    }
+    tocco := TouchArea {
+        property <length> dove-x;
+        property <length> dove-y;
+        property <float> da-x;
+        property <float> da-y;
+        mouse-cursor: move;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.dove-x = self.absolute-position.x + self.mouse-x;
+                self.dove-y = self.absolute-position.y + self.mouse-y;
+                self.da-x = root.dati.x;
+                self.da-y = root.dati.y;
+                root.scegli();
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.lasciata(); }
+        }
+        moved => {
+            Montaggio.scritta.x = clamp(self.da-x + (self.absolute-position.x + self.mouse-x - self.dove-x) / root.largo * 1000, 0, 1000);
+            Montaggio.scritta.y = clamp(self.da-y + (self.absolute-position.y + self.mouse-y - self.dove-y) / root.alto * 1000, 0, 1000);
+            Montaggio.cambia-scritta(1);
+        }
+    }
+}
+
+component Acceso inherits HorizontalLayout {
+    in property <string> nome;
+    in-out property <bool> acceso <=> leva.acceso;
+    callback cambiato();
+    Text { horizontal-stretch: 1; text: root.nome; color: Tema.testo; font-size: Tema.piccolo; vertical-alignment: center; }
+    leva := Interruttore { descrizione: root.nome; cambiato => { root.cambiato(); } }
+}
+
+// La parte di un'onda che appartiene a un pezzo.
+component OndaPezzo inherits Rectangle {
+    in property <[int]> picchi;
+    in property <Pezzo> pezzo;
+    in property <color> tinta;
+    in property <float> forza: 1;
+    property <int> primo: floor(root.pezzo.da / root.pezzo.intera * root.picchi.length);
+    property <int> quanti: root.picchi.length == 0 ? 0 : max(1, ceil(root.pezzo.durata / root.pezzo.intera * root.picchi.length));
+    property <length> passo: root.width / max(1, root.quanti);
+    clip: true;
+    for i in root.quanti: Rectangle {
+        x: i * root.passo;
+        width: max(1px, min(5px, root.passo * 0.62));
+        height: max(2px, (root.height - 12px) * min(1, root.picchi[min(root.primo + i, root.picchi.length - 1)] / 100 * root.forza));
+        background: root.tinta;
+    }
+}
+
+export component SchermataMontaggio inherits Rectangle {
+    // La clip da cui si è partiti.
+    in property <Clip> dati;
+    in property <bool> anteprima-finta;
+    in property <bool> occupato;
+    callback indietro();
+
+    property <int> profilo: 0;
+    property <float> volume-gioco: 100;
+    property <float> volume-microfono: 100;
+    property <float> volume-voci: 100;
+    property <bool> muto-gioco;
+    property <bool> muto-microfono;
+    property <bool> muto-voci;
+    property <Volumi> volumi: {
+        gioco: root.muto-gioco ? 0 : root.volume-gioco,
+        microfono: root.muto-microfono ? 0 : root.volume-microfono,
+        voci: root.muto-voci ? 0 : root.volume-voci,
+    };
+    property <bool> volumi-cambiati: root.volumi.gioco != 100 || root.volumi.microfono != 100 || root.volumi.voci != 100;
+    changed volumi => { Montaggio.volumi(root.volumi); }
+    function rimetti-volumi() {
+        root.volume-gioco = 100;
+        root.volume-microfono = 100;
+        root.volume-voci = 100;
+        root.muto-gioco = false;
+        root.muto-microfono = false;
+        root.muto-voci = false;
+    }
+
+    property <[float]> stime: [min(Montaggio.mb, Preferenze.limite-discord * 0.95), Montaggio.mb, Montaggio.mb-leggera];
+    property <bool> zone: true;
+    property <bool> scegli-clip;
+    property <float> ingrandito: 1;
+
+    property <bool> bassa: root.height < 640px;
+    property <bool> stretta: root.width < 1020px;
+    property <length> video: root.bassa ? 42px : 56px;
+    property <length> audio: root.bassa ? 40px : 48px;
+    property <int> corsie-audio: Montaggio.voci ? 3 : 2;
+    property <length> righello: 22px;
+    // Le corsie di testi e musica ci sono solo quando servono: in una finestra bassa lo spazio va al video.
+    property <length> riga-testo: 26px;
+    property <length> testi: Montaggio.righe == 0 ? 0px : Montaggio.righe * root.riga-testo + 6px;
+    property <length> musica: Montaggio.con-musica ? 36px : 0px;
+    property <length> pannello: root.stretta ? 264px : 304px;
+    // Due scelte affiancate nel pannello.
+    property <length> mezza: (root.pannello - (root.bassa ? 20px : 28px) - 6px) / 2;
+    property <length> terza: (root.pannello - (root.bassa ? 20px : 28px) - 12px) / 3;
+    property <length> testate: root.stretta ? 170px : 214px;
+
+    function porta-testa(s: float) {
+        Anteprima.testa = clamp(s, 0, Montaggio.durata);
+        Anteprima.vai(Anteprima.testa);
+    }
+    function riproduci() {
+        if (!Anteprima.in-corso && Anteprima.testa >= Montaggio.durata - 0.05) { root.porta-testa(0); }
+        Anteprima.in-corso = !Anteprima.in-corso;
+        Anteprima.riproduci(Anteprima.in-corso);
+    }
+    function scegli-scritta(t: Scritta) {
+        Montaggio.quale = t.id;
+        Montaggio.scritta = t;
+        Montaggio.scelta = 3;
+        // Una scritta che non si vede non si può sistemare.
+        if (Anteprima.testa < t.inizio || Anteprima.testa >= t.inizio + t.durata) { root.porta-testa(t.inizio + min(0.4, t.durata / 2)); }
+    }
+    function elimina-scelto() {
+        if (Montaggio.scelta == 1) { Montaggio.elimina(Montaggio.quale); }
+        // Togliere una transizione vuol dire staccare di netto.
+        if (Montaggio.scelta == 2) { Montaggio.transizione(Montaggio.quale, 0); }
+        if (Montaggio.scelta == 3) { Montaggio.elimina-scritta(Montaggio.quale); }
+        if (Montaggio.scelta == 4 && Montaggio.con-musica) { Montaggio.togli-musica(); }
+    }
+
+    Timer {
+        interval: 50ms;
+        running: Anteprima.in-corso && root.anteprima-finta;
+        triggered => {
+            Anteprima.testa = min(Anteprima.testa + 0.05, Montaggio.durata);
+            if (Anteprima.testa >= Montaggio.durata) { Anteprima.in-corso = false; }
+        }
+    }
+
+    init => {
+        tasti.focus();
+        Anteprima.testa = 0;
+        Anteprima.in-corso = false;
+        Montaggio.scelta = 0;
+        Montaggio.volumi(root.volumi);
+        Montaggio.apri(root.dati.id);
+    }
+
+    tasti := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " ") { root.riproduci(); return accept; }
+            if (e.text == Key.LeftArrow) { root.porta-testa(Anteprima.testa - 0.5); return accept; }
+            if (e.text == Key.RightArrow) { root.porta-testa(Anteprima.testa + 0.5); return accept; }
+            if (e.text == Key.Delete) { root.elimina-scelto(); return accept; }
+            if (e.modifiers.control && e.text == "z") { Montaggio.annulla(); return accept; }
+            if (e.modifiers.control && e.text == "y") { Montaggio.ripeti(); return accept; }
+            if (e.text == "s" && !e.modifiers.control) { Montaggio.dividi(Anteprima.testa); return accept; }
+            if (e.text == Key.Escape) {
+                if (root.scegli-clip) { root.scegli-clip = false; }
+                else if (Montaggio.scelta != 0) { Montaggio.scelta = 0; }
+                else { root.indietro(); }
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            Rectangle {
+                height: 48px;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                HorizontalLayout {
+                    padding-left: Tema.margine;
+                    padding-right: Tema.margine;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
+                    Tasto {
+                        testo: "Clip";
+                        descrizione: "Torna alla clip";
+                        icona: @image-url("immagini/indietro.svg");
+                        lato-icona: 14px;
+                        premuto => { root.indietro(); }
+                    }
+                    Text { text: "Montaggio"; color: Tema.testo; font-size: Tema.marchio; font-weight: 700; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; min-width: 0px; text: "·  " + root.dati.titolo; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; overflow: elide; }
+                    if Montaggio.somma > Montaggio.durata + 0.05: VerticalLayout { alignment: center; Etichetta { nome: "Pezzi"; valore: Formato.tempo-decimi(Montaggio.somma); } }
+                    VerticalLayout { alignment: center; Etichetta { nome: "Finale"; valore: Formato.tempo-decimi(Montaggio.durata); in-vista: true; } }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                padding-left: Tema.margine;
+                padding-right: Tema.margine;
+                padding-top: root.bassa ? 8px : 12px;
+                padding-bottom: root.bassa ? 8px : 12px;
+                spacing: 14px;
+                Palco {
+                    riserva: root.dati.anteprima;
+                    durata: Montaggio.durata;
+                    suggerimento: "Spazio per riprodurre · S per dividere · Ctrl+Z per annullare";
+                    riproduci => { root.riproduci(); }
+                    torna => { root.porta-testa(0); }
+                    // Quello che TikTok copre con i suoi pulsanti: una stima.
+                    // Grande come il video: dentro a Palco, "parent" sarebbe tutto il riquadro.
+                    if Montaggio.scritte.length > 0: Rectangle {
+                        for t in Montaggio.scritte: ScrittaSulVideo {
+                            visible: Anteprima.testa >= t.inizio && Anteprima.testa < t.inizio + t.durata;
+                            dati: t;
+                            scelta: Montaggio.scelta == 3 && Montaggio.quale == t.id;
+                            in-chiaro: root.anteprima-finta;
+                            largo: parent.width;
+                            alto: parent.height;
+                            scegli => { tasti.focus(); root.scegli-scritta(t); Montaggio.comincia(); }
+                            lasciata => { Montaggio.comincia(); }
+                        }
+                    }
+                    if Montaggio.formato == 1 && root.zone: Rectangle {
+                        Rectangle { x: parent.width * 0.85; y: 0; width: parent.width * 0.15; height: parent.height * 0.8; background: Tema.pericolo.with-alpha(0.16); }
+                        Rectangle { x: 0; y: parent.height * 0.8; width: parent.width; height: parent.height * 0.2; background: Tema.pericolo.with-alpha(0.16); }
+                    }
+                }
+
+                // Quello che si può cambiare: la cosa scelta, oppure formato ed esportazione.
+                Rectangle {
+                    width: root.pannello;
+                    border-radius: Tema.raggio-scheda;
+                    border-width: 1px;
+                    border-color: Tema.linea;
+                    background: Tema.pannello;
+                    clip: true;
+                    VerticalLayout {
+                        Rectangle {
+                            height: 40px;
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 8px;
+                                Text { horizontal-stretch: 1; text: Montaggio.scelta == 1 ? "Pezzo scelto" : Montaggio.scelta == 2 ? "Transizione" : Montaggio.scelta == 3 ? "Testo" : Montaggio.scelta == 4 ? "Musica" : "Formato ed esportazione"; color: Tema.testo; font-weight: 700; vertical-alignment: center; }
+                                if Montaggio.scelta != 0: VerticalLayout { alignment: center; TastoSecondario { height: 26px; corpo: Tema.minuscolo; testo: "Esportazione"; premuto => { Montaggio.scelta = 0; } } }
+                            }
+                        }
+                        lato := Flickable {
+                            vertical-stretch: 1;
+                            content-height: dentro.preferred-height;
+                            dentro := VerticalLayout {
+                                width: lato.width;
+                                padding: root.bassa ? 10px : 14px;
+                                spacing: root.bassa ? 8px : 11px;
+                                alignment: start;
+
+                                if Montaggio.scelta == 0: VerticalLayout {
+                                    spacing: 6px;
+                                    Titolo { text: "Formato"; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Scelta { width: root.mezza; nome: "Originale"; nota: "come registrato"; scelto: Montaggio.formato == 0; premuto => { Montaggio.formato = 0; Montaggio.cambia-formato(); } }
+                                        Scelta { width: root.mezza; nome: "Verticale 9:16"; nota: "TikTok, Shorts"; scelto: Montaggio.formato == 1; premuto => { Montaggio.formato = 1; Montaggio.cambia-formato(); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Scelta { width: root.mezza; nome: "Quadrato 1:1"; nota: "feed social"; scelto: Montaggio.formato == 2; premuto => { Montaggio.formato = 2; Montaggio.cambia-formato(); } }
+                                        Scelta { width: root.mezza; nome: "Largo 16:9"; nota: "YouTube"; scelto: Montaggio.formato == 3; premuto => { Montaggio.formato = 3; Montaggio.cambia-formato(); } }
+                                    }
+                                    if Montaggio.formato != 0: Regolazione {
+                                        nome: "Zoom";
+                                        mostra: Montaggio.zoom <= 0 ? "immagine intera" : Montaggio.zoom >= 100 ? "riempie" : round(Montaggio.zoom) + "%";
+                                        valore <=> Montaggio.zoom;
+                                        cambiato => { Montaggio.cambia-inquadratura(); }
+                                    }
+                                    if Montaggio.formato != 0 && Montaggio.zoom > 0: Regolazione {
+                                        nome: "Posizione";
+                                        mostra: Montaggio.posizione < 45 ? "a sinistra" : Montaggio.posizione > 55 ? "a destra" : "al centro";
+                                        valore <=> Montaggio.posizione;
+                                        cambiato => { Montaggio.cambia-inquadratura(); }
+                                    }
+                                    if Montaggio.formato == 1: HorizontalLayout {
+                                        Text { horizontal-stretch: 1; text: "Mostra le zone coperte dalle app"; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
+                                        Interruttore { descrizione: "Mostra le zone coperte dalle app"; acceso <=> root.zone; }
+                                    }
+                                }
+                                if Montaggio.scelta == 0: VerticalLayout {
+                                    spacing: root.bassa ? 4px : 6px;
+                                    Titolo { text: "Esportazione"; }
+                                    Profilo { basso: root.bassa; nome: "Per Discord"; nota: "Sempre entro il limite"; peso: Formato.mb(root.stime[0]); scelto: root.profilo == 0; premuto => { root.profilo = 0; } }
+                                    Profilo { basso: root.bassa; nome: "Originale"; nota: "Qualità migliore"; peso: Formato.mb(root.stime[1]); scelto: root.profilo == 1; premuto => { root.profilo = 1; } }
+                                    Profilo { basso: root.bassa; nome: "Leggera"; nota: "Peso minimo"; peso: Formato.mb(root.stime[2]); scelto: root.profilo == 2; premuto => { root.profilo = 2; } }
+                                    LimiteDiscord { stima: root.stime[root.profilo]; bassa: root.bassa; }
+                                    if !root.bassa: Nota {
+                                        testo: Montaggio.semplice ? "Esportazione rapida: il video resta identico quando si può." : "Il video va ricodificato: ci vuole di più. L'audio diventa una traccia sola.";
+                                    }
+                                }
+
+                                // Un contenitore solo: ogni pezzo non scelto lascerebbe uno spazio vuoto.
+                                if Montaggio.scelta == 1 || Montaggio.scelta == 2: VerticalLayout {
+                                    for p[i] in Montaggio.pezzi: VerticalLayout {
+                                        if Montaggio.scelta == 1 && Montaggio.quale == p.id: VerticalLayout {
+                                            spacing: 10px;
+                                            Titolo { text: "Pezzo " + (i + 1) + " di " + Montaggio.pezzi.length; }
+                                            Text { text: p.nome; color: Tema.testo; font-weight: 700; overflow: elide; }
+                                            Text { text: "Dura " + Formato.tempo-decimi(p.durata) + ", da " + Formato.tempo-decimi(p.da) + " a " + Formato.tempo-decimi(p.da + p.durata) + " della clip"; color: Tema.tenue; font-size: Tema.minuscolo; wrap: word-wrap; }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                TastoSecondario { horizontal-stretch: 1; attivo: i > 0; testo: "← Prima"; descrizione: "Sposta il pezzo prima"; premuto => { Montaggio.sposta(p.id, i - 1); } }
+                                                TastoSecondario { horizontal-stretch: 1; attivo: i < Montaggio.pezzi.length - 1; testo: "Dopo →"; descrizione: "Sposta il pezzo dopo"; premuto => { Montaggio.sposta(p.id, i + 1); } }
+                                            }
+                                            TastoSecondario { attivo: Montaggio.pezzi.length > 1; testo: "Elimina pezzo"; icona: @image-url("immagini/cestino.svg"); lato-icona: 13px; premuto => { Montaggio.elimina(p.id); } }
+                                            Nota { testo: "Tira i bordi del pezzo per accorciarlo, o trascinalo per cambiare l'ordine. La clip originale non cambia."; }
+                                        }
+                                        if Montaggio.scelta == 2 && Montaggio.quale == p.id: VerticalLayout {
+                                            spacing: 6px;
+                                            Titolo { text: "Come entra “" + p.nome + "”"; overflow: elide; }
+                                            for riga in [[0, 1], [2, 3], [4, 5]]: HorizontalLayout {
+                                                spacing: 6px;
+                                                for t in riga: Scelta {
+                                                    width: root.mezza;
+                                                    nome: ["Taglio netto", "Dissolvenza", "Dal nero", "Lampo bianco", "Scorri a sinistra", "Scorri in alto"][t];
+                                                    scelto: p.transizione == t;
+                                                    premuto => { Montaggio.transizione(p.id, t); }
+                                                }
+                                            }
+                                            if p.transizione != 0: Regolazione {
+                                                nome: "Durata";
+                                                mostra: Formato.secondi(Montaggio.durata-transizione);
+                                                minimo: 0.2;
+                                                massimo: 1.5;
+                                                passo: 0.1;
+                                                valore <=> Montaggio.durata-transizione;
+                                                cambiato => { Montaggio.cambia-durata(p.id); }
+                                            }
+                                            if p.transizione != 0 && p.sovrapposto < Montaggio.durata-transizione - 0.05: Nota {
+                                                avviso: true;
+                                                testo: "Uno dei due pezzi è corto: la transizione dura " + Formato.secondi(p.sovrapposto) + ".";
+                                            }
+                                            Nota { testo: p.transizione == 0 ? "I due pezzi staccano di netto." : "I due pezzi si sovrappongono, quindi il video finale è più corto."; }
+                                        }
+                                    }
+                                }
+                                if Montaggio.scelta == 3: VerticalLayout {
+                                    spacing: root.bassa ? 6px : 9px;
+                                    Titolo { text: "Contenuto"; }
+                                    Rectangle {
+                                        height: max(58px, campo.preferred-height + 16px);
+                                        border-radius: Tema.raggio;
+                                        border-width: 1px;
+                                        border-color: campo.has-focus ? Tema.scritta : Tema.linea-forte;
+                                        background: Tema.corsia;
+                                        clip: true;
+                                        TouchArea { mouse-cursor: text; clicked => { campo.focus(); } }
+                                        campo := TextInput {
+                                            x: 8px;
+                                            y: 8px;
+                                            width: parent.width - 16px;
+                                            height: parent.height - 16px;
+                                            text <=> Montaggio.scritta.testo;
+                                            single-line: false;
+                                            wrap: word-wrap;
+                                            color: Tema.testo;
+                                            font-size: Tema.corpo;
+                                            selection-background-color: Tema.scritta;
+                                            selection-foreground-color: Tema.su-accento;
+                                            accessible-label: "Testo, anche su più righe";
+                                            edited => { Montaggio.cambia-scritta(0); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        TastoSecondario { width: root.mezza; testo: "Duplica"; descrizione: "Duplica il testo"; premuto => { Montaggio.duplica-scritta(Montaggio.quale); } }
+                                        TastoSecondario { width: root.mezza; testo: "Rimuovi"; descrizione: "Rimuovi il testo"; icona: @image-url("immagini/cestino.svg"); lato-icona: 13px; premuto => { Montaggio.elimina-scritta(Montaggio.quale); } }
+                                    }
+                                    Regolazione { nome: "Dimensione"; mostra: round(Montaggio.scritta.grandezza); minimo: 30; massimo: 160; passo: 5; valore <=> Montaggio.scritta.grandezza; cambiato => { Montaggio.cambia-scritta(2); } }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for g in [{ nome: "Piccolo", misura: 40 }, { nome: "Normale", misura: 60 }, { nome: "Grande", misura: 110 }]: Scelta {
+                                            width: root.terza;
+                                            nome: g.nome;
+                                            scelto: Montaggio.scritta.grandezza == g.misura;
+                                            premuto => { Montaggio.scritta.grandezza = g.misura; Montaggio.comincia(); Montaggio.cambia-scritta(2); }
+                                        }
+                                    }
+                                    Titolo { text: "Colore"; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        for c[i] in Montaggio.colori: Tasto {
+                                            width: 28px;
+                                            height: 28px;
+                                            descrizione: "Colore " + ["bianco", "giallo", "verde", "rosso", "azzurro", "viola"][i];
+                                            fondo: c;
+                                            fondo-sopra: c;
+                                            fondo-premuto: c;
+                                            orlo: Tema.linea-forte;
+                                            border-width: Montaggio.scritta.colore == i ? 3px : 1px;
+                                            border-color: Montaggio.scritta.colore == i ? Tema.accento : Tema.linea-forte;
+                                            premuto => { Montaggio.scritta.colore = i; Montaggio.cambia-scritta(3); }
+                                        }
+                                    }
+                                    Titolo { text: "Stile"; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for n[i] in ["Semplice", "Bordo", "Riquadro"]: Scelta { width: root.terza; nome: n; scelto: Montaggio.scritta.stile == i; premuto => { Montaggio.scritta.stile = i; Montaggio.cambia-scritta(4); } }
+                                    }
+                                    Titolo { text: "Movimento"; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for n[i] in ["Nessuno", "Dissolvenza", "Sale"]: Scelta { width: root.terza; nome: n; scelto: Montaggio.scritta.movimento == i; premuto => { Montaggio.scritta.movimento = i; Montaggio.cambia-scritta(5); } }
+                                    }
+                                    Titolo { text: "Carattere"; }
+                                    Tendina { width: 2 * root.mezza + 6px; voci: Montaggio.caratteri; descrizione: "Carattere"; scelta <=> Montaggio.scritta.carattere; cambiato => { Montaggio.cambia-scritta(6); } }
+                                    Nota { testo: "Trascina il testo sul video per spostarlo. Sulla linea del tempo scegli quando compare."; }
+                                }
+                                if Montaggio.scelta == 4 && !Montaggio.con-musica: VerticalLayout {
+                                    spacing: 9px;
+                                    Titolo { text: "Una canzone del tuo PC"; }
+                                    Nota { testo: "Scegli un file MP3, M4A, WAV, FLAC o WMA. Ciak non contiene canzoni."; }
+                                    TastoPrimario { testo: "Scegli musica"; premuto => { Montaggio.scegli-musica(); } }
+                                }
+                                if Montaggio.scelta == 4 && Montaggio.con-musica: VerticalLayout {
+                                    spacing: root.bassa ? 6px : 9px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { horizontal-stretch: 1; min-width: 0px; text: Montaggio.brano.nome; color: Tema.testo; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                                        TastoSecondario { height: 28px; testo: "Cambia"; descrizione: "Cambia canzone"; premuto => { Montaggio.scegli-musica(); } }
+                                    }
+                                    Regolazione { nome: "Volume musica"; mostra: round(Montaggio.brano.volume) + "%"; massimo: 200; passo: 5; valore <=> Montaggio.brano.volume; cambiato => { Montaggio.cambia-brano(0); } }
+                                    Regolazione { nome: "Parti da"; mostra: Formato.tempo(Montaggio.brano.da); massimo: max(1, floor(Montaggio.brano.intera) - 1); valore <=> Montaggio.brano.da; cambiato => { Montaggio.cambia-brano(1); } }
+                                    Regolazione { nome: "Entra piano"; mostra: Formato.secondi(Montaggio.brano.entra); massimo: 4; passo: 0.2; valore <=> Montaggio.brano.entra; cambiato => { Montaggio.cambia-brano(2); } }
+                                    Regolazione { nome: "Esce piano"; mostra: Formato.secondi(Montaggio.brano.esce); massimo: 4; passo: 0.2; valore <=> Montaggio.brano.esce; cambiato => { Montaggio.cambia-brano(3); } }
+                                    Acceso { nome: "Ripeti se finisce"; acceso <=> Montaggio.brano.ripeti; cambiato => { Montaggio.cambia-brano(4); } }
+                                    Acceso { nome: "Abbassa quando la clip è forte"; acceso <=> Montaggio.brano.abbassa; cambiato => { Montaggio.cambia-brano(5); } }
+                                    Nota { avviso: true; testo: "Le piattaforme possono silenziare i video con musica protetta."; }
+                                    TastoSecondario { testo: "Togli la musica"; icona: @image-url("immagini/cestino.svg"); lato-icona: 13px; premuto => { Montaggio.togli-musica(); } }
+                                }
+                                if Montaggio.scelta == 0 || Montaggio.scelta == 2: VerticalLayout {
+                                    spacing: 8px;
+                                    Titolo { text: "Inizio e fine del video"; }
+                                    Nero { nome: "Inizio dal nero"; secondi <=> Montaggio.dal-nero; cambiato => { Montaggio.cambia-nero(); } }
+                                    Nero { nome: "Fine in nero"; secondi <=> Montaggio.al-nero; cambiato => { Montaggio.cambia-nero(); } }
+                                }
+                            }
+                        }
+                        // Sempre in vista.
+                        Rectangle {
+                            height: 56px;
+                            background: Tema.scheda;
+                            Rectangle { y: 0; height: 1px; background: Tema.linea; }
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                TastoPrimario {
+                                    height: Tema.alto-grande;
+                                    horizontal-stretch: 1;
+                                    attivo: !root.occupato;
+                                    testo: "Copia";
+                                    icona: @image-url("immagini/copia.svg");
+                                    lato-icona: 13px;
+                                    premuto => { Montaggio.esporta(root.profilo, true); }
+                                }
+                                TastoSecondario {
+                                    height: Tema.alto-grande;
+                                    horizontal-stretch: 1;
+                                    attivo: !root.occupato;
+                                    testo: "Salva";
+                                    icona: @image-url("immagini/scarica.svg");
+                                    lato-icona: 13px;
+                                    premuto => { Montaggio.esporta(root.profilo, false); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Linea del tempo
+            Rectangle {
+                height: 38px + root.righello + root.video + root.testi + root.corsie-audio * root.audio + root.musica;
+                background: Tema.pannello;
+                Rectangle { y: 0; height: 1px; background: Tema.linea; }
+                Rectangle { y: 37px; height: 1px; background: Tema.linea; }
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 38px;
+                    padding: 6px;
+                    padding-left: 14px;
+                    padding-right: Tema.margine;
+                    spacing: 6px;
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; testo: "Dividi"; descrizione: "Dividi il pezzo al cursore"; premuto => { Montaggio.dividi(Anteprima.testa); } }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; attivo: Montaggio.scelta != 0; testo: "Elimina"; descrizione: "Elimina quello che è scelto"; premuto => { root.elimina-scelto(); } }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; testo: "Aggiungi clip"; premuto => { root.scegli-clip = true; } }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; testo: "Aggiungi testo"; premuto => { Montaggio.aggiungi-scritta(Anteprima.testa); } }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; testo: "Musica"; premuto => { Montaggio.scelta = 4; } }
+                    Rectangle { width: 6px; }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; attivo: Montaggio.si-annulla; testo: "Annulla"; descrizione: "Annulla l'ultima modifica"; premuto => { Montaggio.annulla(); } }
+                    TastoSecondario { height: 26px; corpo: Tema.minuscolo; attivo: Montaggio.si-ripete; testo: "Ripeti"; descrizione: "Ripeti la modifica annullata"; premuto => { Montaggio.ripeti(); } }
+                    AvvisoVolumi { cambiati: root.volumi-cambiati; si-perde: Montaggio.tracce-separate; rimetti => { root.rimetti-volumi(); } }
+                    Rectangle { width: 6px; }
+                    Text { text: "Zoom"; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Cursore { width: 90px; descrizione: "Zoom della linea del tempo"; minimo: 1; massimo: 8; passo: 0.25; spessore: 4px; pomello: 12px; valore <=> root.ingrandito; } }
+                }
+                // Intestazioni
+                VerticalLayout {
+                    x: 0;
+                    y: 38px;
+                    width: root.testate;
+                    height: parent.height - 38px;
+                    Rectangle {
+                        height: root.righello;
+                        Text { x: 14px; text: "Tracce"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                    }
+                    Rectangle {
+                        height: root.video;
+                        Rectangle { x: 14px; width: 7px; height: 7px; border-radius: 3.5px; background: Tema.accento; }
+                        Text { x: 28px; text: "Pezzi video"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                    }
+                    Rectangle {
+                        height: root.testi;
+                        visible: self.height > 0px;
+                        Rectangle { x: 14px; width: 7px; height: 7px; border-radius: 3.5px; background: Tema.scritta; }
+                        Text { x: 28px; text: "Testi"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                    }
+                    Traccia { height: root.audio; nome: "Gioco"; tinta: Tema.onda-gioco; volume <=> root.volume-gioco; muta <=> root.muto-gioco; }
+                    Traccia { height: root.audio; nome: "Microfono"; tinta: Tema.onda-microfono; volume <=> root.volume-microfono; muta <=> root.muto-microfono; }
+                    if Montaggio.voci: Traccia { height: root.audio; nome: "Amici"; attiva: !Montaggio.voci-silenziose; scorciatoia: Montaggio.voci-silenziose ? "nessuna voce" : ""; tinta: Tema.onda-voci; volume <=> root.volume-voci; muta <=> root.muto-voci; }
+                    Rectangle {
+                        height: root.musica;
+                        visible: self.height > 0px;
+                        Rectangle { x: 14px; width: 7px; height: 7px; border-radius: 3.5px; background: Tema.musica; }
+                        Text { x: 28px; text: "Musica"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; }
+                        Text { x: parent.width - self.width - 8px; text: round(Montaggio.brano.volume) + "%"; color: Tema.tenue; font-size: Tema.minuscolo; }
+                    }
+                }
+                corsie := Flickable {
+                    x: root.testate;
+                    y: 38px;
+                    width: parent.width - root.testate;
+                    height: parent.height - 38px;
+                    // Trascinare muove i pezzi, non la vista: per scorrere c'è la rotella.
+                    interactive: false;
+                    content-width: max(self.width, rotaia.width + 32px);
+                    content-height: self.height;
+                    Rectangle { background: Tema.corsia; }
+                    rotaia := Rectangle {
+                        x: 16px;
+                        y: 0;
+                        width: (corsie.width - 32px) * root.ingrandito;
+                        height: corsie.height;
+                        // Mentre si tira un bordo la scala resta ferma, se no scapperebbe da sotto il mouse.
+                        property <float> ferma: 0;
+                        property <float> lunga: self.ferma > 0 ? self.ferma : max(0.1, Montaggio.durata);
+                        property <length> al-secondo: self.width / self.lunga;
+                        property <float> passo: [0.2, 0.5, 1, 2, 5, 10, 30, 60, 300][
+                            self.al-secondo * 0.2 >= 14px ? 0 : self.al-secondo * 0.5 >= 14px ? 1 : self.al-secondo >= 14px ? 2 : self.al-secondo * 2 >= 14px ? 3
+                            : self.al-secondo * 5 >= 14px ? 4 : self.al-secondo * 10 >= 14px ? 5 : self.al-secondo * 30 >= 14px ? 6 : self.al-secondo * 60 >= 14px ? 7 : 8];
+                        // Il pezzo che si sta spostando.
+                        property <int> mosso: -1;
+                        property <int> partito;
+                        property <float> verso;
+                        property <int> posto: self.mosso < 0 ? 0 : Montaggio.posto(self.mosso, self.verso);
+
+                        for i in floor(rotaia.lunga / rotaia.passo) + 1: Rectangle {
+                            property <bool> alta: mod(i, 5) == 0;
+                            x: i * rotaia.passo * rotaia.al-secondo;
+                            y: root.righello - self.height;
+                            width: 1px;
+                            height: self.alta ? 8px : 4px;
+                            background: self.alta ? Tema.linea-forte : Tema.linea;
+                            if self.alta && self.x + 40px < rotaia.width: Text { x: 4px; y: -10px; text: rotaia.passo < 1 ? Formato.tempo-decimi(i * rotaia.passo) : Formato.tempo(i * rotaia.passo); color: Tema.tenue; font-size: 10px; }
+                        }
+                        cerca-tempo := TouchArea {
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                    tasti.focus();
+                                    root.porta-testa(self.mouse-x / rotaia.al-secondo);
+                                }
+                            }
+                            moved => { root.porta-testa(self.mouse-x / rotaia.al-secondo); }
+                        }
+
+                        for p[i] in Montaggio.pezzi: Rectangle {
+                            property <bool> scelto: Montaggio.scelta == 1 && Montaggio.quale == p.id;
+                            x: p.inizio * rotaia.al-secondo;
+                            y: root.righello + 3px;
+                            width: p.durata * rotaia.al-secondo;
+                            height: root.video - 6px;
+                            opacity: rotaia.mosso == p.id ? 0.5 : 1;
+                            accessible-role: button;
+                            accessible-label: "Pezzo " + (i + 1) + ", " + p.nome;
+                            accessible-action-default => { Montaggio.quale = p.id; Montaggio.scelta = 1; }
+                            pellicola := Rectangle {
+                                property <int> riquadri: clamp(round(self.width / 88px), 1, 24);
+                                clip: true;
+                                background: Tema.palco;
+                                border-radius: Tema.raggio-etichetta;
+                                for n in self.riquadri: Image {
+                                    x: n * parent.width / pellicola.riquadri;
+                                    width: parent.width / pellicola.riquadri - 1px;
+                                    height: parent.height;
+                                    // Il fotogramma più vicino tra quelli della clip.
+                                    source: p.pellicola[clamp(floor((p.da + p.durata * (n + 0.5) / pellicola.riquadri) / p.intera * p.pellicola.length), 0, max(0, p.pellicola.length - 1))];
+                                    image-fit: cover;
+                                    opacity: 0.85;
+                                }
+                            }
+                            Rectangle { border-radius: Tema.raggio-etichetta; border-width: parent.scelto ? 2px : 1px; border-color: parent.scelto ? Tema.accento : Tema.linea-forte; }
+                            // Il nome lascia libero il pulsante della transizione.
+                            if parent.width > 90px: Rectangle {
+                                x: i == 0 ? 14px : max(26px, p.sovrapposto * rotaia.al-secondo + 8px);
+                                y: 4px;
+                                width: min(nome.preferred-width + 10px, parent.width - self.x - 14px);
+                                height: 16px;
+                                visible: self.width > 24px;
+                                border-radius: 3px;
+                                background: Tema.durata-fondo;
+                                nome := Text { x: 5px; width: parent.width - 10px; text: p.nome; color: Tema.testo; font-size: 10px; font-weight: 700; overflow: elide; }
+                            }
+                            tocco := TouchArea {
+                                property <length> da-dove;
+                                property <bool> trascina;
+                                mouse-cursor: self.trascina ? grabbing : pointer;
+                                pointer-event(e) => {
+                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                        tasti.focus();
+                                        self.da-dove = self.mouse-x;
+                                        self.trascina = false;
+                                    }
+                                    if (e.kind == PointerEventKind.cancel) { self.trascina = false; rotaia.mosso = -1; }
+                                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                                        Montaggio.quale = p.id;
+                                        Montaggio.scelta = 1;
+                                        if (self.trascina) {
+                                            self.trascina = false;
+                                            rotaia.mosso = -1;
+                                            Montaggio.sposta(p.id, Montaggio.posto(p.id, rotaia.verso));
+                                        } else {
+                                            root.porta-testa(p.inizio + self.mouse-x / rotaia.al-secondo);
+                                        }
+                                    }
+                                }
+                                moved => {
+                                    if (Montaggio.pezzi.length > 1 && abs(self.mouse-x - self.da-dove) > 8px) { self.trascina = true; }
+                                    if (self.trascina) {
+                                        rotaia.verso = p.inizio + self.mouse-x / rotaia.al-secondo;
+                                        rotaia.partito = i;
+                                        rotaia.mosso = p.id;
+                                    }
+                                }
+                            }
+                            Presa {
+                                x: 0;
+                                scelto: parent.scelto;
+                                descrizione: "Inizio del pezzo " + (i + 1);
+                                secondi: p.da;
+                                al-secondo: rotaia.al-secondo;
+                                presa => { rotaia.ferma = Montaggio.durata; Montaggio.quale = p.id; Montaggio.scelta = 1; Montaggio.comincia(); }
+                                portata(s) => { Montaggio.inizio-pezzo(p.id, s); }
+                                lasciata => { rotaia.ferma = 0; Montaggio.comincia(); }
+                            }
+                            Presa {
+                                x: parent.width - self.width;
+                                scelto: parent.scelto;
+                                descrizione: "Fine del pezzo " + (i + 1);
+                                secondi: p.da + p.durata;
+                                al-secondo: rotaia.al-secondo;
+                                presa => { rotaia.ferma = Montaggio.durata; Montaggio.quale = p.id; Montaggio.scelta = 1; Montaggio.comincia(); }
+                                portata(s) => { Montaggio.fine-pezzo(p.id, s); }
+                                lasciata => { rotaia.ferma = 0; Montaggio.comincia(); }
+                            }
+                        }
+                        for p in Montaggio.pezzi: Rectangle {
+                            x: p.inizio * rotaia.al-secondo;
+                            y: root.righello + root.video + root.testi;
+                            width: p.durata * rotaia.al-secondo;
+                            height: root.corsie-audio * root.audio;
+                            OndaPezzo { y: 0; height: root.audio; pezzo: p; picchi: p.onda-gioco; tinta: root.muto-gioco ? Tema.spento-testo : Tema.onda-gioco; opacity: root.muto-gioco ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-gioco / 100; }
+                            OndaPezzo { y: root.audio; height: root.audio; pezzo: p; picchi: p.onda-microfono; tinta: root.muto-microfono ? Tema.spento-testo : Tema.onda-microfono; opacity: root.muto-microfono ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-microfono / 100; }
+                            if Montaggio.voci: OndaPezzo { y: 2 * root.audio; height: root.audio; pezzo: p; picchi: p.onda-voci; tinta: root.muto-voci || Montaggio.voci-silenziose ? Tema.spento-testo : Tema.onda-voci; opacity: root.muto-voci ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-voci / 100; }
+                        }
+                        for t in Montaggio.scritte: Barra {
+                            y: root.righello + root.video + 3px + t.riga * root.riga-testo;
+                            height: root.riga-testo - 3px;
+                            nome: t.testo;
+                            descrizione: "Testo " + t.testo;
+                            scelto: Montaggio.scelta == 3 && Montaggio.quale == t.id;
+                            inizio: t.inizio;
+                            durata: t.durata;
+                            al-secondo: rotaia.al-secondo;
+                            tinta: Tema.scritta;
+                            riempimento: Tema.scritta-fondo;
+                            contorno: Tema.scritta-linea;
+                            scegli => { tasti.focus(); root.scegli-scritta(t); }
+                            presa => { Montaggio.comincia(); }
+                            tira(come, s) => { Montaggio.tira(t.id, come, s); }
+                            lasciata => { Montaggio.comincia(); root.scegli-scritta(t); }
+                        }
+                        if Montaggio.con-musica: Barra {
+                            y: root.righello + root.video + root.testi + root.corsie-audio * root.audio + 4px;
+                            height: root.musica - 8px;
+                            nome: Montaggio.brano.nome;
+                            descrizione: "Musica " + Montaggio.brano.nome;
+                            scelto: Montaggio.scelta == 4;
+                            inizio: Montaggio.brano.inizio;
+                            durata: Montaggio.brano.durata;
+                            al-secondo: rotaia.al-secondo;
+                            tinta: Tema.musica;
+                            riempimento: Tema.musica-fondo;
+                            contorno: Tema.musica-linea;
+                            scegli => { tasti.focus(); Montaggio.scelta = 4; }
+                            presa => { Montaggio.comincia(); }
+                            tira(come, s) => { Montaggio.tira(0, come, s); }
+                            lasciata => { Montaggio.comincia(); }
+                        }
+                        // Le transizioni stanno sopra i pezzi.
+                        for p[i] in Montaggio.pezzi: Rectangle {
+                            x: (p.inizio + p.sovrapposto / 2) * rotaia.al-secondo - self.width / 2;
+                            y: root.righello + (root.video - self.height) / 2;
+                            width: 24px;
+                            height: 24px;
+                            // Il primo pezzo non ne ha.
+                            if i > 0: Rectangle {
+                                property <bool> scelta: Montaggio.scelta == 2 && Montaggio.quale == p.id;
+                                property <bool> piena: self.scelta || p.transizione != 0;
+                                border-radius: 12px;
+                                border-width: 2px;
+                                border-color: self.scelta ? Tema.testo : Tema.sfondo;
+                                background: self.piena ? Tema.accento : sopra.has-hover ? Tema.linea-forte : Tema.controllo-sopra;
+                                accessible-role: button;
+                                accessible-label: "Transizione prima di " + p.nome;
+                                accessible-action-default => { Montaggio.quale = p.id; Montaggio.scelta = 2; }
+                                for lato-x in [6px, 13px]: Rectangle { x: lato-x; y: 7px; width: 5px; height: 10px; background: parent.piena ? Tema.su-accento : Tema.testo; }
+                                sopra := TouchArea { mouse-cursor: pointer; clicked => { Montaggio.quale = p.id; Montaggio.scelta = 2; } }
+                            }
+                        }
+                        // Dove finirebbe il pezzo che si sposta.
+                        for p[i] in Montaggio.pezzi: Rectangle {
+                            visible: rotaia.mosso >= 0 && i == rotaia.posto;
+                            x: (i > rotaia.partito ? p.inizio + p.durata : p.inizio) * rotaia.al-secondo - 2px;
+                            y: root.righello;
+                            width: 4px;
+                            height: root.video;
+                            background: Tema.accento;
+                        }
+                        Rectangle { x: Anteprima.testa * rotaia.al-secondo - 1px; y: 14px; width: 2px; height: parent.height - 14px; background: Tema.testo; }
+                        Rectangle { x: Anteprima.testa * rotaia.al-secondo - 5px; y: 10px; width: 10px; height: 10px; border-radius: 5px; background: Tema.testo; }
+                    }
+                }
+            }
+        }
+
+        // Scelta di una clip da aggiungere
+        if root.scegli-clip: Rectangle {
+            background: Tema.sfondo.with-alpha(0.8);
+            TouchArea { clicked => { root.scegli-clip = false; } }
+            Rectangle {
+                width: min(520px, parent.width - 40px);
+                height: min(480px, parent.height - 40px);
+                border-radius: Tema.raggio-scheda;
+                border-width: 1px;
+                border-color: Tema.linea-forte;
+                background: Tema.pannello;
+                clip: true;
+                TouchArea { }
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 16px;
+                        Text { horizontal-stretch: 1; text: "Aggiungi una clip alla fine"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; vertical-alignment: center; }
+                        TastoSecondario { testo: "Chiudi"; premuto => { root.scegli-clip = false; } }
+                    }
+                    lista := Flickable {
+                        vertical-stretch: 1;
+                        content-height: Montaggio.clip.length * 48px + 8px;
+                        for c[i] in Montaggio.clip: Tasto {
+                            x: 10px;
+                            y: i * 48px;
+                            width: lista.width - 20px;
+                            height: 44px;
+                            descrizione: "Aggiungi " + c.titolo;
+                            fondo: Tema.scheda;
+                            premuto => {
+                                root.scegli-clip = false;
+                                tasti.focus();
+                                Montaggio.aggiungi(c.id);
+                            }
+                            VerticalLayout {
+                                width: lista.width - 100px;
+                                alignment: center;
+                                Text { text: c.titolo; color: Tema.testo; font-weight: 600; overflow: elide; }
+                                Text { text: c.gioco + "  ·  " + c.data; color: Tema.tenue; font-size: Tema.minuscolo; overflow: elide; }
+                            }
+                            Text { width: 50px; horizontal-alignment: right; text: c.durata; color: Tema.tenue; font-size: Tema.piccolo; font-weight: 700; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

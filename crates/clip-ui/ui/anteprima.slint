@@ -1,3 +1,5 @@
+import { Volumi } from "scheda.slint";
+
 export struct Segnalibro {
     id: int,
     secondi: float,
@@ -15,17 +17,28 @@ export global Anteprima {
     in property <[int]> onda-microfono;
     // La clip ha una traccia separata per il microfono.
     in property <bool> microfono: true;
+    in property <[int]> onda-voci;
+    // La clip ha una traccia con le voci degli amici, e se lì non parla nessuno.
+    in property <bool> voci;
+    in property <bool> voci-silenziose;
+    // Gioco e voci hanno una traccia a testa: cambiare un volume rifà il suono da quelle.
+    in property <bool> tracce-separate: true;
     in-out property <bool> in-corso;
     in-out property <float> testa;
     // In ordine di tempo.
     in property <[Segnalibro]> segnalibri;
 
+    // Lo spazio che l'editor dà al video, per averlo già della misura giusta.
+    in-out property <length> palco-largo;
+    in-out property <length> palco-alto;
+
+    callback palco-cambiato();
     callback apri(int);
     callback chiudi();
     callback riproduci(bool);
     callback vai(float);
     callback fino-a(float);
-    callback volumi(int, int);
+    callback volumi(Volumi);
     callback aggiungi-segnalibro(float);
     callback togli-segnalibro(int);
 }

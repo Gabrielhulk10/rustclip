@@ -151,6 +151,21 @@ impl<C: Serialize, E: DeserializeOwned + 'static> PipeClient<C, E> {
     pub fn send(&self, command: &C) -> Result<()> {
         self.stream.write_all(&encode(command)?)
     }
+
+    /// The program at the other end. Ask while it is there: it can still be waited for when it is gone.
+    pub fn server(&self) -> Option<ServerProcess> {
+        self.stream.server().map(ServerProcess)
+    }
+}
+
+/// Tells an engine that was closed from one that crashed: the pipe ends in the same way.
+pub struct ServerProcess(os::Process);
+
+impl ServerProcess {
+    /// True if the program ended by its own choice. Waits up to `limit` for its end.
+    pub fn quit(&self, limit: Duration) -> bool {
+        self.0.exit_code(limit) == Some(0)
+    }
 }
 
 impl<C, E> Drop for PipeClient<C, E> {
@@ -187,11 +202,12 @@ mod os {
         PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     };
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, WaitNamedPipeW, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
     use windows::Win32::System::Threading::{
-        CreateEventW, GetCurrentProcess, OpenProcessToken, SetEvent, WaitForMultipleObjects, INFINITE,
+        CreateEventW, GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, SetEvent,
+        WaitForMultipleObjects, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
     use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
@@ -304,12 +320,42 @@ mod os {
             Ok(())
         }
 
+        pub fn server(&self) -> Option<Process> {
+            let mut id = 0;
+            // SAFETY: the pipe is alive as long as `self`.
+            unsafe { GetNamedPipeServerProcessId(self.pipe.0, &mut id) }.ok()?;
+            Process::open(id)
+        }
+
         /// Ends any read or write in progress on another thread.
         pub fn close(&self) {
             // SAFETY: the event is alive as long as `self`.
             unsafe {
                 let _ = SetEvent(self.closed.0);
             }
+        }
+    }
+
+    pub struct Process(Owned);
+
+    impl Process {
+        pub fn open(id: u32) -> Option<Self> {
+            // SAFETY: plain call; the handle is owned at once.
+            let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, id) };
+            h.ok().map(|h| Self(Owned(h)))
+        }
+
+        /// `None` if it is still running after `limit`.
+        pub fn exit_code(&self, limit: Duration) -> Option<u32> {
+            let mut code = 0;
+            // SAFETY: the handle is alive as long as `self`.
+            unsafe {
+                if WaitForSingleObject(self.0 .0, limit.as_millis() as u32) != WAIT_OBJECT_0 {
+                    return None;
+                }
+                GetExitCodeProcess(self.0 .0, &mut code).ok()?;
+            }
+            Some(code)
         }
     }
 
@@ -430,6 +476,14 @@ mod os {
 
     pub struct Stream(UnixStream);
 
+    pub struct Process;
+
+    impl Process {
+        pub fn exit_code(&self, _: std::time::Duration) -> Option<u32> {
+            None
+        }
+    }
+
     impl Stream {
         pub fn connect(name: &str) -> Result<Self> {
             UnixStream::connect(path(name)).map(Self).map_err(gone)
@@ -439,6 +493,9 @@ mod os {
         }
         pub fn write_all(&self, data: &[u8]) -> Result<()> {
             (&self.0).write_all(data).map_err(gone)
+        }
+        pub fn server(&self) -> Option<Process> {
+            None
         }
         pub fn close(&self) {
             let _ = self.0.shutdown(std::net::Shutdown::Both);
@@ -547,6 +604,24 @@ mod tests {
             assert!(std::time::Instant::now() < end, "a window that left is still listed");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_quits_is_not_one_that_crashes() {
+        let ends = |code: &str| {
+            let mut child = std::process::Command::new("cmd").args(["/c", "exit", code]).spawn().unwrap();
+            let process = ServerProcess(os::Process::open(child.id()).unwrap());
+            child.wait().unwrap();
+            process.quit(WAIT)
+        };
+        assert!(ends("0"));
+        assert!(!ends("101"));
+        // The one behind a pipe, here this same program, is still running.
+        let name = name("server");
+        let _server = Server::start(&name, |_| {}).unwrap();
+        let client = Client::connect(&name, |_| {}).unwrap();
+        assert!(!client.server().unwrap().quit(Duration::from_millis(20)));
     }
 
     #[test]

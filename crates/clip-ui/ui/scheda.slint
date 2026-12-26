@@ -17,14 +17,20 @@ export struct Clip {
     anteprima: image,
 }
 
+// Volumi delle tracce, 100 = com'erano.
+export struct Volumi {
+    gioco: int,
+    microfono: int,
+    voci: int,
+}
+
 // Cosa esportare dall'editor. Profilo: 0 = per Discord, 1 = originale, 2 = leggera.
 export struct Taglio {
     id: int,
     inizio: float,
     fine: float,
     profilo: int,
-    volume-gioco: int,
-    volume-microfono: int,
+    volumi: Volumi,
     copia: bool,
 }
 

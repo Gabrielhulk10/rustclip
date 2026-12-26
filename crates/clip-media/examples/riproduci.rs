@@ -6,11 +6,13 @@ fn main() {
     use clip_media::{Player, PlayerEvent};
     use clip_shared::TrackVolume;
     let seconds: f32 = std::env::var("SECONDI").ok().and_then(|s| s.parse().ok()).unwrap_or(10.0);
+    let side = |name, usual| std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(usual);
+    let size: (u32, u32) = (side("LARGO", 896), side("ALTO", 540));
     std::thread::scope(|scope| {
         for path in std::env::args().skip(1) {
             scope.spawn(move || {
                 let (tx, rx) = channel();
-                let player = Player::open(path.as_ref(), (896, 540), Box::new(move |e| drop(tx.send(e)))).expect("open");
+                let player = Player::open(path.as_ref(), size, Box::new(move |e| drop(tx.send(e)))).expect("open");
                 player.set_volumes(&[TrackVolume { track: 0, percent: 0 }]);
                 player.play();
                 let (start, mut frames, mut last, mut end) = (Instant::now(), 0, 0, "stopped by the test".to_string());

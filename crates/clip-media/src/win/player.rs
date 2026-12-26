@@ -1,7 +1,9 @@
 //! Plays a clip in the window.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -21,6 +23,9 @@ use crate::edit::Montage;
 use crate::export::{audio_tracks, gains, only_mix};
 use crate::plan::fit;
 
+/// How long a pause can be before the player gives back its memory.
+const REST: Duration = Duration::from_secs(30);
+
 /// Called from the thread of the player: pass it on to the window and return at once.
 pub enum PlayerEvent {
     /// Show it now. `pts` is the position of the playback.
@@ -37,12 +42,19 @@ enum Order {
     Seek(Ticks),
     Volumes(Vec<TrackVolume>),
     End(Option<Ticks>),
+    Size((u32, u32)),
+    RestAfter(Duration),
 }
 
 /// A clip that can be played. It opens paused, on its first picture. Dropping it stops everything and gives back the
 /// memory.
+///
+/// After 30 seconds of pause it rests: it closes the file, the decoder, the GPU and the sound device, and keeps only
+/// the position. The window has nothing to do: its last picture is still the right one, and `play` and `seek` open
+/// everything again, a little later than usual.
 pub struct Player {
     orders: Option<Sender<Order>>,
+    resting: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -50,11 +62,11 @@ impl Player {
     /// Returns at once: errors arrive as [`PlayerEvent::Failed`]. Pictures fit in `max` (width and height).
     pub fn open(path: &Path, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let path = path.to_owned();
-        Self::start(event, move |inbox, event| {
+        Self::start(max, event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
             // A variable, so that it goes away before the session.
-            let mut clip = Clip::open(&path, max)?;
-            run(&mut clip, inbox, event)
+            let mut clip = Clip::open(&path, kept.max)?;
+            run(&mut clip, inbox, kept, event)
         })
     }
 
@@ -62,24 +74,39 @@ impl Player {
     /// job: `set_volumes` does nothing. When the job changes, drop this player, open another and `seek`.
     pub fn open_edit(job: &EditJob, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let job = job.clone();
-        Self::start(event, move |inbox, event| {
+        Self::start(max, event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
-            let mut edited = Edited::open(&Montage::new(&job)?, max)?;
-            run(&mut edited, inbox, event)
+            let mut edited = Edited::open(Montage::new(&job)?, kept.max)?;
+            run(&mut edited, inbox, kept, event)
         })
     }
 
+    /// `run` opens everything, and closes it when it returns.
     fn start(
+        max: (u32, u32),
         mut event: Box<dyn FnMut(PlayerEvent) + Send>,
-        run: impl FnOnce(&Receiver<Order>, &mut dyn FnMut(PlayerEvent)) -> Result<()> + Send + 'static,
+        mut run: impl FnMut(&Receiver<Order>, &mut Kept, &mut dyn FnMut(PlayerEvent)) -> Result<Leave> + Send + 'static,
     ) -> Result<Self> {
         let (orders, inbox) = channel();
+        let resting = Arc::<AtomicBool>::default();
+        let rests = resting.clone();
         let thread = thread::Builder::new().name("clip-player".into()).spawn(move || {
-            if let Err(e) = run(&inbox, &mut *event) {
-                event(PlayerEvent::Failed(e.to_string()));
+            let mut kept = Kept { max, at: 0, end: None, volumes: None, rest: REST, wake: None };
+            loop {
+                match run(&inbox, &mut kept, &mut *event) {
+                    Ok(Leave::Closed) => return,
+                    Ok(Leave::Resting) => {}
+                    Err(e) => return event(PlayerEvent::Failed(e.to_string())),
+                }
+                rests.store(true, Ordering::Relaxed);
+                let woken = kept.sleep(&inbox);
+                rests.store(false, Ordering::Relaxed);
+                if !woken {
+                    return;
+                }
             }
         })?;
-        Ok(Self { orders: Some(orders), thread: Some(thread) })
+        Ok(Self { orders: Some(orders), resting, thread: Some(thread) })
     }
 
     fn order(&self, order: Order) {
@@ -113,6 +140,22 @@ impl Player {
     pub fn set_end(&self, end: Option<Ticks>) {
         self.order(Order::End(end));
     }
+
+    /// Another size for the pictures, as `max` in [`Self::open`]: call it when the space for the video changes, as often
+    /// as you like. In a pause the picture arrives again at once.
+    pub fn set_size(&self, max: (u32, u32)) {
+        self.order(Order::Size(max));
+    }
+
+    /// Changes how long a pause can be before the player rests: 30 seconds if nobody says otherwise.
+    pub fn rest_after(&self, pause: Duration) {
+        self.order(Order::RestAfter(pause));
+    }
+
+    /// True while it is closed because of a long pause. For tests and measures.
+    pub fn is_resting(&self) -> bool {
+        self.resting.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for Player {
@@ -121,6 +164,50 @@ impl Drop for Player {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+/// Why the clip was closed.
+enum Leave {
+    /// The window no longer wants the player.
+    Closed,
+    /// The pause is long. It goes on from what was kept.
+    Resting,
+}
+
+/// What stays in memory while the player rests.
+struct Kept {
+    max: (u32, u32),
+    at: Ticks,
+    end: Option<Ticks>,
+    volumes: Option<Vec<TrackVolume>>,
+    rest: Duration,
+    /// What ended the rest. `None` the first time that the clip is opened.
+    wake: Option<Order>,
+}
+
+impl Kept {
+    /// Waits for an order that needs the clip. False if the window no longer wants the player.
+    fn sleep(&mut self, inbox: &Receiver<Order>) -> bool {
+        while let Ok(order) = inbox.recv() {
+            match order {
+                Order::Play | Order::Seek(_) => {
+                    self.wake = Some(order);
+                    return true;
+                }
+                // The picture on the screen has the old size.
+                Order::Size(max) if max != self.max => {
+                    self.max = max;
+                    self.wake = Some(Order::Seek(self.at));
+                    return true;
+                }
+                Order::Pause | Order::Size(_) => {}
+                Order::Volumes(volumes) => self.volumes = Some(volumes),
+                Order::End(end) => self.end = end,
+                Order::RestAfter(pause) => self.rest = pause,
+            }
+        }
+        false
     }
 }
 
@@ -139,6 +226,8 @@ trait Film {
     fn rate(&self) -> Option<u32>;
     fn go_sound(&mut self, at: Ticks) -> Result<()>;
     fn read_sound(&mut self, out: &mut [Stereo]) -> Result<()>;
+    /// The pictures fit in `max` from now on.
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()>;
     /// True if the sound has to start again.
     fn set_volumes(&mut self, volumes: &[TrackVolume]) -> Result<bool>;
 }
@@ -155,7 +244,10 @@ impl Clip {
         let clip = Mp4Reader::open(path)?;
         let size = fit_clip(&clip, max);
         let tracks = audio_tracks(&clip).len();
-        let video = VideoDecoder::open(clip, gpu().ok().as_ref(), MFVideoFormat_RGB32, size)?;
+        let gpu = gpu().ok();
+        // For quicker jumps. Not with the processor, which decodes several pictures at once only if it can wait.
+        let low_latency = gpu.is_some() && VideoDecoder::is_simple(&clip);
+        let video = VideoDecoder::open_with(clip, gpu.as_ref(), MFVideoFormat_RGB32, size, low_latency)?;
         let mixer = if tracks > 0 { Some(Mixer::open(path, &only_mix(tracks))?) } else { None };
         Ok(Self { path: path.to_owned(), video, tracks, mixer })
     }
@@ -201,9 +293,15 @@ impl Film for Clip {
         self.mixer = Some(Mixer::open(&self.path, &gains)?);
         Ok(true)
     }
+
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()> {
+        let (width, height) = self.video.source();
+        self.video.set_size(fit(width, height, max))
+    }
 }
 
 struct Edited<'a> {
+    montage: Montage<'a>,
     renderer: Renderer<'a>,
     sound: Sound<'a>,
     /// Number of the next picture, and how many there are in a second.
@@ -212,15 +310,19 @@ struct Edited<'a> {
 }
 
 impl<'a> Edited<'a> {
-    fn open(montage: &Montage<'a>, max: (u32, u32)) -> Result<Self> {
-        let full = montage.picture();
-        let size = fit(full.width, full.height, max);
+    fn open(montage: Montage<'a>, max: (u32, u32)) -> Result<Self> {
         Ok(Self {
-            renderer: montage::renderer(montage, size, gpu().ok().as_ref())?,
-            sound: montage::sound(montage)?,
+            renderer: Self::renderer(&montage, max)?,
+            sound: montage::sound(&montage)?,
             next: 0,
-            fps: full.fps.into(),
+            fps: montage.picture().fps.into(),
+            montage,
         })
+    }
+
+    fn renderer(montage: &Montage<'a>, max: (u32, u32)) -> Result<Renderer<'a>> {
+        let full = montage.picture();
+        montage::renderer(montage, fit(full.width, full.height, max), gpu().ok().as_ref())
     }
 }
 
@@ -263,6 +365,12 @@ impl Film for Edited<'_> {
     fn set_volumes(&mut self, _: &[TrackVolume]) -> Result<bool> {
         Ok(false)
     }
+
+    /// Texts and pieces are prepared at one size, so they are all made again.
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()> {
+        self.renderer = Self::renderer(&self.montage, max)?;
+        Ok(())
+    }
 }
 
 struct Playback<'a, F: Film> {
@@ -272,35 +380,65 @@ struct Playback<'a, F: Film> {
     waiting: Option<(Ticks, F::Picture)>,
     playing: bool,
     end: Ticks,
+    kept: &'a mut Kept,
     event: &'a mut dyn FnMut(PlayerEvent),
 }
 
-fn run<F: Film>(film: &mut F, inbox: &Receiver<Order>, event: &mut dyn FnMut(PlayerEvent)) -> Result<()> {
+fn run<F: Film>(
+    film: &mut F,
+    inbox: &Receiver<Order>,
+    kept: &mut Kept,
+    event: &mut dyn FnMut(PlayerEvent),
+) -> Result<Leave> {
     let speaker = film.rate().and_then(|rate| Speaker::open(rate).ok());
-    let end = film.duration();
-    let mut p = Playback { film, clock: Clock::new(speaker), waiting: None, playing: false, end, event };
-    p.seek(0)?;
+    let mut wake = kept.wake.take();
+    let mut p = Playback { film, clock: Clock::new(speaker), waiting: None, playing: false, end: 0, kept, event };
+    p.set_end();
+    if wake.is_some() {
+        // The window still has the picture, and the order that ended the rest brings the next one.
+        p.clock.set(p.kept.at);
+        if let Some(volumes) = &p.kept.volumes {
+            p.film.set_volumes(volumes)?;
+        }
+    } else {
+        p.seek(0)?;
+    }
     loop {
-        let order = if p.playing {
+        let order = if let Some(order) = wake.take() {
+            Ok(order)
+        } else if p.playing {
             let pause = p.step()?;
             inbox.recv_timeout(pause)
         } else {
-            inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            let order = inbox.recv_timeout(p.kept.rest);
+            if matches!(order, Err(RecvTimeoutError::Timeout)) {
+                p.kept.at = p.clock.now();
+                return Ok(Leave::Resting);
+            }
+            order
         };
         let mut order = match order {
             Ok(order) => order,
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => return Ok(Leave::Closed),
         };
-        let mut seek = None;
+        let (mut seek, mut size) = (None, None);
         loop {
             match order {
+                Order::Size(max) => size = Some(max),
                 Order::Seek(at) => seek = Some(at),
                 other => p.obey(other, &mut seek)?,
             }
             match inbox.try_recv() {
                 Ok(next) => order = next,
                 Err(_) => break,
+            }
+        }
+        if let Some(max) = size.filter(|max| *max != p.kept.max) {
+            p.kept.max = max;
+            p.film.set_size(max)?;
+            if !p.playing {
+                seek = seek.or_else(|| Some(p.clock.now()));
             }
         }
         if let Some(at) = seek {
@@ -328,15 +466,26 @@ impl<F: Film> Playback<'_, F> {
                 }
             }
             Order::Seek(at) => *seek = Some(at),
+            // Only the last one counts: see `run`.
+            Order::Size(_) => {}
             Order::Volumes(volumes) => {
                 // Starts the sound again from here.
                 if self.film.set_volumes(&volumes)? && self.playing {
                     *seek = Some(now);
                 }
+                self.kept.volumes = Some(volumes);
             }
-            Order::End(end) => self.end = end.unwrap_or(Ticks::MAX).min(self.film.duration()),
+            Order::End(end) => {
+                self.kept.end = end;
+                self.set_end();
+            }
+            Order::RestAfter(pause) => self.kept.rest = pause,
         }
         Ok(())
+    }
+
+    fn set_end(&mut self) {
+        self.end = self.kept.end.unwrap_or(Ticks::MAX).min(self.film.duration());
     }
 
     /// Goes to `at`, shows its picture and, if it was playing, goes on from there.
@@ -369,12 +518,9 @@ impl<F: Film> Playback<'_, F> {
     fn step(&mut self) -> Result<Duration> {
         self.sound()?;
         let now = self.clock.now();
-        if now >= self.end {
-            self.playing = false;
-            self.clock.set(self.end);
-            (self.event)(PlayerEvent::Ended);
-            return Ok(Duration::ZERO);
-        }
+        let over = now >= self.end;
+        // A picture that starts at the end is already outside.
+        let now = now.min(self.end - 1);
         // Decodes up to the present. If it is late, only the last picture is worth showing.
         let mut due = None;
         loop {
@@ -392,6 +538,13 @@ impl<F: Film> Playback<'_, F> {
         if let Some(p) = due {
             let frame = self.film.frame(p)?;
             (self.event)(PlayerEvent::Frame(frame));
+        }
+        // Only now: if it was late, the last picture had not been shown yet.
+        if over {
+            self.playing = false;
+            self.clock.set(self.end);
+            (self.event)(PlayerEvent::Ended);
+            return Ok(Duration::ZERO);
         }
         // Wakes up often enough to keep the sound going.
         let wait = self.waiting.as_ref().map_or(TICKS_PER_SEC / 50, |(pts, _)| pts - self.clock.now());

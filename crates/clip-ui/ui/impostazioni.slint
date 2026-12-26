@@ -50,6 +50,32 @@ component Riga inherits Rectangle {
     }
 }
 
+// Una voce nella clip: se c'è, e quanto forte.
+component RigaVoce inherits Riga {
+    in property <string> chi;
+    in-out property <bool> accesa;
+    // Vale quando si lascia il cursore: ogni volume nuovo fa ripartire il replay.
+    in-out property <int> volume;
+    property <float> in-mano: root.volume;
+    changed volume => { root.in-mano = root.volume; }
+    init => { root.in-mano = root.volume; }
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Cursore {
+                width: 170px;
+                attivo: root.accesa;
+                descrizione: "Volume: " + root.chi;
+                valore <=> root.in-mano;
+                rilasciato => { root.volume = round(root.in-mano); }
+            }
+        }
+        Text { width: 40px; text: round(root.in-mano) + "%"; color: root.accesa ? Tema.testo : Tema.spento-testo; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+        Interruttore { descrizione: root.chi; acceso <=> root.accesa; }
+    }
+}
+
 component Barra inherits Rectangle {
     in property <float> parte;
     in property <color> tinta: Tema.accento;
@@ -77,7 +103,10 @@ export component Impostazioni inherits Rectangle {
     property <[float]> peso-risoluzione: [0.444, 1, 1.778, 4];
     property <[float]> peso-fotogrammi: [0.5, 1, 2];
     property <float> video: clamp(root.peso-qualita[Preferenze.qualita] * root.peso-risoluzione[Preferenze.risoluzione] * root.peso-fotogrammi[Preferenze.fps], 2, 120);
-    property <float> al-secondo: (root.video + 0.19 + (Preferenze.microfono && Preferenze.tracce-separate ? 0.13 : 0)) / 8;
+    property <float> al-secondo: (root.video + 0.16 * root.tracce-audio) / 8;
+    property <bool> amici: Preferenze.amici && Preferenze.volume-amici > 0;
+    // Il mix, più gioco e voci se vanno su tracce separate.
+    property <int> tracce-audio: 1 + (Preferenze.tracce-separate && (Preferenze.microfono || root.amici) ? 1 + (Preferenze.microfono ? 1 : 0) + (root.amici ? 1 : 0) : 0);
     property <float> stima: root.al-secondo * Preferenze.durata;
     property <bool> troppa-ram: Preferenze.posizione == 1 && root.stima >= 1500;
 
@@ -277,12 +306,32 @@ export component Impostazioni inherits Rectangle {
 
                 audio := Pannello {
                     titolo: "Audio";
-                    nota: Preferenze.microfono ? "Microfono attivo" : "Microfono spento";
+                    nota: Preferenze.microfono && root.amici ? "Si sentono la tua voce e gli amici" : Preferenze.microfono ? "Si sente solo la tua voce" : root.amici ? "Si sentono solo gli amici" : "Nessuna voce";
                     icona: @image-url("immagini/microfono.svg");
-                    Riga {
-                        nome: "Microfono";
-                        nota: "Registra la voce insieme all'audio del gioco";
-                        Interruttore { descrizione: "Microfono"; acceso <=> Preferenze.microfono; }
+                    RigaVoce {
+                        chi: "La tua voce";
+                        nome: "La tua voce";
+                        nota: "Quello che dici al microfono";
+                        accesa <=> Preferenze.microfono;
+                        volume <=> Preferenze.volume-microfono;
+                    }
+                    RigaVoce {
+                        chi: "Amici su Discord";
+                        nome: "Amici su Discord";
+                        nota: "Le voci di chi è in chiamata con te";
+                        accesa <=> Preferenze.amici;
+                        volume <=> Preferenze.volume-amici;
+                    }
+                    Rectangle {
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-top: 0px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 7px;
+                            VerticalLayout { alignment: center; Image { width: 13px; height: 13px; source: @image-url("immagini/info.svg"); colorize: Tema.preferita; } }
+                            Text { horizontal-stretch: 1; text: "Cambiare una voce o il suo volume fa ripartire il replay: i secondi non ancora salvati si perdono."; color: Tema.attenzione-titolo; font-size: Tema.piccolo; wrap: word-wrap; }
+                        }
                     }
                     Riga {
                         attiva: Preferenze.microfono;
@@ -291,10 +340,10 @@ export component Impostazioni inherits Rectangle {
                         Tendina { width: 320px; attivo: Preferenze.microfono; descrizione: "Dispositivo microfono"; voci: Preferenze.dispositivi; scelta <=> Preferenze.dispositivo; }
                     }
                     Riga {
-                        attiva: Preferenze.microfono;
+                        attiva: Preferenze.microfono || root.amici;
                         nome: "Tracce separate";
-                        nota: "Salva gioco e microfono su due tracce distinte nel file";
-                        Interruttore { attivo: Preferenze.microfono; descrizione: "Tracce separate"; acceso <=> Preferenze.tracce-separate; }
+                        nota: "Gioco e voci su tracce distinte nel file: nell'editor regoli ogni volume da solo";
+                        Interruttore { attivo: Preferenze.microfono || root.amici; descrizione: "Tracce separate"; acceso <=> Preferenze.tracce-separate; }
                     }
                 }
 

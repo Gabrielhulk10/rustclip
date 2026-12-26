@@ -387,6 +387,10 @@ export component Cursore inherits Rectangle {
     in property <length> spessore: 6px;
     in property <length> pomello: 16px;
     callback cambiato();
+    // Un valore segnato sulla barra, che col mouse attira il cursore. Sotto il minimo non c'è.
+    in property <float> tacca: root.minimo - 1;
+    // Finito di spostarlo.
+    callback rilasciato();
     function porta(v: float) {
         root.valore = clamp(round(v / root.passo) * root.passo, root.minimo, root.massimo);
         root.cambiato();
@@ -402,8 +406,8 @@ export component Cursore inherits Rectangle {
     accessible-value-minimum: root.minimo;
     accessible-value-maximum: root.massimo;
     accessible-value-step: root.passo;
-    accessible-action-increment => { root.porta(root.valore + root.passo); }
-    accessible-action-decrement => { root.porta(root.valore - root.passo); }
+    accessible-action-increment => { root.porta(root.valore + root.passo); root.rilasciato(); }
+    accessible-action-decrement => { root.porta(root.valore - root.passo); root.rilasciato(); }
 
     tasti := FocusScope {
         enabled: root.attivo;
@@ -415,6 +419,13 @@ export component Cursore inherits Rectangle {
             }
             if (e.text == Key.RightArrow || e.text == Key.UpArrow) {
                 root.porta(root.valore + root.passo);
+                return accept;
+            }
+            return reject;
+        }
+        key-released(e) => {
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.UpArrow) {
+                root.rilasciato();
                 return accept;
             }
             return reject;
@@ -432,6 +443,12 @@ export component Cursore inherits Rectangle {
         border-radius: self.height / 2;
         background: root.pieno;
     }
+    if root.tacca >= root.minimo: Rectangle {
+        x: root.pomello / 2 + (root.width - root.pomello) * (root.tacca - root.minimo) / (root.massimo - root.minimo) - 1px;
+        width: 2px;
+        height: root.pomello;
+        background: Tema.tenue;
+    }
     manico := Rectangle {
         x: (root.width - self.width) * root.parte;
         width: root.pomello;
@@ -444,10 +461,15 @@ export component Cursore inherits Rectangle {
     tocco := TouchArea {
         enabled: root.attivo;
         mouse-cursor: root.attivo ? pointer : not-allowed;
+        property <float> punto;
         function segui() {
-            root.porta(root.minimo + (root.massimo - root.minimo) * clamp((self.mouse-x - root.pomello / 2) / (root.width - root.pomello), 0, 1));
+            self.punto = root.minimo + (root.massimo - root.minimo) * clamp((self.mouse-x - root.pomello / 2) / (root.width - root.pomello), 0, 1);
+            root.porta(root.tacca >= root.minimo && abs(self.punto - root.tacca) < (root.massimo - root.minimo) * 0.03 ? root.tacca : self.punto);
         }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.segui(); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.segui(); }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.rilasciato(); }
+        }
         moved => { self.segui(); }
     }
 }

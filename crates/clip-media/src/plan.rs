@@ -56,7 +56,6 @@ pub fn picture_any_way_up(source: Picture, kbps: u32) -> Picture {
 }
 
 /// Rate at which H.264 looks like the original.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn best_kbps(p: Picture) -> u32 {
     let pixels = u64::from(p.width) * u64::from(p.height) * u64::from(p.fps);
     // 0.11 bits for each pixel.
