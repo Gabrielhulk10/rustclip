@@ -12,6 +12,8 @@ mod bitstream;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod geometry;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod need;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod pacing;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod quality;

@@ -15,13 +15,14 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 
 use super::encoder::{MAX_INSIDE, MAX_WAITING};
-use super::signal::Done;
+use super::signal::{now, Done};
 use super::tonemap::ToneMapper;
 use super::{filled, WinResult};
 use crate::geometry::{fit, Rect};
+use crate::need::Need;
 
 /// One being filled, one to repeat while nothing moves, and the rest waiting for the encoder or inside it. They are
-/// only created when a slow moment needs them, but then they stay, and each takes 4 MB at 2580x1080.
+/// only created when a slow moment needs them, and freed a while after it: each takes 4 MB at 2580x1080.
 const MAX_SURFACES: usize = 2 + MAX_WAITING + MAX_INSIDE;
 
 /// An NV12 picture on the GPU.
@@ -42,6 +43,7 @@ pub struct Converter {
     tone_mapper: Option<ToneMapper>,
     /// All of the size of the video, so they outlive a change of the source.
     surfaces: Vec<Rc<Surface>>,
+    need: Need,
     setup: Option<Setup>,
 }
 
@@ -74,6 +76,7 @@ impl Converter {
             sdr_white,
             tone_mapper: None,
             surfaces: Vec::new(),
+            need: Need::default(),
             setup: None,
         })
     }
@@ -175,6 +178,10 @@ impl Converter {
     }
 
     fn free_surface(&mut self) -> WinResult<Option<Rc<Surface>>> {
+        let taken = self.surfaces.iter().filter(|s| Rc::strong_count(s) > 1).count();
+        if let Some(enough) = self.need.see(taken + 1, now()) {
+            self.keep_surfaces(enough);
+        }
         if let Some(free) = self.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
             return Ok(Some(free.clone()));
         }
@@ -184,6 +191,24 @@ impl Converter {
         let surface = Rc::new(Surface { texture: self.texture(self.out, DXGI_FORMAT_NV12)?, done: Done::new()? });
         self.surfaces.push(surface.clone());
         Ok(Some(surface))
+    }
+
+    /// Frees the surfaces beyond `enough`, except those in use.
+    fn keep_surfaces(&mut self, enough: usize) {
+        let mut extra = self.surfaces.len().saturating_sub(enough);
+        let outputs = self.setup.as_mut().map(|s| &mut s.outputs);
+        let mut freed = Vec::new();
+        self.surfaces.retain(|s| {
+            let free = extra > 0 && Rc::strong_count(s) == 1 && s.done.is_set();
+            if free {
+                extra -= 1;
+                freed.push(s.texture.clone());
+            }
+            !free
+        });
+        if let Some(outputs) = outputs {
+            outputs.retain(|(t, _)| !freed.contains(t));
+        }
     }
 
     /// How the current setup writes to a surface. Made once for each.
