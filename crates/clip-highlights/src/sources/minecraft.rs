@@ -39,7 +39,7 @@ impl Minecraft {
         let log = newest(game_dirs(&self.places).into_iter().map(|d| d.join("logs").join("latest.log")))?;
         let player = player(&log)?;
         let mut words: Vec<(String, String)> = ENGLISH.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect();
-        if let Some(code) = language(&log).filter(|l| !l.starts_with("en_")) {
+        if let Some(code) = language(&log, &self.places).filter(|l| !l.starts_with("en_")) {
             // Servers often write in English whatever the language of the game, so both count.
             words.extend(translations(&self.places, &code).unwrap_or_default());
         }
@@ -69,6 +69,8 @@ fn game_dirs(places: &Places) -> Vec<PathBuf> {
     }
     dirs.extend(entries(&home.join("curseforge/minecraft/Instances")));
     dirs.extend(entries(&roaming.join("ModrinthApp/profiles")));
+    // Seen on a real PC: `profiles/<profile>/logs`.
+    dirs.extend(entries(&home.join(".lunarclient/profiles")));
     dirs.extend(entries(&home.join(".lunarclient/profiles/lunar")));
     dirs
 }
@@ -93,9 +95,12 @@ fn player(log: &Path) -> Option<String> {
     })
 }
 
-/// `lang:it_it` in the options of the game, two folders above the log.
-fn language(log: &Path) -> Option<String> {
-    let options = std::fs::read_to_string(log.parent()?.parent()?.join("options.txt")).ok()?;
+/// `lang:it_it` in the options of the game, two folders above the log. A launcher that keeps them elsewhere usually
+/// shares those of the normal game.
+fn language(log: &Path, places: &Places) -> Option<String> {
+    let options = [log.parent()?.parent()?, &places.roaming.join(".minecraft")]
+        .iter()
+        .find_map(|dir| std::fs::read_to_string(dir.join("options.txt")).ok())?;
     let code = options.lines().find_map(|l| l.strip_prefix("lang:"))?.trim().to_lowercase();
     code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_').then_some(code)
 }
@@ -344,6 +349,19 @@ mod tests {
         let advancement = Moment::Special("Progresso: Diamanti!".into());
         assert_eq!(poll("[System] [CHAT] Tizio ha compiuto il progresso [Diamanti!]"), [advancement]);
         assert!(poll("[System] [CHAT] Caio ha compiuto il progresso [Diamanti!]").is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn lunar_client_writes_in_the_folder_of_each_profile() {
+        let root = std::env::temp_dir().join(format!("clip-lunar-{}", std::process::id()));
+        let logs = root.join(".lunarclient/profiles/1.21/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("latest.log"), "[12:00:01] [Render thread/INFO]: Setting user: Tizio\n").unwrap();
+        let places = Places { home: root.clone(), roaming: root.join("roaming"), ..Places::default() };
+        let found = Minecraft::new(&places).find();
+        assert!(found.is_some());
+        drop(found);
         std::fs::remove_dir_all(root).unwrap();
     }
 
