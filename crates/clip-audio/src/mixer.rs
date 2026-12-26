@@ -27,7 +27,7 @@ pub enum Source {
 /// The sources that make up a track.
 pub fn sources_of(track: AudioTrack, has_game: bool) -> &'static [Source] {
     match track {
-        AudioTrack::Mix => &[Source::System, Source::Microphone],
+        AudioTrack::Mix => &[Source::System, Source::Microphone, Source::Voice],
         AudioTrack::Game if has_game => &[Source::Game],
         AudioTrack::Game => &[Source::System],
         AudioTrack::Voice => &[Source::Voice],
