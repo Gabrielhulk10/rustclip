@@ -359,7 +359,8 @@ impl Encoder {
         let Some(job) = self.inside.remove(nearest.unwrap_or(0)) else {
             return Ok(None);
         };
-        stats.time(Step::Encode, now() - job.fed);
+        // Not until now: if this thread was held up, that is not the encoder's time.
+        stats.time(Step::Encode, self.requests.output_at().max(job.fed) - job.fed);
         if self.codec == Codec::H264 {
             if let Some(qp) = self.used.frame(&data) {
                 stats.quantiser(qp);
