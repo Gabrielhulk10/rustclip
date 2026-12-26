@@ -250,6 +250,7 @@ impl Session {
 
     fn run(&mut self) -> Result<()> {
         let microphone_volume = self.setup.config.microphone_volume as f32 / 100.0;
+        let voice_volume = self.setup.config.voice_volume as f32 / 100.0;
         let (mut mix, mut pcm) = (Vec::new(), Vec::new());
         loop {
             let stopping = self.setup.stop.load(Ordering::Relaxed);
@@ -266,6 +267,7 @@ impl Session {
                 let gain = match input.source {
                     Source::Microphone if muted => 0.0,
                     Source::Microphone => microphone_volume,
+                    Source::Voice => voice_volume,
                     _ => 1.0,
                 };
                 input.read(&self.clock, gain, &self.setup.lowered);
@@ -307,8 +309,7 @@ impl Session {
         }
         let Recipe { rest, add_voices } = self.voices.recipe;
         let on = |yes: bool| f32::from(u8::from(yes));
-        let voice_volume = f32::from(self.setup.config.voice_volume) / 100.0;
-        let gains = [on(rest != Rest::Game), on(rest == Rest::Game), voice_volume * on(add_voices)];
+        let gains = [on(rest != Rest::Game), on(rest == Rest::Game), on(add_voices)];
         let before = std::mem::replace(&mut self.voices.gains, gains);
         let [rest_ramp, game_ramp, voice_ramp]: [Ramp; 3] = std::array::from_fn(|i| [before[i], gains[i]]);
         for (id, track) in (self.setup.first_track..).zip(&mut self.tracks) {
@@ -379,9 +380,9 @@ impl Session {
         self.voices.looking = None;
         let Ok((processes, playing)) = found else { return };
         let config = &self.setup.config;
-        let in_mix = self.has(AudioTrack::Mix) && config.voice_volume > 0;
+        let voices = config.voice_volume > 0 && (self.has(AudioTrack::Mix) || self.has(AudioTrack::Voice));
         for (source, apps, wanted) in [
-            (Source::Voice, &config.voice_apps, in_mix || self.has(AudioTrack::Voice)),
+            (Source::Voice, &config.voice_apps, voices),
             (Source::Music, &config.music_apps, self.has(AudioTrack::Music)),
         ] {
             let mut roots = if wanted { tree_roots(&processes, apps) } else { Vec::new() };
