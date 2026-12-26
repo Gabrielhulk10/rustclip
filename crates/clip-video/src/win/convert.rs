@@ -129,6 +129,12 @@ impl Converter {
         self.convert(&texture, Rect { x: 0, y: 0, w, h })
     }
 
+    /// Forgets everything that depends on the source, after an error.
+    pub fn reset(&mut self) {
+        self.setup = None;
+        self.tone_mapper = None;
+    }
+
     /// Forgets the textures of a capture that has been closed.
     pub fn forget_inputs(&mut self) {
         if let Some(s) = &mut self.setup {
