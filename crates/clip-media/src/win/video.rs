@@ -41,7 +41,7 @@ pub struct VideoDecoder {
 
 /// A decoded picture, at the size of the clip.
 pub struct Picture {
-    sample: IMFSample,
+    pub sample: IMFSample,
     pub pts: Ticks,
 }
 
@@ -58,6 +58,18 @@ struct Scaler {
 impl VideoDecoder {
     /// Without `gpu` it decodes with the processor.
     pub fn open(clip: Mp4Reader, gpu: Option<&IMFDXGIDeviceManager>, format: GUID, size: (u32, u32)) -> Result<Self> {
+        Self::open_with(clip, gpu, format, size, false)
+    }
+
+    /// `low_latency` asks the decoder to give each picture as soon as it can. Only for measures: Microsoft does not say
+    /// what it does with pictures that are stored in another order.
+    pub fn open_with(
+        clip: Mp4Reader,
+        gpu: Option<&IMFDXGIDeviceManager>,
+        format: GUID,
+        size: (u32, u32),
+        low_latency: bool,
+    ) -> Result<Self> {
         let track = clip.info().video_track().map_or(0, usize::from);
         let TrackInfo::Video { codec, width, height, fps, header } = clip.info().tracks[track].clone() else {
             return Err(clip_core::Error::Other("no video in this file".into()));
@@ -82,6 +94,10 @@ impl VideoDecoder {
             }
             // SAFETY: plain calls on live objects.
             unsafe {
+                if low_latency {
+                    // The same GUID as CODECAPI_AVLowLatencyMode. It counts only if it is set before the format.
+                    decoder.mft.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, 1)?;
+                }
                 let t = video_type(&input, (width, height), fps)?;
                 decoder.mft.SetInputType(0, &t, 0)?;
             }
@@ -199,6 +215,11 @@ impl VideoDecoder {
         bgra.resize(width as usize * height as usize * 4, 0);
         bgra.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         Ok(Frame { width, height, pts: picture.pts, bgra })
+    }
+
+    /// Packets of the clip given to the decoder since the last keyframe that was looked for.
+    pub fn given(&self) -> usize {
+        self.next
     }
 
     /// Format of the scaled pictures.

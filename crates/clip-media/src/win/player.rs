@@ -1,7 +1,9 @@
 //! Plays a clip in the window.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -21,6 +23,9 @@ use crate::edit::Montage;
 use crate::export::{audio_tracks, gains, only_mix};
 use crate::plan::fit;
 
+/// How long a pause can be before the player gives back its memory.
+const REST: Duration = Duration::from_secs(30);
+
 /// Called from the thread of the player: pass it on to the window and return at once.
 pub enum PlayerEvent {
     /// Show it now. `pts` is the position of the playback.
@@ -37,12 +42,18 @@ enum Order {
     Seek(Ticks),
     Volumes(Vec<TrackVolume>),
     End(Option<Ticks>),
+    RestAfter(Duration),
 }
 
 /// A clip that can be played. It opens paused, on its first picture. Dropping it stops everything and gives back the
 /// memory.
+///
+/// After 30 seconds of pause it rests: it closes the file, the decoder, the GPU and the sound device, and keeps only
+/// the position. The window has nothing to do: its last picture is still the right one, and `play` and `seek` open
+/// everything again, a little later than usual.
 pub struct Player {
     orders: Option<Sender<Order>>,
+    resting: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -50,11 +61,11 @@ impl Player {
     /// Returns at once: errors arrive as [`PlayerEvent::Failed`]. Pictures fit in `max` (width and height).
     pub fn open(path: &Path, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let path = path.to_owned();
-        Self::start(event, move |inbox, event| {
+        Self::start(event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
             // A variable, so that it goes away before the session.
             let mut clip = Clip::open(&path, max)?;
-            run(&mut clip, inbox, event)
+            run(&mut clip, inbox, kept, event)
         })
     }
 
@@ -62,24 +73,38 @@ impl Player {
     /// job: `set_volumes` does nothing. When the job changes, drop this player, open another and `seek`.
     pub fn open_edit(job: &EditJob, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let job = job.clone();
-        Self::start(event, move |inbox, event| {
+        Self::start(event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
             let mut edited = Edited::open(&Montage::new(&job)?, max)?;
-            run(&mut edited, inbox, event)
+            run(&mut edited, inbox, kept, event)
         })
     }
 
+    /// `run` opens everything, and closes it when it returns.
     fn start(
         mut event: Box<dyn FnMut(PlayerEvent) + Send>,
-        run: impl FnOnce(&Receiver<Order>, &mut dyn FnMut(PlayerEvent)) -> Result<()> + Send + 'static,
+        mut run: impl FnMut(&Receiver<Order>, &mut Kept, &mut dyn FnMut(PlayerEvent)) -> Result<Leave> + Send + 'static,
     ) -> Result<Self> {
         let (orders, inbox) = channel();
+        let resting = Arc::<AtomicBool>::default();
+        let rests = resting.clone();
         let thread = thread::Builder::new().name("clip-player".into()).spawn(move || {
-            if let Err(e) = run(&inbox, &mut *event) {
-                event(PlayerEvent::Failed(e.to_string()));
+            let mut kept = Kept { at: 0, end: None, volumes: None, rest: REST, wake: None };
+            loop {
+                match run(&inbox, &mut kept, &mut *event) {
+                    Ok(Leave::Closed) => return,
+                    Ok(Leave::Resting) => {}
+                    Err(e) => return event(PlayerEvent::Failed(e.to_string())),
+                }
+                rests.store(true, Ordering::Relaxed);
+                let woken = kept.sleep(&inbox);
+                rests.store(false, Ordering::Relaxed);
+                if !woken {
+                    return;
+                }
             }
         })?;
-        Ok(Self { orders: Some(orders), thread: Some(thread) })
+        Ok(Self { orders: Some(orders), resting, thread: Some(thread) })
     }
 
     fn order(&self, order: Order) {
@@ -113,6 +138,16 @@ impl Player {
     pub fn set_end(&self, end: Option<Ticks>) {
         self.order(Order::End(end));
     }
+
+    /// Changes how long a pause can be before the player rests: 30 seconds if nobody says otherwise.
+    pub fn rest_after(&self, pause: Duration) {
+        self.order(Order::RestAfter(pause));
+    }
+
+    /// True while it is closed because of a long pause. For tests and measures.
+    pub fn is_resting(&self) -> bool {
+        self.resting.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for Player {
@@ -121,6 +156,43 @@ impl Drop for Player {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+/// Why the clip was closed.
+enum Leave {
+    /// The window no longer wants the player.
+    Closed,
+    /// The pause is long. It goes on from what was kept.
+    Resting,
+}
+
+/// What stays in memory while the player rests.
+struct Kept {
+    at: Ticks,
+    end: Option<Ticks>,
+    volumes: Option<Vec<TrackVolume>>,
+    rest: Duration,
+    /// What ended the rest. `None` the first time that the clip is opened.
+    wake: Option<Order>,
+}
+
+impl Kept {
+    /// Waits for an order that needs the clip. False if the window no longer wants the player.
+    fn sleep(&mut self, inbox: &Receiver<Order>) -> bool {
+        while let Ok(order) = inbox.recv() {
+            match order {
+                Order::Play | Order::Seek(_) => {
+                    self.wake = Some(order);
+                    return true;
+                }
+                Order::Pause => {}
+                Order::Volumes(volumes) => self.volumes = Some(volumes),
+                Order::End(end) => self.end = end,
+                Order::RestAfter(pause) => self.rest = pause,
+            }
+        }
+        false
     }
 }
 
@@ -272,25 +344,47 @@ struct Playback<'a, F: Film> {
     waiting: Option<(Ticks, F::Picture)>,
     playing: bool,
     end: Ticks,
+    kept: &'a mut Kept,
     event: &'a mut dyn FnMut(PlayerEvent),
 }
 
-fn run<F: Film>(film: &mut F, inbox: &Receiver<Order>, event: &mut dyn FnMut(PlayerEvent)) -> Result<()> {
+fn run<F: Film>(
+    film: &mut F,
+    inbox: &Receiver<Order>,
+    kept: &mut Kept,
+    event: &mut dyn FnMut(PlayerEvent),
+) -> Result<Leave> {
     let speaker = film.rate().and_then(|rate| Speaker::open(rate).ok());
-    let end = film.duration();
-    let mut p = Playback { film, clock: Clock::new(speaker), waiting: None, playing: false, end, event };
-    p.seek(0)?;
+    let mut wake = kept.wake.take();
+    let mut p = Playback { film, clock: Clock::new(speaker), waiting: None, playing: false, end: 0, kept, event };
+    p.set_end();
+    if wake.is_some() {
+        // The window still has the picture, and the order that ended the rest brings the next one.
+        p.clock.set(p.kept.at);
+        if let Some(volumes) = &p.kept.volumes {
+            p.film.set_volumes(volumes)?;
+        }
+    } else {
+        p.seek(0)?;
+    }
     loop {
-        let order = if p.playing {
+        let order = if let Some(order) = wake.take() {
+            Ok(order)
+        } else if p.playing {
             let pause = p.step()?;
             inbox.recv_timeout(pause)
         } else {
-            inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            let order = inbox.recv_timeout(p.kept.rest);
+            if matches!(order, Err(RecvTimeoutError::Timeout)) {
+                p.kept.at = p.clock.now();
+                return Ok(Leave::Resting);
+            }
+            order
         };
         let mut order = match order {
             Ok(order) => order,
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => return Ok(Leave::Closed),
         };
         let mut seek = None;
         loop {
@@ -333,10 +427,19 @@ impl<F: Film> Playback<'_, F> {
                 if self.film.set_volumes(&volumes)? && self.playing {
                     *seek = Some(now);
                 }
+                self.kept.volumes = Some(volumes);
             }
-            Order::End(end) => self.end = end.unwrap_or(Ticks::MAX).min(self.film.duration()),
+            Order::End(end) => {
+                self.kept.end = end;
+                self.set_end();
+            }
+            Order::RestAfter(pause) => self.kept.rest = pause,
         }
         Ok(())
+    }
+
+    fn set_end(&mut self) {
+        self.end = self.kept.end.unwrap_or(Ticks::MAX).min(self.film.duration());
     }
 
     /// Goes to `at`, shows its picture and, if it was playing, goes on from there.
