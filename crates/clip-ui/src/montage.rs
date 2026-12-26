@@ -645,7 +645,7 @@ mod tests {
         // The video becomes shorter than the start of a text.
         m.trim_end(m.edit.parts[0].id, 4000);
         assert_eq!(span(&m, 0), (4000 - SHORTEST, 4000));
-        let job = m.edit.job(1, 0, (100, 100), "b.mp4".into(), false);
+        let job = m.edit.job(1, 0, &Volumi { gioco: 100, microfono: 100, voci: 100 }, "b.mp4".into(), false);
         assert_eq!((job.texts[0].start_ms, job.texts[0].end_ms), (4000 - SHORTEST, Some(4000)));
         // Typing is one step.
         let steps = m.undo.len();

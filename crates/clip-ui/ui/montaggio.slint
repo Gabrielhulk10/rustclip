@@ -408,7 +408,7 @@ component OndaPezzo inherits Rectangle {
     for i in root.quanti: Rectangle {
         x: i * root.passo;
         width: max(1px, min(5px, root.passo * 0.62));
-        height: max(2px, (root.height - 12px) * root.picchi[min(root.primo + i, root.picchi.length - 1)] / 100 * root.forza);
+        height: max(2px, (root.height - 12px) * min(1, root.picchi[min(root.primo + i, root.picchi.length - 1)] / 100 * root.forza));
         background: root.tinta;
     }
 }
