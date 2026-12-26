@@ -113,6 +113,7 @@ mod prova {
             voice_apps: Some(voice).filter(|v| !v.is_empty()).into_iter().collect(),
             music_apps: Vec::new(),
             microphone: None,
+            voice_volume: 100,
             microphone_volume: 100,
             kbps_per_track: 160,
             compress: true,
