@@ -47,6 +47,20 @@ impl SampleTable {
         self.durations.iter().map(|(n, d)| u64::from(*n) * u64::from(*d)).sum()
     }
 
+    /// The first sample lasts longer, and all the others come later.
+    pub fn extend_first(&mut self, extra: u32) {
+        let Some((count, duration)) = self.durations.first().copied().filter(|_| extra > 0) else {
+            return;
+        };
+        let longer = (1, duration.saturating_add(extra));
+        if count == 1 {
+            self.durations[0] = longer;
+        } else {
+            self.durations[0].0 -= 1;
+            self.durations.insert(0, longer);
+        }
+    }
+
     /// Bits per second, for a track whose time scale is `timescale`.
     pub fn bitrate(&self, timescale: u32) -> u32 {
         let bytes: u64 = self.sizes.iter().map(|s| u64::from(*s)).sum();

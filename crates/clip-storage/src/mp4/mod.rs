@@ -5,8 +5,12 @@
 //! The sample tables of a clip stay in memory until the end. Those of a recording, which can last for hours, go to the
 //! file every two seconds: see [`fragments`]. This also makes it possible to save it after a crash.
 //!
-//! The first video keyframe is time zero. Audio is laid on a regular grid from there: a hole of a frame or more is
-//! filled with silence, because many players ignore holes in the audio and lose the sync.
+//! The first video keyframe is time zero. Each audio track is a row of frames without holes: a hole of a frame or more
+//! is filled with silence, because many players ignore holes in the audio and lose the sync.
+//!
+//! The frame that sounds at time zero has normally started a little before, up to 21 ms. The file starts there, and shows
+//! the first picture for that much longer, so every player keeps sound and picture together. The other audio tracks
+//! start at other moments: if needed they get one frame of silence more, and an edit list that skips what is too much.
 //!
 //! The reserved `free` box before `mdat` is adapted from Rewind (`src/remuxer.rs`, GPL-3.0-only).
 
@@ -134,12 +138,47 @@ struct AudioState {
     sizes: Vec<u32>,
     /// All frames, written or not.
     frames: i64,
+    /// Where the first frame starts, in samples from time zero. Never after it. Known when the first packet arrives.
+    origin: Option<i64>,
+    /// The first audio track of the file, which is the one that players choose.
+    main: bool,
 }
 
 fn to_timescale(t: Ticks, scale: u32) -> i64 {
     let v = i128::from(t) * i128::from(scale);
     let half = i128::from(TICKS_PER_SEC / 2);
     (v + half).div_euclid(TICKS_PER_SEC.into()) as i64
+}
+
+/// The file starts with the first frame of the main audio track, which is a little before the first picture.
+struct Shift {
+    /// How much longer the first picture lasts, in the time scale of the video. The rest follows by itself.
+    first_picture: u32,
+    hidden: Ticks,
+}
+
+impl Shift {
+    /// `main` is where that track starts, in samples from the first picture, and its sample rate.
+    fn new(main: Option<(i64, u32)>, hidden: Ticks) -> Self {
+        // With a cut every track skips something, so each one can skip exactly what it must.
+        let (origin, rate) = main.filter(|_| hidden == 0).unwrap_or((0, 1));
+        let first_picture = rescale(-origin, rate, VIDEO_TIMESCALE).max(0);
+        Self { first_picture: u32::try_from(first_picture).unwrap_or(0), hidden }
+    }
+
+    fn video_hidden(&self) -> u64 {
+        to_timescale(self.hidden, VIDEO_TIMESCALE) as u64
+    }
+
+    /// What players skip of an audio track that starts at `origin`, which can be before the file.
+    fn audio_hidden(&self, origin: i64, rate: u32) -> u64 {
+        let file = rescale(self.first_picture.into(), VIDEO_TIMESCALE, rate);
+        (to_timescale(self.hidden, rate) - origin - file).max(0) as u64
+    }
+}
+
+fn rescale(value: i64, from: u32, to: u32) -> i64 {
+    (value * i64::from(to) + i64::from(from) / 2).div_euclid(from.into())
 }
 
 impl Mp4Writer {
@@ -149,7 +188,14 @@ impl Mp4Writer {
         if path.exists() {
             return Err(Error::Io(format!("{} already exists", path.display())));
         }
-        let tracks = info.tracks.iter().map(Track::new).collect::<Result<Vec<_>>>()?;
+        let mut tracks = info.tracks.iter().map(Track::new).collect::<Result<Vec<_>>>()?;
+        let first_audio = tracks.iter_mut().find_map(|t| match &mut t.media {
+            TrackMedia::Audio(a) => Some(a),
+            TrackMedia::Video(_) => None,
+        });
+        if let Some(audio) = first_audio {
+            audio.main = true;
+        }
         if info.video_track().is_none() {
             return Err(Error::Unsupported("a clip without video".into()));
         }
@@ -306,6 +352,7 @@ impl Mp4Writer {
         }
         let moov = self.index(true)?;
         self.put(&moov)?;
+        self.tracks[id].base = fragments::VIDEO_BASE;
         let closer = Closer::start(&self.part, self.room)?;
         self.fragment = Some(Fragment { closer, at: self.pos, began: 0 });
         self.put(&fragments::empty_head(self.room))?;
@@ -369,18 +416,44 @@ impl Mp4Writer {
         let Some((zero, _)) = self.zero else {
             return Ok(());
         };
+        let main_origin = self.tracks.iter().find_map(|t| match &t.media {
+            TrackMedia::Audio(a) if a.main => a.origin,
+            _ => None,
+        });
         let audio = self.tracks[id].audio();
-        let at = to_timescale(packet.pts - zero, audio.sample_rate);
+        let rate = audio.sample_rate;
+        let at = to_timescale(packet.pts - zero, rate);
+        let origin = match audio.origin {
+            Some(origin) => origin,
+            None => {
+                // The last start of a frame, on the grid of this packet, that is not after time zero.
+                let mut origin = -(-at).rem_euclid(AAC_FRAME);
+                if !audio.main && main_origin.is_none_or(|main| origin > main) {
+                    // This track must have a sound to skip, because it cannot start after the file.
+                    origin -= AAC_FRAME;
+                }
+                if at < origin {
+                    return Ok(());
+                }
+                audio.origin = Some(origin);
+                self.tracks[id].base = fragments::audio_base(origin, rate);
+                origin
+            }
+        };
+        let audio = self.tracks[id].audio();
         // How far this frame is from the next free place.
-        let gap = at - audio.frames * AAC_FRAME;
-        if gap <= -AAC_FRAME || at < -AAC_FRAME / 2 {
+        let gap = at - origin - audio.frames * AAC_FRAME;
+        if gap <= -AAC_FRAME {
             return Ok(());
         }
         if gap > MAX_GAP_SECS * i64::from(audio.sample_rate) {
             return Err(Error::Other("audio times do not match the video".into()));
         }
-        for _ in 0..gap / AAC_FRAME {
-            self.push_silence(id)?;
+        if gap >= AAC_FRAME {
+            // After a hole the packets can be anywhere between two frames: the nearest number of frames.
+            for _ in 0..(gap + AAC_FRAME / 2) / AAC_FRAME {
+                self.push_silence(id)?;
+            }
         }
         self.push_aac(id, &packet.data)
     }
@@ -393,7 +466,8 @@ impl Mp4Writer {
     fn push_aac(&mut self, id: usize, frame: &[u8]) -> Result<()> {
         let audio = self.tracks[id].audio();
         // Also when the picture stands still and no video arrives.
-        let time = (audio.frames * AAC_FRAME) as u64 * u64::from(VIDEO_TIMESCALE) / u64::from(audio.sample_rate);
+        let time = (audio.frames * AAC_FRAME + audio.origin.unwrap_or(0)).max(0) as u64 * u64::from(VIDEO_TIMESCALE)
+            / u64::from(audio.sample_rate);
         let late = self.fragment.as_ref().is_some_and(|f| time >= f.began + 2 * fragments::LENGTH);
         if late || !self.has_room() {
             self.next_fragment(time)?;
@@ -443,7 +517,7 @@ impl Mp4Writer {
                 continue;
             }
             let rate = i64::from(audio.sample_rate);
-            let wanted = video_end * rate / i64::from(VIDEO_TIMESCALE) / AAC_FRAME;
+            let wanted = (video_end * rate / i64::from(VIDEO_TIMESCALE) - audio.origin.unwrap_or(0)) / AAC_FRAME;
             for _ in audio.frames..wanted {
                 self.push_silence(id)?;
             }
@@ -456,6 +530,7 @@ impl Mp4Writer {
     fn index(&self, fragmented: bool) -> Result<Vec<u8>> {
         let mut index = Vec::new();
         let mut first_audio = true;
+        let shift = self.shift();
         for track in self.tracks.iter().filter(|t| fragmented || !t.samples.sizes.is_empty()) {
             index.push(match &track.media {
                 TrackMedia::Video(v) => {
@@ -466,7 +541,7 @@ impl Mp4Writer {
                         description: video_description(&tag, &config, v.width, v.height),
                         samples: &track.samples,
                         start: v.start,
-                        hidden: to_timescale(self.hidden, VIDEO_TIMESCALE) as u64,
+                        hidden: shift.video_hidden(),
                     }
                 }
                 TrackMedia::Audio(a) => {
@@ -477,7 +552,7 @@ impl Mp4Writer {
                         description: aac_description(&a.config, a.sample_rate, a.channels, bitrate),
                         samples: &track.samples,
                         start: 0,
-                        hidden: to_timescale(self.hidden, a.sample_rate) as u64,
+                        hidden: shift.audio_hidden(a.origin.unwrap_or(0), a.sample_rate),
                     }
                 }
             });
@@ -523,6 +598,7 @@ impl Mp4Writer {
             };
         }
 
+        self.extend_first_picture();
         let mut index = self.index(false)?;
         let front = self.front.filter(|(_, size)| {
             let len = index.len() as u64;
@@ -551,6 +627,21 @@ impl Mp4Writer {
         }
         write_at(&mut file, self.mdat, &fragments::mdat_header(end - self.mdat))?;
         Ok(())
+    }
+
+    fn shift(&self) -> Shift {
+        let main = self.tracks.iter().find_map(|t| match &t.media {
+            TrackMedia::Audio(a) if !t.samples.sizes.is_empty() => Some((a.origin.unwrap_or(0), a.sample_rate)),
+            _ => None,
+        });
+        Shift::new(main, self.hidden)
+    }
+
+    fn extend_first_picture(&mut self) {
+        let extra = self.shift().first_picture;
+        for track in self.tracks.iter_mut().filter(|t| matches!(t.media, TrackMedia::Video(_))) {
+            track.samples.extend_first(extra);
+        }
     }
 
     /// Forgets everything after `end` in the file.
@@ -688,6 +779,8 @@ impl Track {
                     data: Vec::new(),
                     sizes: Vec::new(),
                     frames: 0,
+                    origin: None,
+                    main: false,
                 })
             }
         };
