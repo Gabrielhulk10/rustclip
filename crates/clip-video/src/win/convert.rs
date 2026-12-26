@@ -14,13 +14,14 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 
+use super::encoder::{MAX_INSIDE, MAX_WAITING};
 use super::tonemap::ToneMapper;
 use super::{filled, WinResult};
 use crate::geometry::{fit, Rect};
 
 /// One being filled, one to repeat while nothing moves, and the rest waiting for the encoder or inside it. They are
-/// only created when a slow moment needs them.
-const MAX_SURFACES: usize = 12;
+/// only created when a slow moment needs them, but then they stay, and each takes 4 MB at 2580x1080.
+const MAX_SURFACES: usize = 2 + MAX_WAITING + MAX_INSIDE;
 
 /// An NV12 picture on the GPU.
 pub struct Surface {

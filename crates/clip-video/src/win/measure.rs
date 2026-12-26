@@ -41,7 +41,7 @@ pub fn memory_steps(config: &VideoConfig, screen: bool, step: &mut dyn FnMut(&st
     step("converter");
 
     let signal = Arc::new(Signal::new().map_err(explain("making the signal"))?);
-    let effort = Effort::new(adapter.vendor, out, config.fps);
+    let effort = Effort::new(out, config.fps);
     let mut encoder = Encoder::open(&device, &adapter, config, out, effort, TRACK, &signal)?;
     step("encoder opened");
     let timer = Timer::new().map_err(explain("making the timer"))?;

@@ -39,6 +39,10 @@ const MAX_LISTED: usize = 30;
 pub struct Stats {
     pub frames: u64,
     pub repeated: u64,
+    /// Repeats left out because the encoder was behind. Nothing is lost: the picture before lasts longer.
+    pub spared: u64,
+    /// Frames due while the recorded window was not in front.
+    pub behind: u64,
     missing: [u64; 4],
     /// The slowest of each step and the most frames in the encoder: first at the start, then in the rest.
     worst: [([Ticks; 4], usize); 2],
@@ -140,11 +144,13 @@ impl fmt::Display for Stats {
         let [late, full, surface, repeat] = self.missing;
         write!(
             f,
-            "{:.1} s, {} frames, {} repeated, {} dropped ({late} late, {full} encoder full, {surface} no surface, \
+            "{:.1} s, {} frames, {} repeated, {} repeats spared, {} not in front, {} dropped ({late} late, {full} encoder full, {surface} no surface, \
              {repeat} no surface to repeat)",
             self.elapsed as f64 / TICKS_PER_SEC as f64,
             self.frames,
             self.repeated,
+            self.spared,
+            self.behind,
             self.dropped()
         )?;
         for (when, (steps, inside)) in ["first 3 s", "later"].iter().zip(self.worst) {
