@@ -20,6 +20,8 @@ use crate::{export, format, windows_api, Anteprima, Clip, Finestra, Preferenze, 
 
 /// Set by `dal-vivo.ps1`: sample clips, no files, no engine.
 const SAMPLES: &str = "CIAK_ESEMPI";
+/// Enough for the editor to be drawn once.
+const LAYOUT: Duration = Duration::from_millis(50);
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
@@ -542,12 +544,19 @@ impl App {
         let page = w.global::<Anteprima>();
         let picture = self.clips.borrow().iter().find(|c| c.id == id).map(|c| c.anteprima.clone());
         page.set_pellicola(ModelRc::new(VecModel::from(vec![picture.unwrap_or_default(); preview::STRIP])));
-        // About the space that the editor gives to the video. Bigger pictures would only cost time and memory.
-        let window = w.window().size();
-        let size = ((window.width * 7 / 10).clamp(640, 1280), (window.height * 6 / 10).clamp(360, 720));
+        self.with_path(id, |path| self.show_bookmarks(id, path));
+        // The editor is not laid out yet, and only then the size of the picture is known.
         let number = self.preview_number.get();
+        slint::Timer::single_shot(LAYOUT, move || on_window(move |app| app.start_preview(id, number)));
+    }
+
+    fn start_preview(&self, id: i32, number: u32) {
+        let Some(w) = self.window().filter(|_| self.preview_number.get() == number) else { return };
+        // As many pixels as the screen shows: fewer look coarse when enlarged, more only cost time and memory.
+        let page = w.global::<Anteprima>();
+        let pixels = |length: f32| (length * w.window().scale_factor()).round() as u32;
+        let size = (pixels(page.get_palco_largo()).clamp(640, 2560), pixels(page.get_palco_alto()).clamp(360, 1440));
         self.with_path(id, |path| {
-            self.show_bookmarks(id, path);
             let part = move |part| on_window(move |app| app.preview_part(number, part));
             *self.preview.borrow_mut() = Some(Preview::open(path, size, part));
         });
