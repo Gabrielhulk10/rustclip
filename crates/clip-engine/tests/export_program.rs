@@ -3,11 +3,15 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clip_engine::{ExportProgram, Exporter};
 use clip_shared::{ExportJob, ExportSize};
+
+/// One test at a time: a program that another test starts while the script is being written would keep it open, and
+/// Linux does not run a file that is open for writing.
+static TURN: Mutex<()> = Mutex::new(());
 
 fn program(name: &str, script: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("ciak-export-{name}-{}", std::process::id()));
@@ -30,6 +34,7 @@ fn job() -> ExportJob {
 
 #[test]
 fn success_failure_and_silence() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let run = |name, script| {
         let exe = program(name, script);
         let result = ExportProgram::new(exe.clone()).run(&job());
@@ -46,6 +51,7 @@ fn success_failure_and_silence() {
 
 #[test]
 fn cancel_ends_the_program() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let exe = program("hang", "exec sleep 60");
     let exporter = Arc::new(ExportProgram::new(exe.clone()));
     let e = exporter.clone();
