@@ -64,8 +64,7 @@ pub fn encoder_trial(
 
     let frame = TICKS_PER_SEC / Ticks::from(config.fps.max(1));
     let (begin, length) = (now(), WARM_UP + Ticks::from(seconds) * TICKS_PER_SEC);
-    let (mut stats, mut frames, mut packets, mut bytes) =
-        (Stats { in_front: true, ..Stats::default() }, 0u32, 0u64, 0u64);
+    let (mut stats, mut frames, mut packets, mut bytes) = (Stats::default(), 0u32, 0u64, 0u64);
     let (mut last, mut reordered) = (Ticks::MIN, false);
     let mut warm = false;
     loop {
@@ -75,8 +74,9 @@ pub fn encoder_trial(
         }
         if !warm && t >= WARM_UP {
             warm = true;
-            (stats, packets, bytes) = (Stats { in_front: true, ..Stats::default() }, 0, 0);
+            (stats, packets, bytes) = (Stats::default(), 0, 0);
         }
+        stats.in_front = true;
         while encoder.has_room() {
             // The view goes up and down, right and left, a few pixels at a time.
             let swing = |step: u32| (frames * step % (2 * MARGIN)).abs_diff(MARGIN) & !1;
