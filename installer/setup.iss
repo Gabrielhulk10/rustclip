@@ -41,6 +41,10 @@ RestartApplications=no
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 
+[Messages]
+en.FinishedLabel=[name] stays near the clock. While you play, Alt+C saves the last minute. You can change it in the settings.
+it.FinishedLabel=[name] resta vicino all'orologio. Mentre giochi, Alt+C salva l'ultimo minuto. Puoi cambiarlo nelle impostazioni.
+
 [CustomMessages]
 en.NoMedia=Windows is missing its media components, and {#AppName} cannot record without them.%n%nIf you have an "N" edition of Windows, add "Media Feature Pack" in Settings, Optional features, restart the PC, then open this file again.
 it.NoMedia=In questo Windows mancano i componenti multimediali, e senza {#AppName} non può registrare.%n%nSe hai un'edizione "N" di Windows, aggiungi "Media Feature Pack" da Impostazioni, Funzionalità facoltative, riavvia il PC, poi riapri questo file.
