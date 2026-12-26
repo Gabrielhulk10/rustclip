@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use clip_core::{Result, Ticks};
 use clip_storage::Mp4Reader;
-use windows::core::Interface;
-use windows::Win32::Graphics::Direct3D11::{ID3D11Texture2D, D3D11_TEXTURE2D_DESC};
-use windows::Win32::Media::MediaFoundation::{IMFDXGIBuffer, MFVideoFormat_RGB32};
+use windows::core::{IUnknown, Interface};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D, D3D11_TEXTURE2D_DESC};
+use windows::Win32::Media::MediaFoundation::{IMFDXGIBuffer, IMFDXGIDeviceManager, MFVideoFormat_RGB32};
 
 use super::video::{fit_clip, Picture, VideoDecoder};
 use super::{explain, gpu, Session, WinResult};
@@ -31,13 +33,19 @@ pub struct DecoderPictures {
     pub out_of_order: usize,
     /// Time of each picture, to compare two ways of decoding the same clip.
     pub times: Vec<Ticks>,
+    /// Time of the picture found after each jump, and how long all the jumps took.
+    pub jumps: Vec<Ticks>,
+    pub jumping: Duration,
+    /// Who still holds the GPU after everything is closed: 0 if nothing was forgotten.
+    pub left: u32,
 }
 
 impl DecoderPictures {
     /// True if the same pictures came out in the same order. The decoder rounds some times by one ten-millionth of a
     /// second, not always the same ones.
     pub fn same_as(&self, other: &Self) -> bool {
-        self.times.len() == other.times.len() && self.times.iter().zip(&other.times).all(|(a, b)| (a - b).abs() <= 1)
+        let same = |a: &[Ticks], b: &[Ticks]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1);
+        same(&self.times, &other.times) && same(&self.jumps, &other.jumps)
     }
 }
 
@@ -83,7 +91,46 @@ pub fn decoder_pictures(
     }
     found.used = places.len();
     at_work();
+    let start = Instant::now();
+    // Forwards and backwards, never on a round time.
+    for part in [7, 2, 9, 4, 1, 8, 3, 6] {
+        let at = video.duration() * part / 10 + 12_345;
+        video.seek(at)?;
+        if let Some(picture) = video.picture_at(at)? {
+            video.scale(&picture)?;
+            found.jumps.push(picture.pts);
+        }
+    }
+    found.jumping = start.elapsed();
+    let device = gpu.as_ref().and_then(|gpu| device(gpu).ok());
+    drop((textures, video, gpu));
+    found.left = device.map_or(0, |d| holders(&d) - 1);
     Ok(found)
+}
+
+fn device(gpu: &IMFDXGIDeviceManager) -> WinResult<ID3D11Device> {
+    // SAFETY: plain calls on live objects. `LockDevice` gives a reference that `from_raw` takes.
+    unsafe {
+        let handle: HANDLE = gpu.OpenDeviceHandle()?;
+        let mut device = std::ptr::null_mut();
+        let locked = gpu.LockDevice(handle, &ID3D11Device::IID, &mut device, true);
+        let device = locked.map(|()| ID3D11Device::from_raw(device));
+        let _ = gpu.UnlockDevice(handle, false);
+        gpu.CloseDeviceHandle(handle)?;
+        device
+    }
+}
+
+/// How many references there are to an object, with the one given here.
+fn holders(object: &ID3D11Device) -> u32 {
+    let raw = object.as_raw();
+    let object: &IUnknown = object;
+    let calls = Interface::vtable(object);
+    // SAFETY: one reference more and one less, on a live object.
+    unsafe {
+        (calls.AddRef)(raw);
+        (calls.Release)(raw)
+    }
 }
 
 /// The texture of a picture, and where it is in there.

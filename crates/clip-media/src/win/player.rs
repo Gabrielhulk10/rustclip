@@ -227,7 +227,10 @@ impl Clip {
         let clip = Mp4Reader::open(path)?;
         let size = fit_clip(&clip, max);
         let tracks = audio_tracks(&clip).len();
-        let video = VideoDecoder::open(clip, gpu().ok().as_ref(), MFVideoFormat_RGB32, size)?;
+        let gpu = gpu().ok();
+        // For quicker jumps. Not with the processor, which decodes several pictures at once only if it can wait.
+        let low_latency = gpu.is_some() && VideoDecoder::is_simple(&clip);
+        let video = VideoDecoder::open_with(clip, gpu.as_ref(), MFVideoFormat_RGB32, size, low_latency)?;
         let mixer = if tracks > 0 { Some(Mixer::open(path, &only_mix(tracks))?) } else { None };
         Ok(Self { path: path.to_owned(), video, tracks, mixer })
     }

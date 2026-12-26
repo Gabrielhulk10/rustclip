@@ -61,8 +61,9 @@ impl VideoDecoder {
         Self::open_with(clip, gpu, format, size, false)
     }
 
-    /// `low_latency` asks the decoder to give each picture as soon as it can. Only for measures: Microsoft does not say
-    /// what it does with pictures that are stored in another order.
+    /// `low_latency` asks the decoder to give each picture as soon as it can. Otherwise the H.264 one waits for about 14
+    /// more, so each jump costs their time too. Microsoft does not say what it does with pictures that are stored in
+    /// another order: see [`Self::is_simple`].
     pub fn open_with(
         clip: Mp4Reader,
         gpu: Option<&IMFDXGIDeviceManager>,
@@ -121,6 +122,13 @@ impl VideoDecoder {
             Ok(this)
         };
         open().map_err(explain("opening the video decoder"))
+    }
+
+    /// True for H.264 with the pictures stored in the order in which they are shown, as in all the clips made here.
+    pub fn is_simple(clip: &Mp4Reader) -> bool {
+        let track = clip.info().video_track().map_or(0, usize::from);
+        let h264 = matches!(clip.info().tracks.get(track), Some(TrackInfo::Video { codec: Codec::H264, .. }));
+        h264 && clip.samples(track).windows(2).all(|s| s[0].pts <= s[1].pts)
     }
 
     /// Shows only a part of the clip: left, top, width and height. Call it before the first picture.
@@ -346,4 +354,15 @@ pub fn fit_clip(clip: &Mp4Reader, max: (u32, u32)) -> (u32, u32) {
     });
     let (width, height) = size.unwrap_or(max);
     fit(width, height, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordered_pictures_are_noticed() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
+        assert!(!VideoDecoder::is_simple(&Mp4Reader::open(&path).unwrap()));
+    }
 }

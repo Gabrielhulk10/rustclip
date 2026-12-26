@@ -19,6 +19,10 @@ mod windows_only {
     use clip_core::TICKS_PER_SEC;
     use clip_media::{decoder_pictures, DecoderPictures, Player, PlayerEvent};
     use clip_shared::TrackVolume;
+    use windows::Win32::System::Memory::{
+        HeapOptimizeResources, HeapSetInformation, HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+        HEAP_OPTIMIZE_RESOURCES_INFORMATION,
+    };
     use windows::Win32::System::ProcessStatus::{
         GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS_EX,
     };
@@ -26,6 +30,8 @@ mod windows_only {
 
     /// Enough for the decoder to have all the pictures that it wants.
     const PICTURES: usize = 180;
+    /// Enough to see whether each one leaves something behind.
+    const OPENINGS: usize = 6;
 
     pub fn main() {
         let number = |name, usual| std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(usual);
@@ -38,16 +44,23 @@ mod windows_only {
             if let Err(e) = player(path.as_ref(), size, pause) {
                 println!("  FAILED {e}");
             }
+            for i in 1..=OPENINGS {
+                if let Err(e) = open_and_close(path.as_ref(), size) {
+                    println!("  FAILED {e}");
+                }
+                memory(&format!("closed, time {i}"));
+            }
             let normal = decoder(path.as_ref(), false);
             let fast = decoder(path.as_ref(), true);
             let same = normal.zip(fast).is_some_and(|(normal, fast)| normal.same_as(&fast));
             println!("  same pictures in the same order: {same}");
+            give_back();
+            memory("free memory given back");
         }
     }
 
     fn player(path: &Path, size: (u32, u32), pause: Duration) -> Result<(), String> {
-        let (tx, events) = channel();
-        let player = Player::open(path, size, Box::new(move |e| drop(tx.send(e)))).map_err(|e| e.to_string())?;
+        let (player, events) = open(path, size)?;
         picture(&events)?;
         player.set_volumes(&[TrackVolume { track: 0, percent: 0 }]);
         sleep(Duration::from_millis(500));
@@ -83,13 +96,33 @@ mod windows_only {
         Ok(())
     }
 
-    fn picture(events: &Receiver<PlayerEvent>) -> Result<(), String> {
-        match events.recv_timeout(Duration::from_secs(10)) {
-            Ok(PlayerEvent::Frame(_)) => Ok(()),
-            Ok(PlayerEvent::Ended) => Err("ended".into()),
-            Ok(PlayerEvent::Failed(e)) => Err(e),
-            Err(_) => Err("no picture".into()),
-        }
+    /// The pictures are thrown away at once, or they would be counted too. Only the news that they came is kept.
+    fn open(path: &Path, size: (u32, u32)) -> Result<(Player, Receiver<Result<(), String>>), String> {
+        let (tx, events) = channel();
+        let event = move |event| {
+            let news = match event {
+                PlayerEvent::Frame(_) => Ok(()),
+                PlayerEvent::Ended => Err("ended".into()),
+                PlayerEvent::Failed(e) => Err(e),
+            };
+            let _ = tx.send(news);
+        };
+        let player = Player::open(path, size, Box::new(event)).map_err(|e| e.to_string())?;
+        Ok((player, events))
+    }
+
+    fn picture(events: &Receiver<Result<(), String>>) -> Result<(), String> {
+        events.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| Err("no picture".into()))
+    }
+
+    fn open_and_close(path: &Path, size: (u32, u32)) -> Result<(), String> {
+        let (player, events) = open(path, size)?;
+        picture(&events)?;
+        player.seek(TICKS_PER_SEC);
+        picture(&events)?;
+        drop(player);
+        sleep(Duration::from_millis(500));
+        Ok(())
     }
 
     fn decoder(path: &Path, low_latency: bool) -> Option<DecoderPictures> {
@@ -99,8 +132,9 @@ mod windows_only {
                 let place = if p.on_gpu { "GPU" } else { "processor" };
                 println!(
                     "  {name}: {place}, {}x{}, room for {:?} pictures, {} used, first after {} packets, {} read, {} out \
-                     of order",
-                    p.size.0, p.size.1, p.rooms, p.used, p.before_first, p.count, p.out_of_order
+                     of order, 8 jumps in {} ms, GPU still held by {}",
+                    p.size.0, p.size.1, p.rooms, p.used, p.before_first, p.count, p.out_of_order,
+                    p.jumping.as_millis(), p.left
                 );
                 Some(p)
             }
@@ -108,6 +142,18 @@ mod windows_only {
                 println!("  {name}: FAILED {e}");
                 None
             }
+        }
+    }
+
+    /// What was freed but Windows keeps ready for this process. What is left after this is really in use.
+    fn give_back() {
+        let how = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, Flags: 0 };
+        // SAFETY: reads a local variable of the given size.
+        let done = unsafe {
+            HeapSetInformation(None, HeapOptimizeResources, Some((&raw const how).cast()), size_of_val(&how))
+        };
+        if let Err(e) = done {
+            println!("  giving back: {e}");
         }
     }
 
