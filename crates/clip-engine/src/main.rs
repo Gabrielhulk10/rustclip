@@ -62,13 +62,16 @@ mod app {
     fn quit_running() -> bool {
         let Ok(running) = Client::connect(APP_NAME, |_| {}) else { return true };
         let program = running.server();
-        // It may be closing already: what counts is whether it ends.
-        let _ = running.send(&Command::Quit);
+        // On its own thread: an engine that hangs may never read it. The connection stays open until this program ends.
+        std::thread::spawn(move || {
+            let _ = running.send(&Command::Quit);
+            std::thread::sleep(QUIT_LIMIT * 2);
+        });
         match program {
             Some(program) => program.ended(QUIT_LIMIT),
+            // Windows does not say which program it is: see whether it goes on answering.
             None => {
                 let end = Instant::now() + QUIT_LIMIT;
-                drop(running);
                 while Client::connect(APP_NAME, |_| {}).is_ok() {
                     if Instant::now() > end {
                         return false;
