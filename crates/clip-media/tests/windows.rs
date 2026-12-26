@@ -594,7 +594,7 @@ fn low_latency_gives_the_same_pictures() {
             let (rooms, used, first) = (&p.rooms, p.used, p.before_first);
             println!("GPU {}, room for {rooms:?}, {used} used, first after {first} packets", p.on_gpu);
         }
-        assert_eq!((normal.out_of_order, fast.out_of_order), (0, 0));
-        assert_eq!(normal.times, fast.times);
+        assert_eq!((normal.out_of_order, fast.out_of_order), (0, 0), "{}", path.display());
+        assert!(normal.same_as(&fast), "{:?}\n{:?}", normal.times, fast.times);
     }
 }

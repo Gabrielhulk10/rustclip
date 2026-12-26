@@ -33,6 +33,14 @@ pub struct DecoderPictures {
     pub times: Vec<Ticks>,
 }
 
+impl DecoderPictures {
+    /// True if the same pictures came out in the same order. The decoder rounds some times by one ten-millionth of a
+    /// second, not always the same ones.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.times.len() == other.times.len() && self.times.iter().zip(&other.times).all(|(a, b)| (a - b).abs() <= 1)
+    }
+}
+
 /// Decodes up to `count` pictures. `at_work` is called while everything is still open, to read the memory.
 pub fn decoder_pictures(
     path: &Path,

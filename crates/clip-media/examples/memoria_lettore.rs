@@ -17,7 +17,7 @@ mod windows_only {
     use std::time::{Duration, Instant};
 
     use clip_core::TICKS_PER_SEC;
-    use clip_media::{decoder_pictures, Player, PlayerEvent};
+    use clip_media::{decoder_pictures, DecoderPictures, Player, PlayerEvent};
     use clip_shared::TrackVolume;
     use windows::Win32::System::ProcessStatus::{
         GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS_EX,
@@ -40,7 +40,8 @@ mod windows_only {
             }
             let normal = decoder(path.as_ref(), false);
             let fast = decoder(path.as_ref(), true);
-            println!("  same pictures in the same order: {}", normal.is_some() && normal == fast);
+            let same = normal.zip(fast).is_some_and(|(normal, fast)| normal.same_as(&fast));
+            println!("  same pictures in the same order: {same}");
         }
     }
 
@@ -91,8 +92,7 @@ mod windows_only {
         }
     }
 
-    /// Times of the pictures.
-    fn decoder(path: &Path, low_latency: bool) -> Option<Vec<i64>> {
+    fn decoder(path: &Path, low_latency: bool) -> Option<DecoderPictures> {
         let name = if low_latency { "decoder, low latency" } else { "decoder" };
         match decoder_pictures(path, PICTURES, low_latency, || memory(name)) {
             Ok(p) => {
@@ -102,7 +102,7 @@ mod windows_only {
                      of order",
                     p.size.0, p.size.1, p.rooms, p.used, p.before_first, p.count, p.out_of_order
                 );
-                Some(p.times)
+                Some(p)
             }
             Err(e) => {
                 println!("  {name}: FAILED {e}");
