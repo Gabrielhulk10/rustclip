@@ -769,8 +769,13 @@ impl<O: Outside> Engine<O> {
     }
 
     fn save_failed(&mut self, e: &Error) {
-        log::write(&format!("save failed: {e}"));
+        let game = self.game.as_ref().map_or("none", |g| &g.name);
+        log::write(&format!("save failed: {e}; game: {game}"));
         let reason = match e {
+            // The most useful thing to know when the key seems not to work.
+            Error::NothingToSave if self.settings.target(self.game.as_ref()).is_none() => {
+                "Nessun gioco riconosciuto (Impostazioni > Sorgente)".into()
+            }
             Error::NothingToSave => "Non c'è ancora niente da salvare".into(),
             Error::Io(detail) => format!("Non riesco a scrivere il file ({detail})"),
             // The details are in English, so only in the log.

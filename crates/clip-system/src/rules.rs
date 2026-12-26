@@ -170,7 +170,7 @@ pub fn classify(w: &Window, lists: &Lists) -> Option<String> {
     if let Some(name) = known(&exe) {
         return Some(name.to_owned());
     }
-    if minecraft_java(&exe, &w.title) {
+    if minecraft_java(&exe, w) {
         return Some("Minecraft".to_owned());
     }
     let path = w.path.to_lowercase();
@@ -195,9 +195,14 @@ fn known(exe: &str) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
-/// The Java edition runs in the general Java program, so only the title tells.
-fn minecraft_java(exe: &str, title: &str) -> bool {
-    matches!(exe, "javaw.exe" | "java.exe") && title.to_lowercase().starts_with("minecraft")
+/// The Java edition runs in the general Java program. Clients such as Lunar, Badlion or Feather put their own name in
+/// the title, so the window tells: the game opens it with GLFW, or with LWJGL in the old versions, and ordinary Java
+/// programs do not. A Java game from Steam does too, but its folder has its name.
+fn minecraft_java(exe: &str, w: &Window) -> bool {
+    matches!(exe, "javaw.exe" | "java.exe")
+        && steam_folder(&w.path).is_none()
+        && (matches!(w.class.as_str(), "GLFW30" | "LWJGL")
+            || w.title.to_lowercase().starts_with("minecraft"))
 }
 
 /// Steam's folder first, because titles can hold a version, a server or a player's name.
@@ -283,6 +288,37 @@ mod tests {
             Some("Minecraft")
         );
         assert_eq!(name(&window(java, "SunAwtFrame", "Contabilità")), None);
+    }
+
+    #[test]
+    fn minecraft_clients_with_their_own_title() {
+        // Maximised, with its title bar, on a real PC.
+        let lunar = "C:\\Users\\x\\.lunarclient\\jre\\zulu\\bin\\javaw.exe";
+        for (class, title) in [
+            ("GLFW30", "Lunar Client 1.21.11 (v26.108)"),
+            ("LWJGL", "Lunar Client 1.8.9 (v26.108)"),
+            ("GLFW30", ""),
+        ] {
+            assert_eq!(
+                name(&window(lunar, class, title)).as_deref(),
+                Some("Minecraft"),
+                "{title}"
+            );
+        }
+        // The launcher is not the game.
+        let launcher = window(
+            "C:\\Users\\x\\AppData\\Local\\Programs\\lunarclient\\Lunar Client.exe",
+            "Chrome_WidgetWin_1",
+            "Lunar Client",
+        );
+        assert_eq!(name(&launcher), None);
+        // Other programs use GLFW too, and other games use Java.
+        assert_eq!(name(&window("C:\\x\\tool.exe", "GLFW30", "Tool")), None);
+        let steam = "D:\\steamapps\\common\\SlayTheSpire\\jre\\bin\\javaw.exe";
+        assert_eq!(
+            name(&window(steam, "LWJGL", "Slay the Spire")).as_deref(),
+            Some("SlayTheSpire")
+        );
     }
 
     #[test]
