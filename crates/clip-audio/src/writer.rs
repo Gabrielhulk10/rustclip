@@ -97,7 +97,9 @@ impl<E: Encode + Send, N: Fn() -> Result<E> + Send> ClipWriter for CompressingWr
 
     fn finish(mut self: Box<Self>) -> Result<()> {
         for (id, track) in std::mem::take(&mut self.tracks) {
-            deliver(&mut *self.file, id, self.block, |out| track.finish(out))?;
+            // At worst the last moment of sound is missing. The file must be finished all the same: dropped, it would
+            // be deleted, with the whole recording made before the disk filled up.
+            let _ = deliver(&mut *self.file, id, self.block, |out| track.finish(out));
         }
         self.file.finish()
     }
@@ -200,6 +202,17 @@ mod tests {
         w.write(&packet(1, 0, &sound(1))).unwrap();
         w.write(&packet(1, 1, &sound(1))).unwrap();
         assert_eq!(w.write(&packet(1, 2, &sound(1))), Err(Error::Io("disk full".into())));
+    }
+
+    #[test]
+    fn what_was_written_is_kept_when_the_disk_fills_up() {
+        let finished = Arc::default();
+        let file = Memory(Written::default(), Some(1), Arc::clone(&finished));
+        let mut w = Box::new(CompressingWriter::new(Box::new(file), &[1], 1, || Ok(Fake(None))));
+        let results: Vec<_> = (0..3).map(|time| w.write(&packet(1, time, &sound(1)))).collect();
+        assert!(results[2].is_err());
+        let _ = w.finish();
+        assert!(*finished.lock().unwrap(), "the file was thrown away");
     }
 
     #[test]
