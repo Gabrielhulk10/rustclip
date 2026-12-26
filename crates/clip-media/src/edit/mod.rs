@@ -5,6 +5,8 @@
 //! open.
 
 #[cfg_attr(not(windows), allow(dead_code))]
+pub mod limiter;
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod picture;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod render;
