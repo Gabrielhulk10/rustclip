@@ -72,17 +72,19 @@ pub enum Front {
     Other,
 }
 
-/// The video thread stood still.
+/// The times the video thread stood still in one second.
 struct Stall {
     second: i64,
+    times: u32,
     frames: u64,
     /// The longest thing it did meanwhile. If it is much shorter than the stall, the cause is somewhere else.
     longest: Option<(Step, Ticks)>,
     front: Front,
 }
 
-/// Late frames in a row that make a stall: a tenth of a second at 60 fps.
-pub const STALL: u64 = 6;
+/// Late frames in a row that make a stall. Fewer are only a thread that woke up a little late. Real bursts are made of
+/// many short stalls, of a tenth of a second at most.
+pub const STALL: u64 = 2;
 
 /// The encoder and the graphics card are slow to wake up, which would hide everything that comes later.
 const STARTUP: Ticks = 3 * TICKS_PER_SEC;
@@ -104,6 +106,8 @@ pub struct Stats {
     /// Second of the session and frames dropped in it, by cause.
     by_second: Vec<(i64, [u64; 4])>,
     stalls: Vec<Stall>,
+    /// Second of the slowest packet. If nothing moved then, no frame counts as lost: see `spared`.
+    slowest_encode: i64,
     /// The longest blocking step since the last frame was due.
     longest: Option<(Step, Ticks)>,
     /// The recorded window is in front. Averages count only that time: behind other windows a game leaves the card idle.
@@ -145,9 +149,19 @@ impl Stats {
     pub fn late(&mut self, frames: u64, front: impl FnOnce() -> Front) {
         let longest = self.longest.take();
         self.miss(Missing::Late, frames);
-        if frames >= STALL && self.stalls.len() < MAX_LISTED {
-            let second = self.elapsed / TICKS_PER_SEC;
-            self.stalls.push(Stall { second, frames, longest, front: front() });
+        if frames < STALL {
+            return;
+        }
+        let second = self.elapsed / TICKS_PER_SEC;
+        if let Some(s) = self.stalls.last_mut().filter(|s| s.second == second) {
+            s.times += 1;
+            s.frames += frames;
+            if longest.map(|(_, t)| t) > s.longest.map(|(_, t)| t) {
+                s.longest = longest;
+                s.front = front();
+            }
+        } else if self.stalls.len() < MAX_LISTED {
+            self.stalls.push(Stall { second, times: 1, frames, longest, front: front() });
         }
     }
 
@@ -163,8 +177,14 @@ impl Stats {
         if let Some(sum) = sum.filter(|_| self.in_front) {
             *sum = (sum.0 + took, sum.1 + 1);
         }
+        let second = self.elapsed / TICKS_PER_SEC;
         let worst = &mut self.phase().0[step as usize];
-        *worst = took.max(*worst);
+        if took > *worst {
+            *worst = took;
+            if step == Step::Encode {
+                self.slowest_encode = second;
+            }
+        }
     }
 
     /// Average time from a frame to its packet, in milliseconds.
@@ -251,14 +271,15 @@ impl fmt::Display for Stats {
                  asleep {asleep:.1}, {inside} in encoder"
             )?;
         }
+        write!(f, "; slowest encode at second {}", self.slowest_encode)?;
         write!(f, "; average in front: wait {:.1} ms, encode {:.1} ms", self.mean_wait(), self.mean_encode())?;
         if let Some((low, middle, high)) = self.quantisers() {
             write!(f, "; QP {low}/{middle}/{high}")?;
         }
         if !self.stalls.is_empty() {
-            write!(f, "; stalls second:frames/longest step/window in front")?;
+            write!(f, "; stalls second:frames in times/longest step/window in front")?;
             for s in &self.stalls {
-                write!(f, " {}:{}/", s.second, s.frames)?;
+                write!(f, " {}:{} in {}/", s.second, s.frames, s.times)?;
                 if let Some((step, took)) = s.longest {
                     write!(f, "{} {:.0} ms", step.name(), took as f64 / 1e4)?;
                 }
@@ -323,10 +344,15 @@ mod tests {
         // The encoder works by itself: a late packet does not block the thread.
         s.time(Step::Encode, 19_700_000);
         s.late(117, || Front::Ours);
-        s.late(8, || Front::Other);
+        s.time(Step::Submit, 900_000);
+        s.late(8, || unreachable!());
+        s.at(264 * TICKS_PER_SEC);
+        s.late(1, || unreachable!());
+        s.late(3, || Front::Other);
         let text = s.to_string();
-        assert!(text.contains("window in front 263:117/repeat 1960 ms/ours 263:8//other;"), "{text}");
-        assert_eq!(s.dropped(), 125);
+        assert!(text.contains("window in front 263:125 in 2/repeat 1960 ms/ours 264:3 in 1//other;"), "{text}");
+        assert!(text.contains("slowest encode at second 263;"), "{text}");
+        assert_eq!(s.dropped(), 129);
     }
 
     #[test]
