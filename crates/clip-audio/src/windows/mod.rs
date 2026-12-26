@@ -204,7 +204,7 @@ impl Session {
         if let Some(pid) = config.game_pid.filter(|_| uses(Source::Game)) {
             inputs.push(Input::new(Source::Game, Target::Process(pid)));
         }
-        if uses(Source::Microphone) {
+        if uses(Source::Microphone) && config.microphone_volume > 0 {
             let target = Target::Microphone(config.microphone.clone());
             inputs.push(Input::new(Source::Microphone, target));
         }
