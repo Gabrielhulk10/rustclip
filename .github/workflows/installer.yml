@@ -1,0 +1,50 @@
+name: Installer
+
+# Builds the installer and tries it. It publishes nothing: anybody can download the files of a public repository.
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - installer/**
+      - .github/workflows/installer.yml
+      - crates/clip-engine/src/main.rs
+      - crates/clip-system/src/autostart.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  installer:
+    name: Install, update, remove
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup target add x86_64-pc-windows-gnu
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: installer-${{ hashFiles('Cargo.lock') }}
+      - name: Build the programs
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media --bins
+      - name: Build the installer
+        run: python installer/build.py
+      - name: Try it
+        shell: pwsh
+        run: installer/test.ps1

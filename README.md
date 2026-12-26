@@ -35,6 +35,11 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 I programmi si trovano in `target/x86_64-pc-windows-gnu/release`. Per il servizio online vedi [`server/README.md`](server/README.md). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) descrive una configurazione particolare senza compilatore C, con file che non sono in questo repository: di norma non serve.
 
+**Installer**
+
+Con [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 o più recente e Python, dopo la compilazione: `python installer/build.py`. Il file finisce in
+`target/installer`. Non è firmato, quindi Windows avvisa chi lo apre.
+
 **Licenza**
 
 GPL-3.0-only, vedi [`LICENSE`](LICENSE). Parti del codice derivano da [Rewind](https://github.com/BioBuch/Rewind) di BioBuch e collaboratori: l'elenco è in [`NOTICE.md`](NOTICE.md).
@@ -71,6 +76,11 @@ cargo build --release --target x86_64-pc-windows-gnu
 ```
 
 The programs end up in `target/x86_64-pc-windows-gnu/release`. For the online service see [`server/README.md`](server/README.md) (in Italian). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) describes one particular setup without a C compiler, which relies on files that are not in this repository: you normally don't need it.
+
+**Installer**
+
+With [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or newer and Python, after building: `python installer/build.py`. The file ends up in
+`target/installer`. It is not signed, so Windows warns whoever opens it.
 
 **License**
 

@@ -1,4 +1,9 @@
 //! Background process: joins the modules, stays open while playing.
+//!
+//! - no argument: starts quietly, as with Windows. If it is already running, shows its window.
+//! - `--open`: the same, and always shows the window. For the shortcuts.
+//! - `--quit`: closes the engine that is running and waits for its end. For the installer.
+//! - `--uninstall`: undoes what the app changed outside its own folders. For the installer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
@@ -25,8 +30,18 @@ mod app {
     use clip_shared::{paths, Client, NewClip, Received, Server, Settings, APP_NAME, AUDIO_KBPS};
     use clip_system::{Notice, SavedClip};
 
+    /// A long recording may need some time to be closed.
+    const QUIT_LIMIT: Duration = Duration::from_secs(30);
+
     pub fn main() {
+        let argument = std::env::args().nth(1).unwrap_or_default();
+        if argument == "--quit" {
+            std::process::exit(if quit_running() { 0 } else { 1 });
+        }
         log::open(&paths::data_dir().join("engine.log"));
+        if argument == "--uninstall" {
+            return uninstall();
+        }
         log::write(&format!("start, version {}", env!("CARGO_PKG_VERSION")));
         clip_engine::keep_com();
         // Started twice: show the window of the one that is running.
@@ -34,13 +49,30 @@ mod app {
             let _ = running.send(&Command::OpenInterface(OpenTarget::Library));
             return;
         }
-        if let Err(e) = run() {
+        if let Err(e) = run(argument == "--open") {
             log::write(&format!("could not start: {e}"));
         }
         log::write("end");
     }
 
-    fn run() -> Result<()> {
+    /// True when no engine is running any more.
+    fn quit_running() -> bool {
+        let Ok(running) = Client::connect(APP_NAME, |_| {}) else { return true };
+        let program = running.server();
+        running.send(&Command::Quit).is_ok() && program.is_some_and(|p| p.quit(QUIT_LIMIT))
+    }
+
+    fn uninstall() {
+        log::write("uninstall");
+        for problem in clip_highlights::undo_setup(&clip_highlights::Places::of_this_pc()) {
+            log::write(&problem);
+        }
+        if let Err(e) = clip_system::forget_autostart() {
+            log::write(&format!("autostart: {e}"));
+        }
+    }
+
+    fn run(open: bool) -> Result<()> {
         let (tx, rx) = channel();
         let commands = tx.clone();
         let windows = Windows::default();
@@ -98,7 +130,12 @@ mod app {
             status: None,
             asked: Vec::new(),
         };
-        Engine::new(modules, pc, Files::default(), tx)?.run(&rx);
+        let engine = Engine::new(modules, pc, Files::default(), tx.clone())?;
+        if open {
+            let _ = tx.send(Message::Command(Command::OpenInterface(OpenTarget::Library)));
+        }
+        drop(tx);
+        engine.run(&rx);
         watcher.stop();
         Ok(())
     }

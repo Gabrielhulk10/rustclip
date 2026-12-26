@@ -167,6 +167,11 @@ impl Drop for Watch {
     }
 }
 
+/// Undoes every change to the settings of the games, before the app is removed. Returns the problems, for the log.
+pub fn undo_setup(places: &Places) -> Vec<String> {
+    setup::apply(places, |_| false, None)
+}
+
 /// Does nothing until [`Watch::set_options`]. Both callbacks run on this crate's thread. `log` gets lines in English
 /// for the log file.
 pub fn watch(on_clip: OnClip, log: Log) -> Result<Watch> {
