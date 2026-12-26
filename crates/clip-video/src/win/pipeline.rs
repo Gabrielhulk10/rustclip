@@ -24,6 +24,7 @@ use super::explain;
 use super::signal::{now, Signal, Timer};
 use crate::geometry::{is_usable, output_size};
 use crate::pacing::Pacer;
+use crate::quality::Effort;
 use crate::stats::{Missing, Stats, Step};
 
 const MODULE: &str = "video";
@@ -231,7 +232,8 @@ impl<'a> Session<'a> {
             return Err(Error::Other("the window is minimised or too small to record".into()));
         }
         let out = output_size(source, config.height);
-        let encoder = Encoder::open(&device, adapter, config, out, track, signal)?;
+        let effort = Effort::new(adapter.vendor, out, config.fps);
+        let encoder = Encoder::open(&device, adapter, config, out, effort, track, signal)?;
         let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
         let converter = Converter::new(&device, &context, out, config.fps, white)
             .map_err(explain("preparing the video converter"))?;

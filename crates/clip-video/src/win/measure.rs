@@ -13,6 +13,7 @@ use super::pipeline::{open_device, Platform};
 use super::signal::{now, Signal, Timer};
 use crate::geometry::output_size;
 use crate::pacing::Pacer;
+use crate::quality::Effort;
 use crate::stats::Stats;
 
 const TRACK: TrackId = 0;
@@ -40,7 +41,8 @@ pub fn memory_steps(config: &VideoConfig, screen: bool, step: &mut dyn FnMut(&st
     step("converter");
 
     let signal = Arc::new(Signal::new().map_err(explain("making the signal"))?);
-    let mut encoder = Encoder::open(&device, &adapter, config, out, TRACK, &signal)?;
+    let effort = Effort::new(adapter.vendor, out, config.fps);
+    let mut encoder = Encoder::open(&device, &adapter, config, out, effort, TRACK, &signal)?;
     step("encoder opened");
     let timer = Timer::new().map_err(explain("making the timer"))?;
     let mut stats = Stats::default();

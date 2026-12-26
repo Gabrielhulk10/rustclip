@@ -21,7 +21,8 @@ use super::events::{self, Requests};
 use super::signal::{now, Signal};
 use super::{explain, filled, WinResult};
 use crate::bitstream;
-use crate::quality::{level_for_qp, qp_for_level, Ceiling};
+use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort};
+use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
 /// Frames that may wait for the encoder. Enough for a tenth of a second at 60 fps, while the graphics card wakes up;
@@ -50,6 +51,8 @@ pub struct Encoder {
     track: TrackId,
     gop: Ticks,
     ceiling: Option<Ceiling>,
+    /// Reads what the encoder really did, for the log.
+    used: QpReader,
     waiting: VecDeque<Job>,
     inside: VecDeque<Job>,
     /// Encoders get times from zero: some lose precision with the large values of the system clock.
@@ -91,6 +94,7 @@ impl Encoder {
         adapter: &Adapter,
         config: &VideoConfig,
         size: (u32, u32),
+        effort: Effort,
         track: TrackId,
         signal: &Arc<Signal>,
     ) -> Result<Self> {
@@ -99,8 +103,9 @@ impl Encoder {
             let candidates = candidates(adapter, codec).map_err(explain("listing the encoders"))?;
             for activate in candidates {
                 // Some drivers refuse the optional settings, so the second try goes without them.
-                for tuned in [true, false] {
-                    let opened = Self::configure(device, adapter, &activate, config, codec, size, track, tuned, signal);
+                for effort in [Some(effort), None] {
+                    let opened =
+                        Self::configure(device, adapter, &activate, config, codec, size, track, effort, signal);
                     match opened {
                         Ok(encoder) => return Ok(encoder),
                         Err(e) => {
@@ -130,15 +135,16 @@ impl Encoder {
         codec: Codec,
         size: (u32, u32),
         track: TrackId,
-        tuned: bool,
+        effort: Option<Effort>,
         signal: &Arc<Signal>,
     ) -> WinResult<Self> {
+        let tuned = effort.is_some();
         // SAFETY: plain calls on live objects, in the order Media Foundation asks for.
         unsafe {
             let transform: IMFTransform = activate.ActivateObject()?;
             let attributes = transform.GetAttributes()?;
             attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
-            if tuned {
+            if effort.is_some_and(|e| e.low_latency) {
                 let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
             }
 
@@ -151,7 +157,7 @@ impl Encoder {
             let settings = transform.cast::<ICodecAPI>().ok();
             // Some encoders read the settings before the format is chosen, others only after.
             let apply =
-                || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, size, adapter.vendor, tuned));
+                || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, size, adapter.vendor, effort));
             apply();
             transform.SetOutputType(0, &output_type(codec, config, size, tuned)?, 0)?;
             transform.SetInputType(0, &input_type(config, size, tuned)?, 0)?;
@@ -164,6 +170,8 @@ impl Encoder {
                 _ => None,
             };
             let header = declared_header(&transform, codec);
+            let mut used = QpReader::default();
+            used.frame(&header);
             let requests = Arc::new(Requests::new(signal.clone()));
             let encoder = Self {
                 context: device.GetImmediateContext()?,
@@ -178,6 +186,7 @@ impl Encoder {
                 track,
                 gop: Ticks::from(config.keyframe_secs.max(1)) * TICKS_PER_SEC,
                 ceiling,
+                used,
                 waiting: VecDeque::new(),
                 inside: VecDeque::new(),
                 origin: None,
@@ -320,6 +329,11 @@ impl Encoder {
             return Ok(None);
         };
         stats.time(Step::Encode, now() - job.fed);
+        if self.codec == Codec::H264 {
+            if let Some(qp) = self.used.frame(&data) {
+                stats.quantiser(qp);
+            }
+        }
         // Some encoders skip a frame without saying so. Its surface must not stay taken forever.
         self.inside.retain(|j| j.pts > job.pts - 8 * job.duration);
         if info.keyframe {
@@ -483,7 +497,7 @@ fn apply_settings(
     config: &VideoConfig,
     size: (u32, u32),
     vendor: u32,
-    tuned: bool,
+    effort: Option<Effort>,
 ) -> bool {
     let number = |key: &GUID, value: u32| set(settings, key, VARIANT::from(value));
     let mode = |m: eAVEncCommonRateControlMode| number(&CODECAPI_AVEncCommonRateControlMode, m.0 as u32);
@@ -494,7 +508,7 @@ fn apply_settings(
             mode(eAVEncCommonRateControlMode_CBR);
             number(&CODECAPI_AVEncCommonMeanBitRate, bps(kbps));
             number(&CODECAPI_AVEncCommonMaxBitRate, bps(kbps));
-            if tuned {
+            if effort.is_some() {
                 // One second, in bits.
                 number(&CODECAPI_AVEncCommonBufferSize, bps(kbps));
             }
@@ -515,12 +529,11 @@ fn apply_settings(
     number(&CODECAPI_AVEncMPVGOPSize, gop);
     // B-frames delay the picture and hold more surfaces, for a small gain at these bitrates.
     number(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-    if tuned {
+    if let Some(effort) = effort {
         // Documented as a boolean in one place and as a number in another.
-        let _ = set(settings, &CODECAPI_AVLowLatencyMode, VARIANT::from(true)) || number(&CODECAPI_AVLowLatencyMode, 1);
-        // From 100 fps up, speed matters more.
-        let quality_over_speed = if config.fps >= 100 { 10 } else { 75 };
-        number(&CODECAPI_AVEncCommonQualityVsSpeed, quality_over_speed);
+        let _ = set(settings, &CODECAPI_AVLowLatencyMode, VARIANT::from(effort.low_latency))
+            || number(&CODECAPI_AVLowLatencyMode, effort.low_latency.into());
+        number(&CODECAPI_AVEncCommonQualityVsSpeed, effort.quality_over_speed);
         if codec == Codec::H264 {
             set(settings, &CODECAPI_AVEncH264CABACEnable, VARIANT::from(true));
         }

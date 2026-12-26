@@ -5,6 +5,7 @@
 
 use clip_core::{Ticks, TICKS_PER_SEC};
 
+pub const VENDOR_AMD: u32 = 0x1002;
 const MIN_QP: u32 = 16;
 const MAX_QP: u32 = 46;
 const WINDOW: Ticks = TICKS_PER_SEC / 2;
@@ -25,6 +26,35 @@ pub fn level_for_qp(qp: u32) -> u32 {
         (70 + (24 - qp) * 30 / 8).min(100)
     } else {
         70u32.saturating_sub((qp - 24) * 70 / 27).max(1)
+    }
+}
+
+/// How hard the encoder works on each frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effort {
+    /// One frame at a time, each finished before the next is taken.
+    pub low_latency: bool,
+    /// From 0, the fastest, to 100, the best looking for the same bitrate.
+    pub quality_over_speed: u32,
+}
+
+impl Effort {
+    /// A frame that is lost shows more than one compressed a little worse, so large pictures get less effort.
+    ///
+    /// Measured on a Radeon RX 6700 XT with low latency and 75: about 15 ms for a frame of 2580x1080, and only about
+    /// 50 frames per second at 3440x1368.
+    pub fn new(vendor: u32, (w, h): (u32, u32), fps: u32) -> Self {
+        const FULL_HD_60: u64 = 1920 * 1080 * 60;
+        let pixels = u64::from(w) * u64::from(h) * u64::from(fps);
+        let quality_over_speed = if fps >= 100 || pixels > FULL_HD_60 * 3 / 2 {
+            10
+        } else if pixels > FULL_HD_60 * 11 / 10 {
+            50
+        } else {
+            75
+        };
+        // A replay does not need the packet at once, and AMD's encoder is faster with a few frames in hand.
+        Self { low_latency: vendor != VENDOR_AMD, quality_over_speed }
     }
 }
 
@@ -102,6 +132,18 @@ mod tests {
         for level in [30, 60, 72, 85, 100] {
             assert!(level_for_qp(qp_for_level(level)).abs_diff(u32::from(level)) <= 4);
         }
+    }
+
+    #[test]
+    fn large_pictures_get_less_effort() {
+        let effort = |size, fps| Effort::new(VENDOR_AMD, size, fps).quality_over_speed;
+        assert_eq!(effort((1920, 1080), 60), 75);
+        assert_eq!(effort((2580, 1080), 60), 50);
+        assert_eq!(effort((3440, 1440), 60), 10);
+        assert_eq!(effort((3440, 1440), 30), 50);
+        assert_eq!(effort((1280, 720), 120), 10);
+        assert!(!Effort::new(VENDOR_AMD, (1920, 1080), 60).low_latency);
+        assert!(Effort::new(0x10DE, (1920, 1080), 60).low_latency);
     }
 
     #[test]
