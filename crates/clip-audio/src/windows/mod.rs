@@ -4,7 +4,7 @@ mod aac;
 mod stream;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -30,7 +30,8 @@ use self::stream::Stream;
 use crate::compress::{Compressor, Encode};
 use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LATENCY};
 use crate::processes::{tree_roots, Process};
-use crate::timeline::SAMPLE_RATE;
+use crate::timeline::{Frame, SAMPLE_RATE};
+use crate::volume::{self, VolumeCorrection};
 use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
@@ -49,6 +50,7 @@ pub fn capture() -> Box<dyn AudioCapture> {
 #[derive(Default)]
 struct Capture {
     muted: Arc<AtomicBool>,
+    lowered: Arc<Mutex<Vec<String>>>,
     running: Option<Running>,
 }
 
@@ -71,8 +73,15 @@ impl AudioCapture for Capture {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let (ready, answer) = mpsc::sync_channel(1);
-        let session =
-            Setup { config: config.clone(), first_track, sink, events, muted: self.muted.clone(), stop: stop.clone() };
+        let session = Setup {
+            config: config.clone(),
+            first_track,
+            sink,
+            events,
+            muted: self.muted.clone(),
+            lowered: self.lowered.clone(),
+            stop: stop.clone(),
+        };
         let thread = std::thread::Builder::new().name("audio".into()).spawn(move || session.run(&ready))?;
         match answer.recv() {
             Ok(Ok(tracks)) => {
@@ -112,6 +121,8 @@ struct Setup {
     sink: Arc<dyn PacketSink>,
     events: Arc<dyn EngineEvents>,
     muted: Arc<AtomicBool>,
+    /// Outputs whose sound reaches us after their Windows volume, found out since the program started.
+    lowered: Arc<Mutex<Vec<String>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -233,7 +244,7 @@ impl Session {
                     Source::Microphone => microphone_volume,
                     _ => 1.0,
                 };
-                input.read(&self.clock, gain);
+                input.read(&self.clock, gain, &self.setup.lowered);
             }
             let latency = if stopping { 0 } else { LATENCY };
             while let Some(start) = self.clock.take_block(now(), latency) {
@@ -254,12 +265,34 @@ impl Session {
 
     fn send_block(&mut self, start: i64, mix: &mut Vec<[f32; 2]>, pcm: &mut Vec<u8>) -> Result<()> {
         let time = self.clock.time_of(start);
+        let game = self.inputs.iter().find(|i| i.source == Source::Game && matches!(i.target, Target::Process(_)));
+        let game = game.and_then(|i| i.block(start));
+        let mut outputs = Vec::new();
+        for input in &mut self.inputs {
+            if let (Some(correction), State::Open(stream)) = (&mut input.correction, &input.state) {
+                let mut sound = vec![[0.0; 2]; BLOCK];
+                stream.timeline.add_to(start, &mut sound);
+                let known = correction.proven();
+                let (gain, game_gain) = correction.block(start, &sound, game.as_deref());
+                if let (false, true, Some(device)) = (known, correction.proven(), &stream.device) {
+                    self.setup.lowered.lock().unwrap_or_else(|e| e.into_inner()).push(device.clone());
+                }
+                outputs.push((input.source, sound, gain, game_gain));
+            }
+        }
         for (id, track) in (self.setup.first_track..).zip(&mut self.tracks) {
             mix.clear();
             mix.resize(BLOCK, [0.0; 2]);
             for input in &self.inputs {
-                if let (true, State::Open(stream)) = (track.sources.contains(&input.source), &input.state) {
+                let wanted = track.sources.contains(&input.source) && input.correction.is_none();
+                if let (true, State::Open(stream)) = (wanted, &input.state) {
                     stream.timeline.add_to(start, mix);
+                }
+            }
+            for (_, sound, gain, game_gain) in outputs.iter().filter(|o| track.sources.contains(&o.0)) {
+                volume::add(sound, *gain, mix);
+                if let Some(game) = &game {
+                    volume::add(game, *game_gain, mix);
                 }
             }
             track.limiter.write_pcm(mix, pcm);
@@ -354,11 +387,13 @@ struct Input {
     target: Target,
     state: State,
     failures: u32,
+    /// For the sound of a whole output, once it is open.
+    correction: Option<VolumeCorrection>,
 }
 
 impl Input {
     fn new(source: Source, target: Target) -> Self {
-        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0 }
+        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0, correction: None }
     }
 
     /// Takes the next step towards being open. Never waits.
@@ -414,12 +449,29 @@ impl Input {
         events.emit(Event::DeviceLost { module: "audio", reason });
     }
 
-    fn read(&mut self, clock: &Clock, gain: f32) {
-        if let State::Open(stream) = &mut self.state {
-            if stream.read(clock, gain).is_err() {
-                self.state = State::Closed { retry_at: 0 };
-            }
+    fn read(&mut self, clock: &Clock, gain: f32, lowered: &Mutex<Vec<String>>) {
+        let State::Open(stream) = &mut self.state else {
+            self.correction = None;
+            return;
+        };
+        if stream.read(clock, gain).is_err() {
+            self.state = State::Closed { retry_at: 0 };
+            return;
         }
+        if let Some(volume) = stream.volume() {
+            let correction = self.correction.get_or_insert_with(|| {
+                let known = lowered.lock().unwrap_or_else(|e| e.into_inner());
+                VolumeCorrection::new(stream.device.as_ref().is_some_and(|d| known.contains(d)))
+            });
+            correction.note(clock.frame_at(now()) as i64, volume);
+        }
+    }
+
+    fn block(&self, start: i64) -> Option<Vec<Frame>> {
+        let State::Open(stream) = &self.state else { return None };
+        let mut sound = vec![[0.0; 2]; BLOCK];
+        stream.timeline.add_to(start, &mut sound);
+        Some(sound)
     }
 }
 
