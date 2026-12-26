@@ -85,15 +85,22 @@ pub struct AudioConfig {
     pub tracks: Vec<AudioTrack>,
     /// Process of the game, for its own track.
     pub game_pid: Option<u32>,
+    /// Chat programs, for the `Voice` track and for `Mix`.
     pub voice_apps: Vec<String>,
+    /// How loud `voice_apps` are, from 0 to 100. At 0 they are in no track.
+    pub voice_volume: u8,
     pub music_apps: Vec<String>,
     /// `None` is the Windows default device.
     pub microphone: Option<String>,
+    /// From 0 to 100. At 0 the microphone is not even opened.
     pub microphone_volume: u8,
     pub kbps_per_track: u32,
+    /// False delivers uncompressed sound, for a replay on disk: the encoders take much more memory than all the rest of
+    /// the audio. The clip writer compresses it then. See `TrackInfo::Audio`.
+    pub compress: bool,
 }
 
-/// Captures, mixes and compresses audio to AAC.
+/// Captures and mixes audio, and compresses it to AAC if asked.
 pub trait AudioCapture: Send {
     fn start(
         &mut self,

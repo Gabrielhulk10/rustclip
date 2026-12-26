@@ -20,12 +20,10 @@ use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC
 use crate::compress::Encode;
 use crate::mixer::BLOCK;
 use crate::timeline::SAMPLE_RATE;
+use crate::writer::AAC_HEADER;
 
 pub const CHANNELS: u32 = 2;
 pub const PACKET_TICKS: Ticks = BLOCK as Ticks * TICKS_PER_SEC / SAMPLE_RATE;
-
-/// AudioSpecificConfig of AAC-LC, 48 kHz, stereo.
-const DEFAULT_HEADER: [u8; 2] = [0x11, 0x90];
 
 pub struct Encoder {
     transform: IMFTransform,
@@ -36,12 +34,23 @@ pub struct Encoder {
     header: Vec<u8>,
 }
 
+// SAFETY: the encoder lives in the multithreaded apartment, where any thread may call it, and `&mut` keeps the calls one
+// at a time.
+unsafe impl Send for Encoder {}
+
+fn create() -> Result<IMFTransform> {
+    unsafe { CoCreateInstance(&AACMFTEncoder, None, CLSCTX_INPROC_SERVER) }
+        .map_err(|e| Error::Unsupported(format!("no AAC encoder; on Windows N install the Media Feature Pack ({e})")))
+}
+
+/// Fails if this PC has no encoder. Without a format the encoder has not reserved its memory yet, so this is cheap.
+pub fn check() -> Result<()> {
+    create().map(drop)
+}
+
 impl Encoder {
     pub fn new(kbps: u32) -> Result<Self> {
-        let transform: IMFTransform =
-            unsafe { CoCreateInstance(&AACMFTEncoder, None, CLSCTX_INPROC_SERVER) }.map_err(|e| {
-                Error::Unsupported(format!("no AAC encoder; on Windows N install the Media Feature Pack ({e})"))
-            })?;
+        let transform = create()?;
         unsafe { Self::set_up(transform, kbps) }
             .map_err(|e| Error::Unsupported(format!("the AAC encoder refused the format: {e}")))
     }
@@ -58,7 +67,7 @@ impl Encoder {
         output.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
         transform.SetOutputType(0, &output, 0)?;
 
-        let header = header(&transform).unwrap_or_else(|| DEFAULT_HEADER.to_vec());
+        let header = header(&transform).unwrap_or_else(|| AAC_HEADER.to_vec());
 
         let info = transform.GetOutputStreamInfo(0)?;
         let own_samples = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;

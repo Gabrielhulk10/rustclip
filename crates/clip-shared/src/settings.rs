@@ -7,7 +7,8 @@ use clip_core::{
 use serde::{Deserialize, Serialize};
 
 const KEYFRAME_SECS: u32 = 2;
-const AUDIO_KBPS: u32 = 160;
+/// Bitrate of each audio track.
+pub const AUDIO_KBPS: u32 = 160;
 /// Memory for packets when the replay is on disk.
 const DISK_MODE_RAM: usize = 16 << 20;
 
@@ -90,6 +91,9 @@ impl Default for AutoClips {
     }
 }
 
+/// Discord and its test versions.
+const VOICE_APPS: [&str; 3] = ["discord", "discordptb", "discordcanary"];
+
 /// The settings file. The window writes it, then sends `Command::ReloadConfig` to the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -106,6 +110,10 @@ pub struct Settings {
     /// Endpoint id of the device (`IMMDevice::GetId`); `None` is the Windows default device.
     pub microphone: Option<String>,
     pub microphone_volume: u8,
+    /// The voices of the friends on Discord are in the clips.
+    pub voice_on: bool,
+    /// From 0 to 100.
+    pub voice_volume: u8,
     pub separate_tracks: bool,
     pub start_with_windows: bool,
     pub notify: bool,
@@ -133,6 +141,8 @@ impl Default for Settings {
             microphone_on: true,
             microphone: None,
             microphone_volume: 100,
+            voice_on: true,
+            voice_volume: 100,
             separate_tracks: true,
             start_with_windows: false,
             notify: true,
@@ -187,6 +197,7 @@ impl Settings {
         }
         self.discord_limit_mb = self.discord_limit_mb.clamp(1, 10_000);
         self.microphone_volume = self.microphone_volume.min(100);
+        self.voice_volume = self.voice_volume.min(100);
         self
     }
 
@@ -235,9 +246,13 @@ impl Settings {
 
     fn audio_tracks(&self) -> Vec<AudioTrack> {
         let mut tracks = vec![AudioTrack::Mix];
-        // Without the microphone the mix is already the game alone.
-        if self.separate_tracks && self.microphone_on {
-            tracks.extend([AudioTrack::Game, AudioTrack::Microphone]);
+        let voices = self.voice_on && self.voice_volume > 0;
+        // Without the microphone and the voices the mix is already the game alone.
+        if self.separate_tracks && (self.microphone_on || voices) {
+            tracks.push(AudioTrack::Game);
+            tracks.extend(self.microphone_on.then_some(AudioTrack::Microphone));
+            // Last, so the others keep the place they have in older clips.
+            tracks.extend(voices.then_some(AudioTrack::Voice));
         }
         tracks
     }
@@ -246,11 +261,14 @@ impl Settings {
         AudioConfig {
             tracks: self.audio_tracks(),
             game_pid: game.map(|g| g.pid),
-            voice_apps: Vec::new(),
+            voice_apps: VOICE_APPS.map(String::from).to_vec(),
+            voice_volume: if self.voice_on { self.voice_volume } else { 0 },
             music_apps: Vec::new(),
             microphone: self.microphone.clone(),
-            microphone_volume: self.microphone_volume,
+            microphone_volume: if self.microphone_on { self.microphone_volume } else { 0 },
             kbps_per_track: AUDIO_KBPS,
+            // In memory, uncompressed sound would take ten times the space.
+            compress: !self.replay_on_disk,
         }
     }
 
@@ -323,6 +341,42 @@ mod tests {
         assert_eq!(read, expected);
         assert!(path.with_extension("toml.bad").exists());
         std::fs::remove_file(path.with_extension("toml.bad")).unwrap();
+    }
+
+    #[test]
+    fn a_microphone_that_is_off_is_not_in_any_track() {
+        for separate_tracks in [true, false] {
+            let on = Settings { microphone_volume: 80, separate_tracks, ..Settings::default() };
+            assert_eq!(on.audio_config(None).microphone_volume, 80);
+            let off = Settings { microphone_on: false, ..on }.audio_config(None);
+            // The mix has the microphone in it, unless its volume is 0.
+            assert!(!off.tracks.contains(&AudioTrack::Microphone));
+            assert_eq!(off.microphone_volume, 0);
+        }
+    }
+
+    #[test]
+    fn the_separate_tracks_are_those_that_are_on() {
+        use AudioTrack::{Game, Microphone, Mix, Voice};
+        let tracks = |separate_tracks, microphone_on, voice_on| {
+            Settings { separate_tracks, microphone_on, voice_on, ..Settings::default() }.audio_tracks()
+        };
+        assert_eq!(tracks(true, true, true), [Mix, Game, Microphone, Voice]);
+        assert_eq!(tracks(true, true, false), [Mix, Game, Microphone]);
+        assert_eq!(tracks(true, false, true), [Mix, Game, Voice]);
+        assert_eq!(tracks(true, false, false), [Mix]);
+        assert_eq!(tracks(false, true, true), [Mix]);
+    }
+
+    #[test]
+    fn the_voices_of_friends_can_be_lowered_and_turned_off() {
+        let volume = |s: &Settings| s.audio_config(None).voice_volume;
+        let s = Settings { voice_volume: 40, ..Settings::default() };
+        assert_eq!((volume(&Settings::default()), volume(&s)), (100, 40));
+        assert_eq!(volume(&Settings { voice_on: false, ..s.clone() }), 0);
+        // The programs stay in the list: switched off, their voices must be taken out of the rest.
+        assert!(!Settings { voice_on: false, ..s }.audio_config(None).voice_apps.is_empty());
+        assert_eq!(Settings { voice_volume: 200, ..Settings::default() }.clamped().voice_volume, 100);
     }
 
     #[test]
