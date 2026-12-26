@@ -430,7 +430,7 @@ fn open_apart(target: Target) -> mpsc::Receiver<windows::core::Result<Box<Stream
     let open = move || {
         let _com = Com::start();
         let result = match target {
-            Target::Process(pid) => Stream::process(pid),
+            Target::Process(pid) => stream::enumerator().and_then(|d| Stream::process(&d, pid)),
             Target::System => stream::enumerator().and_then(|d| Stream::system(&d)),
             Target::Microphone(name) => stream::enumerator().and_then(|d| Stream::microphone(&d, name.as_deref())),
         };

@@ -21,6 +21,7 @@
 mod compress;
 mod mixer;
 mod processes;
+mod speakers;
 mod timeline;
 mod writer;
 
