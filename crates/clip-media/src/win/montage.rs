@@ -277,4 +277,29 @@ mod tests {
         assert_eq!(starts.len(), 3, "{starts:?}");
         assert!(starts.iter().zip([1000, 2000, 3000]).all(|(a, b)| (a - b).abs() <= 30), "{starts:?}");
     }
+
+    #[test]
+    fn many_loud_tracks_are_not_cut_hard() {
+        let _session = Session::start().unwrap();
+        let path = std::env::temp_dir().join(format!("clip-loud-{}.mp4", std::process::id()));
+        let tracks = [AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice];
+        let mut w = clip_storage::mp4_writer(&path, &synthetic::stream(&tracks)).unwrap();
+        for p in synthetic::Signal::new(0, 4).take_while(|p| p.pts < TICKS_PER_SEC) {
+            w.write(&p).unwrap();
+        }
+        w.finish().unwrap();
+        let peak = |gains: &[f32]| {
+            let mut mixer = Mixer::open(&path, gains).unwrap();
+            mixer.seek(0).unwrap();
+            let mut out = vec![[0.0; 2]; 48 * 90];
+            mixer.read(&mut out).unwrap();
+            out.iter().fold(0.0_f32, |max, v| max.max(v[0].abs()))
+        };
+        let one = peak(&[1.0, 0.0, 0.0, 0.0]);
+        assert!((peak(&[0.0, 1.0, 0.0, 1.0]) / one - 2.0).abs() < 0.01, "quiet sounds do not change");
+        // Together they would reach 1.2.
+        let loud = peak(&[0.0, 1.4, 1.4, 1.4]);
+        let _ = std::fs::remove_file(&path);
+        assert!(loud > 0.9 && loud < 0.9999, "{loud}");
+    }
 }

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use clip_core::{AudioTrack, TICKS_PER_SEC};
+use clip_core::{AudioTrack, Packet, TICKS_PER_SEC};
 use clip_media::{clip_info, export, export_edit, peaks, Player, PlayerEvent, Thumbnails};
 use clip_shared::{
     EditJob, ExportJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, TrackVolume, Transition,
@@ -22,6 +22,8 @@ use clip_shared::{
 use clip_storage::{mp4_writer, Mp4Reader};
 
 const SECOND: i64 = TICKS_PER_SEC;
+
+const FOUR: [AudioTrack; 4] = [AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice];
 
 struct Folder(PathBuf);
 
@@ -32,17 +34,32 @@ impl Folder {
 
     /// Moves the pictures by these milliseconds, over and over.
     fn with_shifts(secs: i64, shifts: &[i64]) -> Self {
+        Self::make(secs, shifts, &[AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone], None)
+    }
+
+    /// With the voices of friends too. If they are `silent` their track has no beeps.
+    fn with_voices(secs: i64, silent: bool) -> Self {
+        Self::make(secs, &[0], &FOUR, silent.then_some(4))
+    }
+
+    fn make(secs: i64, shifts: &[i64], audio: &[AudioTrack], silent: Option<u8>) -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("clip-media-test-{}-{n}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let info = synthetic::stream(&[AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone]);
+        let info = synthetic::stream(audio);
         let mut w = mp4_writer(&dir.join("source.mp4"), &info).unwrap();
         let mut shifts = shifts.iter().cycle();
-        for mut p in synthetic::Signal::new(0, 3).take_while(|p| p.pts < secs * SECOND) {
+        // Half a second is between two beeps.
+        let is_quiet = |p: &Packet| p.track > 0 && p.pts > SECOND / 2;
+        let quiet = synthetic::Signal::new(0, audio.len()).find(is_quiet).unwrap().data;
+        for mut p in synthetic::Signal::new(0, audio.len()).take_while(|p| p.pts < secs * SECOND) {
             if p.track == 0 {
                 p.pts += shifts.next().unwrap() * SECOND / 1000;
                 p.dts = p.pts;
+            }
+            if Some(p.track) == silent {
+                p.data = quiet.clone();
             }
             w.write(&p).unwrap();
         }
@@ -215,6 +232,42 @@ fn volumes_change_the_mix_and_not_the_picture() {
 
     let both = loudest(&f.export(0, None, ExportSize::Original, &[(1, 50), (2, 200)]));
     assert!((both / one - 2.5).abs() < 0.2, "{both} {one}");
+}
+
+#[test]
+fn the_voices_of_friends_stay_when_another_volume_changes() {
+    let loudest = |path: &Path| peaks(path, 0, 1).unwrap()[0];
+    let f = Folder::with_voices(4, false);
+    let one = loudest(&f.source());
+    let times = |path: &Path, expected: f32| {
+        let loud = loudest(path) / one;
+        assert!((loud - expected).abs() < 0.2, "{loud} instead of {expected}");
+    };
+    // Left alone, all four are copied.
+    let out = f.export(0, None, ExportSize::Original, &[]);
+    assert_eq!(clip_info(&out).unwrap().audio, FOUR);
+    // Without the microphone: the game and the voices.
+    times(&f.export(0, None, ExportSize::Original, &[(2, 0)]), 2.0);
+    // Without the voices, or with only them.
+    times(&f.export(0, None, ExportSize::Original, &[(3, 0)]), 2.0);
+    times(&f.export(0, None, ExportSize::Original, &[(1, 0), (2, 0), (3, 200)]), 2.0);
+
+    let mut job = montage(&f, TransitionKind::Cut);
+    job.pieces.truncate(1);
+    job.pieces[0].volumes = vec![TrackVolume { track: 2, percent: 0 }];
+    job.fade_in_ms = 100;
+    run_edit(&job);
+    times(&job.output, 2.0);
+}
+
+#[test]
+fn a_silent_track_of_voices_changes_nothing() {
+    let f = Folder::with_voices(4, true);
+    let loudest = |path: &Path, track| peaks(path, track, 1).unwrap()[0];
+    assert!(loudest(&f.source(), 3) < 0.01);
+    let out = f.export(0, None, ExportSize::Original, &[(2, 0)]);
+    assert!((loudest(&out, 0) - loudest(&f.source(), 0)).abs() < 0.05);
+    assert_near(&beeps(&out, 0), &[1000, 2000, 3000], 30);
 }
 
 #[test]
