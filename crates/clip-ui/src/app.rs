@@ -310,7 +310,7 @@ impl App {
         }
     }
 
-    fn handle(&self) -> isize {
+    pub fn handle(&self) -> isize {
         let Some(w) = self.window() else { return 0 };
         let window = w.window().window_handle();
         match window.window_handle().map(|h| h.as_raw()) {
@@ -644,7 +644,7 @@ impl App {
                 page.set_in_corso(false);
                 page.set_attiva(false);
                 if self.montage.is_open() {
-                    self.say("L'anteprima del montaggio non parte: controlla che le clip ci siano ancora");
+                    self.say("L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora");
                 }
             }
             Part::Tracks(tracks) => {
@@ -1036,6 +1036,9 @@ impl App {
         }
         if let Some(gone) = edit.parts.iter().find(|p| !p.source.path.is_file()) {
             return self.say(&format!("“{}” non c'è più sul disco: togli quel pezzo", gone.source.name));
+        }
+        if edit.music.as_ref().is_some_and(|s| !s.music.path.is_file()) {
+            return self.say("La musica non c'è più sul disco: cambiala o toglila");
         }
         let Some(program) = program("clip-export.exe") else {
             return self.say("L'esportazione non è ancora installata: manca clip-export.exe");

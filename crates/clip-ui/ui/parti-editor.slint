@@ -200,6 +200,7 @@ export component Palco inherits Rectangle {
             Anteprima.palco-largo = self.width;
             Anteprima.palco-alto = self.height;
         }
+        TouchArea { mouse-cursor: pointer; clicked => { root.riproduci(); } }
         quadro := Rectangle {
             // La forma del video, che non è sempre 16:9.
             property <float> forma: Anteprima.attiva ? Anteprima.fotogramma.width / max(1, Anteprima.fotogramma.height) : 16 / 9;
@@ -220,7 +221,6 @@ export component Palco inherits Rectangle {
                 ora := Text { text: Formato.tempo-decimi(Anteprima.testa); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
             }
         }
-        TouchArea { mouse-cursor: pointer; clicked => { root.riproduci(); } }
     }
     Rectangle {
         y: parent.height - 47px;

@@ -9,15 +9,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clip_core::{AudioTrack, TICKS_PER_SEC};
+use clip_shared::{Text, TextMotion, TextStyle};
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{on_window, App};
-use crate::montage::{Edit, Kind, Montage, Source, KINDS};
+use crate::montage::{Edit, Grip, Kind, Montage, Source, KINDS};
 use crate::preview::{self, Part, Preview};
-use crate::{Anteprima, Esempi, Finestra, Montaggio, Pezzo};
+use crate::{windows_api, Anteprima, Brano, Esempi, Finestra, Montaggio, Pezzo, Scritta};
 
 /// Opening the preview again takes a moment: wait until the person stops dragging.
 const REST: Duration = Duration::from_millis(150);
+
+// In the order of the window.
+const COLORS: [[u8; 3]; 6] =
+    [[255, 255, 255], [255, 226, 112], [59, 214, 134], [255, 107, 107], [103, 184, 214], [214, 158, 255]];
+const FONTS: [&str; 6] = ["Segoe UI", "Impact", "Arial Black", "Trebuchet MS", "Consolas", "Georgia"];
+const STYLES: [TextStyle; 3] = [TextStyle::Plain, TextStyle::Outline, TextStyle::Box];
+const MOTIONS: [TextMotion; 3] = [TextMotion::None, TextMotion::Fade, TextMotion::Rise];
 
 /// What the timeline draws for a clip. It is filled while it is on screen.
 #[derive(Clone)]
@@ -34,6 +42,7 @@ pub struct Page {
     open: Cell<bool>,
     volumes: Cell<(i32, i32)>,
     pieces: Rc<VecModel<Pezzo>>,
+    texts: Rc<VecModel<Scritta>>,
     drawings: RefCell<HashMap<i32, Drawing>>,
     /// Stops the threads that make the drawings.
     closed: RefCell<Arc<AtomicBool>>,
@@ -46,6 +55,7 @@ impl Page {
         self.refresh.stop();
         self.closed.take().store(true, Ordering::Relaxed);
         self.pieces.set_vec(Vec::new());
+        self.texts.set_vec(Vec::new());
         self.drawings.borrow_mut().clear();
     }
 
@@ -69,6 +79,7 @@ impl Page {
 pub fn connect(window: &Finestra, app: &Rc<App>) {
     let page = window.global::<Montaggio>();
     page.set_pezzi(ModelRc::from(app.montage.pieces.clone()));
+    page.set_scritte(ModelRc::from(app.montage.texts.clone()));
     macro_rules! on {
         ($set:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {
             page.$set({
@@ -114,6 +125,28 @@ pub fn connect(window: &Finestra, app: &Rc<App>) {
             app.change_montage(|m| m.change(Kind::Fades, |e| (e.fade_in, e.fade_out) = (fade_in, fade_out)));
         }
     });
+    on!(on_aggiungi_scritta, |app, at| {
+        let id = app.with_montage(|m| m.add_text(ms(at)));
+        app.show_new(3, id);
+    });
+    on!(on_duplica_scritta, |app, id| {
+        let id = app.with_montage(|m| m.duplicate_text(id)).flatten();
+        app.show_new(3, id);
+    });
+    on!(on_elimina_scritta, |app, id| app.change_montage(|m| m.delete_text(id)));
+    on!(on_cambia_scritta, |app, what| app.read_text(what));
+    on!(on_cambia_brano, |app, what| app.read_song(what));
+    on!(on_tira, |app, id, grip, at| {
+        let grip = [Grip::Whole, Grip::Start, Grip::End][grip.clamp(0, 2) as usize];
+        app.change_montage(|m| if id == 0 { m.drag_music(grip, ms(at)) } else { m.drag_text(id, grip, ms(at)) });
+    });
+    on!(on_scegli_musica, |app| app.pick_song());
+    on!(on_togli_musica, |app| {
+        app.change_montage(|m| m.delete_music());
+        if let Some(w) = app.window() {
+            w.global::<Montaggio>().set_scelta(0);
+        }
+    });
     on!(on_annulla, |app| app.change_montage(|m| {
         m.undo();
         true
@@ -144,6 +177,18 @@ fn ms(seconds: f32) -> u64 {
 
 fn seconds(ms: u64) -> f32 {
     ms as f32 / 1000.0
+}
+
+/// Changes only the rows that are different.
+fn show_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() != rows.len() {
+        return model.set_vec(rows);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
 }
 
 impl App {
@@ -221,13 +266,79 @@ impl App {
             return self.say("La clip non si legge: il file è stato spostato?");
         };
         let id = self.with_montage(|m| m.add(source));
+        self.show_new(1, id);
+    }
+
+    /// Shows the montage with something just added, already chosen.
+    fn show_new(&self, kind: i32, id: Option<i32>) {
         if let (Some(w), Some(id)) = (self.window(), id) {
             let page = w.global::<Montaggio>();
             page.set_quale(id);
-            page.set_scelta(1);
+            page.set_scelta(kind);
         }
         self.show_montage();
         self.refresh_montage();
+    }
+
+    fn read_text(&self, what: i32) {
+        let Some(w) = self.window() else { return };
+        let page = w.global::<Montaggio>();
+        let shown = page.get_scritta();
+        let pick = |i: i32| usize::try_from(i).unwrap_or(0);
+        self.change_montage(|m| {
+            m.change_text(page.get_quale(), what, |t| {
+                t.text = shown.testo.to_string();
+                (t.x, t.y) = (shown.x.round() as u16, shown.y.round() as u16);
+                t.size = shown.grandezza.round() as u16;
+                t.color = COLORS[pick(shown.colore).min(5)];
+                t.style = STYLES[pick(shown.stile).min(2)];
+                t.motion = MOTIONS[pick(shown.movimento).min(2)];
+                t.font = FONTS[pick(shown.carattere).min(5)].into();
+            })
+        });
+    }
+
+    fn read_song(&self, what: i32) {
+        let Some(w) = self.window() else { return };
+        let shown = w.global::<Montaggio>().get_brano();
+        self.change_montage(|m| {
+            m.change_music(what, |m| {
+                m.percent = shown.volume.round().clamp(0.0, 200.0) as u8;
+                m.from_ms = ms(shown.da);
+                (m.fade_in_ms, m.fade_out_ms) = (ms(shown.entra) as u32, ms(shown.esce) as u32);
+                (m.repeat, m.duck) = (shown.ripeti, shown.abbassa);
+            })
+        });
+    }
+
+    fn pick_song(&self) {
+        if self.library.is_none() {
+            self.set_song("Notturno sintetico.mp3".into(), 187_000);
+            return;
+        }
+        let owner = self.handle();
+        // Its own thread, because the dialog waits for the person.
+        std::thread::spawn(move || {
+            windows_api::init_com();
+            let Some(path) = windows_api::pick_song(owner) else { return };
+            // Another one: the reader wants COM in its own way.
+            let song = std::thread::spawn(move || (clip_media::song_length(&path), path)).join();
+            on_window(move |app| match song {
+                Ok((Ok(length), path)) => app.set_song(path, (length / (TICKS_PER_SEC / 1000)) as u64),
+                Ok((Err(e), _)) => {
+                    eprintln!("music: {e}");
+                    app.say("Questa musica non si apre: prova con un MP3, M4A, WAV, FLAC o WMA");
+                }
+                Err(_) => {}
+            });
+        });
+    }
+
+    fn set_song(&self, path: PathBuf, length: u64) {
+        // The page may have been closed in the meantime.
+        if self.montage.is_open() {
+            self.change_montage(|m| m.set_song(path, length));
+        }
     }
 
     fn read_shape(&self, kind: Kind) {
@@ -285,20 +396,11 @@ impl App {
         page.set_durata(length);
         page.set_somma(shown.iter().map(|p| p.durata).sum());
         // The rows stay the same while dragging: new ones would drop the mouse.
-        let pieces = &self.montage.pieces;
-        if pieces.row_count() == shown.len() {
-            for (i, piece) in shown.into_iter().enumerate() {
-                if pieces.row_data(i).as_ref() != Some(&piece) {
-                    pieces.set_row_data(i, piece);
-                }
-            }
-        } else {
-            pieces.set_vec(shown);
-        }
+        show_rows(&self.montage.pieces, shown);
         let (best, light) = edit.estimate();
         page.set_mb(best);
         page.set_mb_leggera(light);
-        page.set_semplice(edit.is_plain());
+        page.set_semplice(edit.keeps_picture());
         page.set_si_annulla(self.with_montage(|m| m.can_undo()) == Some(true));
         page.set_si_ripete(self.with_montage(|m| m.can_redo()) == Some(true));
         page.set_formato(edit.shape);
@@ -309,14 +411,60 @@ impl App {
         // What was chosen may be gone, or be the first now, which has no transition.
         let chosen = edit.parts.iter().position(|p| p.id == page.get_quale());
         match (page.get_scelta(), chosen) {
-            (_, None) | (2, Some(0)) => page.set_scelta(0),
+            (1 | 2, None) | (2, Some(0)) => page.set_scelta(0),
+            (3, _) if !edit.texts.iter().any(|t| t.id == page.get_quale()) => page.set_scelta(0),
             _ => {}
         }
         self.show_transition(&page, &edit);
+        self.show_texts(&page, &edit);
+        page.set_con_musica(edit.music.is_some());
+        if let Some(song) = &edit.music {
+            let (start, end) = edit.music_span(&song.music);
+            page.set_brano(Brano {
+                nome: song.music.path.file_name().unwrap_or_default().to_string_lossy().as_ref().into(),
+                inizio: seconds(start),
+                durata: seconds(end - start),
+                da: seconds(song.music.from_ms),
+                intera: seconds(song.length),
+                volume: song.music.percent.into(),
+                entra: song.music.fade_in_ms as f32 / 1000.0,
+                esce: song.music.fade_out_ms as f32 / 1000.0,
+                ripeti: song.music.repeat,
+                abbassa: song.music.duck,
+            });
+        }
         let playback = w.global::<Anteprima>();
         if playback.get_testa() > length {
             playback.set_testa(length);
         }
+    }
+
+    fn show_texts(&self, page: &Montaggio, edit: &Edit) {
+        let rows = edit.text_rows();
+        page.set_righe(rows.iter().max().map_or(0, |r| r + 1) as i32);
+        let shown = |text: &Text, id, row: usize| {
+            let (start, end) = edit.text_span(text);
+            let index = |i: Option<usize>| i.unwrap_or(0) as i32;
+            Scritta {
+                id,
+                testo: text.text.as_str().into(),
+                inizio: seconds(start),
+                durata: seconds(end - start),
+                riga: row as i32,
+                x: text.x.into(),
+                y: text.y.into(),
+                grandezza: text.size.into(),
+                colore: index(COLORS.iter().position(|c| *c == text.color)),
+                stile: index(STYLES.iter().position(|s| *s == text.style)),
+                movimento: index(MOTIONS.iter().position(|m| *m == text.motion)),
+                carattere: index(FONTS.iter().position(|f| *f == text.font)),
+            }
+        };
+        let texts: Vec<_> = edit.texts.iter().zip(rows).map(|(t, row)| shown(&t.text, t.id, row)).collect();
+        if let Some(text) = texts.iter().find(|t| t.id == page.get_quale()) {
+            page.set_scritta(text.clone());
+        }
+        show_rows(&self.montage.texts, texts);
     }
 
     fn show_transition(&self, page: &Montaggio, edit: &Edit) {

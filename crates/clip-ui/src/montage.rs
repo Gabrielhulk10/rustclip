@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 
 use clip_core::AudioTrack;
-use clip_shared::{EditJob, ExportSize, Framing, Piece, Shape, Transition, TransitionKind};
+use clip_shared::{
+    EditJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, Transition, TransitionKind,
+};
 
 use crate::export;
 
@@ -25,6 +27,9 @@ pub const KINDS: [TransitionKind; 6] = [
     TransitionKind::SlideLeft,
     TransitionKind::SlideUp,
 ];
+
+/// How long a new text stays.
+const TEXT_MS: u64 = 5000;
 
 /// A clip of the library, as much as a montage needs to know.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +60,47 @@ impl Part {
     }
 }
 
+/// A text. It always has an end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Caption {
+    pub id: i32,
+    pub text: Text,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Song {
+    pub music: Music,
+    /// Of the whole song.
+    pub length: u64,
+}
+
+/// What is dragged of a text or of the music.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grip {
+    Whole,
+    Start,
+    End,
+}
+
+/// Where a bar goes when a grip is dragged to `at`, in a video of `length`.
+fn drag((start, end): (u64, u64), grip: Grip, at: u64, length: u64) -> (u64, u64) {
+    let long = end - start;
+    match grip {
+        Grip::Whole => {
+            let start = at.min(length.saturating_sub(long));
+            (start, start + long)
+        }
+        Grip::Start => (at.min(end.saturating_sub(SHORTEST)), end),
+        Grip::End => (start, at.max(start + SHORTEST).min(length.max(start + SHORTEST))),
+    }
+}
+
+/// A bar never goes past the end of the video, also after the pieces become shorter.
+fn inside(start: u64, end: Option<u64>, length: u64) -> (u64, u64) {
+    let start = start.min(length.saturating_sub(SHORTEST));
+    (start, end.unwrap_or(length).min(length).max((start + SHORTEST).min(length)))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edit {
     pub parts: Vec<Part>,
@@ -63,6 +109,9 @@ pub struct Edit {
     pub framing: Framing,
     pub fade_in: u32,
     pub fade_out: u32,
+    /// Later ones are drawn over earlier ones.
+    pub texts: Vec<Caption>,
+    pub music: Option<Song>,
 }
 
 /// Where a part is in the result.
@@ -82,6 +131,9 @@ pub enum Kind {
     TransitionLength(i32),
     Framing,
     Fades,
+    /// A property of a text, by number.
+    Text(i32, i32),
+    Music(i32),
     /// Never joined to the one before.
     Other,
 }
@@ -105,6 +157,8 @@ impl Montage {
             framing: Framing { zoom: 0, position: 50 },
             fade_in: 0,
             fade_out: 0,
+            texts: Vec::new(),
+            music: None,
         };
         let mut montage = Self { edit, origin, undo: Vec::new(), redo: Vec::new(), last: Kind::Other, next: 0 };
         let first = montage.part(source);
@@ -242,6 +296,101 @@ impl Montage {
         let Some(i) = self.position(id) else { return false };
         self.change(Kind::TransitionLength(id), |e| e.parts[i].transition.ms = ms)
     }
+
+    /// At `at`, in the middle of the picture. Returns its number.
+    pub fn add_text(&mut self, at: u64) -> i32 {
+        // Near the end it starts earlier, so that there is time to read it.
+        let length = self.edit.length();
+        let start = at.min(length.saturating_sub(TEXT_MS));
+        let end = (start + TEXT_MS).min(length);
+        let text = Text {
+            text: "Nuovo testo".into(),
+            start_ms: start,
+            end_ms: Some(end),
+            x: 500,
+            y: 450,
+            size: 60,
+            color: [255; 3],
+            style: TextStyle::Outline,
+            motion: TextMotion::Fade,
+            font: String::new(),
+        };
+        self.push_text(text)
+    }
+
+    fn push_text(&mut self, text: Text) -> i32 {
+        self.next += 1;
+        let id = self.next;
+        self.change(Kind::Other, |e| e.texts.push(Caption { id, text }));
+        id
+    }
+
+    /// A little lower, so that both are seen.
+    pub fn duplicate_text(&mut self, id: i32) -> Option<i32> {
+        let mut text = self.edit.texts.iter().find(|t| t.id == id)?.text.clone();
+        text.y = if text.y > 800 { text.y - 100 } else { text.y + 100 };
+        Some(self.push_text(text))
+    }
+
+    /// `what` says which property: the same one again is the same step for undo.
+    pub fn change_text(&mut self, id: i32, what: i32, f: impl FnOnce(&mut Text)) -> bool {
+        let Some(i) = self.edit.texts.iter().position(|t| t.id == id) else { return false };
+        self.change(Kind::Text(id, what), |e| f(&mut e.texts[i].text))
+    }
+
+    pub fn drag_text(&mut self, id: i32, grip: Grip, at: u64) -> bool {
+        let length = self.edit.length();
+        self.change_text(id, -1 - grip as i32, |t| {
+            let (start, end) = drag(inside(t.start_ms, t.end_ms, length), grip, at, length);
+            (t.start_ms, t.end_ms) = (start, Some(end));
+        })
+    }
+
+    pub fn delete_text(&mut self, id: i32) -> bool {
+        self.change(Kind::Other, |e| e.texts.retain(|t| t.id != id))
+    }
+
+    /// Another song keeps the place and the volume of the one before.
+    pub fn set_song(&mut self, path: PathBuf, length: u64) -> bool {
+        self.change(Kind::Other, |e| {
+            let music = match e.music.take() {
+                Some(old) => Music { path, from_ms: 0, ..old.music },
+                None => Music {
+                    path,
+                    from_ms: 0,
+                    start_ms: 0,
+                    end_ms: None,
+                    percent: 40,
+                    repeat: true,
+                    fade_in_ms: 600,
+                    fade_out_ms: 1200,
+                    duck: true,
+                },
+            };
+            e.music = Some(Song { music, length });
+        })
+    }
+
+    pub fn change_music(&mut self, what: i32, f: impl FnOnce(&mut Music)) -> bool {
+        self.change(Kind::Music(what), |e| {
+            if let Some(song) = &mut e.music {
+                f(&mut song.music);
+            }
+        })
+    }
+
+    pub fn drag_music(&mut self, grip: Grip, at: u64) -> bool {
+        let length = self.edit.length();
+        self.change_music(-1 - grip as i32, |m| {
+            let (start, end) = drag(inside(m.start_ms, m.end_ms, length), grip, at, length);
+            // At the end it follows the video when it becomes longer.
+            (m.start_ms, m.end_ms) = (start, (end < length).then_some(end));
+        })
+    }
+
+    pub fn delete_music(&mut self) -> bool {
+        self.change(Kind::Other, |e| e.music = None)
+    }
 }
 
 impl Edit {
@@ -275,9 +424,46 @@ impl Edit {
         }
     }
 
-    /// Only a cut: the picture does not have to be encoded again.
+    /// Only a cut, perhaps with music: the picture does not have to be encoded again.
+    pub fn keeps_picture(&self) -> bool {
+        self.parts.len() == 1
+            && self.shape == 0
+            && self.fade_in == 0
+            && self.fade_out == 0
+            && self.texts.is_empty()
+    }
+
+    /// Nothing but a cut.
     pub fn is_plain(&self) -> bool {
-        self.parts.len() == 1 && self.shape == 0 && self.fade_in == 0 && self.fade_out == 0
+        self.keeps_picture() && self.music.is_none()
+    }
+
+    /// Start and end of a text in the result.
+    pub fn text_span(&self, text: &Text) -> (u64, u64) {
+        inside(text.start_ms, text.end_ms, self.length())
+    }
+
+    pub fn music_span(&self, music: &Music) -> (u64, u64) {
+        inside(music.start_ms, music.end_ms, self.length())
+    }
+
+    /// The row of each text in the timeline: those at the same time are one under the other.
+    pub fn text_rows(&self) -> Vec<usize> {
+        let mut ends: Vec<u64> = Vec::new();
+        let mut rows = vec![0; self.texts.len()];
+        let mut order: Vec<usize> = (0..self.texts.len()).collect();
+        order.sort_by_key(|&i| self.text_span(&self.texts[i].text).0);
+        for i in order {
+            let (start, end) = self.text_span(&self.texts[i].text);
+            let row = ends.iter().position(|e| *e <= start).unwrap_or(ends.len());
+            if row == ends.len() {
+                ends.push(end);
+            } else {
+                ends[row] = end;
+            }
+            rows[i] = row;
+        }
+        rows
     }
 
     /// Rate of the picture in the best quality, when it is encoded again.
@@ -289,7 +475,7 @@ impl Edit {
 
     /// Megabytes in the best quality, and in the light one.
     pub fn estimate(&self) -> (f32, f32) {
-        if let (true, Some(p)) = (self.is_plain(), self.parts.first()) {
+        if let (true, Some(p)) = (self.keeps_picture(), self.parts.first()) {
             let whole = p.source.megabytes * p.length() as f32 / p.source.length.max(1) as f32;
             return (whole, whole * export::LIGHT);
         }
@@ -311,8 +497,18 @@ impl Edit {
         EditJob {
             pieces: self.parts.iter().map(piece).collect(),
             shape: self.shape(),
-            texts: Vec::new(),
-            music: None,
+            texts: self
+                .texts
+                .iter()
+                .map(|t| {
+                    let (start, end) = self.text_span(&t.text);
+                    Text { start_ms: start, end_ms: Some(end), ..t.text.clone() }
+                })
+                .collect(),
+            music: self.music.as_ref().map(|s| Music {
+                start_ms: self.music_span(&s.music).0,
+                ..s.music.clone()
+            }),
             fade_in_ms: self.fade_in,
             fade_out_ms: self.fade_out,
             size: match profile {
@@ -427,6 +623,58 @@ mod tests {
         // The numbers of the test in clip-media.
         let spans: Vec<_> = m.edit.spans().iter().map(|s| (s.start, s.end, s.overlap)).collect();
         assert_eq!(spans, [(0, 3000, 0), (2500, 4500, 500), (4500, 5500, 0), (5000, 65_000, 500)]);
+    }
+
+    #[test]
+    fn texts_stay_in_the_video_and_go_in_rows() {
+        let mut m = Montage::new(source(1, 10_000));
+        let a = m.add_text(8000);
+        assert_eq!(m.edit.texts[0].text.start_ms, 5000);
+        m.drag_text(a, Grip::Start, 8000);
+        let b = m.add_text(1000);
+        let c = m.duplicate_text(b).unwrap();
+        let span = |m: &Montage, i: usize| m.edit.text_span(&m.edit.texts[i].text);
+        assert_eq!((span(&m, 0), span(&m, 1)), ((8000, 10_000), (1000, 6000)));
+        assert_eq!(m.edit.text_rows(), [0, 0, 1]);
+        m.drag_text(b, Grip::Whole, 9000);
+        assert_eq!(span(&m, 1), (5000, 10_000));
+        m.drag_text(a, Grip::End, 0);
+        assert_eq!(span(&m, 0), (8000, 8000 + SHORTEST));
+        m.drag_text(c, Grip::Start, 99_000);
+        assert_eq!(span(&m, 2), (6000 - SHORTEST, 6000));
+        // The video becomes shorter than the start of a text.
+        m.trim_end(m.edit.parts[0].id, 4000);
+        assert_eq!(span(&m, 0), (4000 - SHORTEST, 4000));
+        let job = m.edit.job(1, 0, (100, 100), "b.mp4".into(), false);
+        assert_eq!((job.texts[0].start_ms, job.texts[0].end_ms), (4000 - SHORTEST, Some(4000)));
+        // Typing is one step.
+        let steps = m.undo.len();
+        for word in ["C", "Ci", "Ciao"] {
+            m.change_text(a, 0, |t| t.text = word.into());
+        }
+        assert_eq!(m.undo.len(), steps + 1);
+        assert!(m.delete_text(a) && !m.delete_text(a));
+    }
+
+    #[test]
+    fn music_follows_the_video_and_leaves_the_picture_alone() {
+        let mut m = Montage::new(source(1, 10_000));
+        m.set_song("a.mp3".into(), 200_000);
+        assert!(m.edit.keeps_picture() && !m.edit.is_plain());
+        assert_eq!(m.edit.estimate().0, 40.0);
+        m.drag_music(Grip::Start, 2000);
+        m.add(source(2, 5000));
+        let song = |m: &Montage| m.edit.music.clone().unwrap().music;
+        assert_eq!(m.edit.music_span(&song(&m)), (2000, 15_000));
+        m.drag_music(Grip::End, 6000);
+        m.drag_music(Grip::Whole, 0);
+        assert_eq!((song(&m).start_ms, song(&m).end_ms), (0, Some(4000)));
+        m.change_music(0, |m| m.percent = 80);
+        m.set_song("b.mp3".into(), 1000);
+        assert_eq!((song(&m).percent, song(&m).end_ms), (80, Some(4000)));
+        m.delete_music();
+        m.undo();
+        assert_eq!(song(&m).path, PathBuf::from("b.mp3"));
     }
 
     #[test]
