@@ -22,7 +22,7 @@ mod app {
     use std::process::Command as Process;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use clip_core::{Command, Event, HotkeySource, OpenTarget, Result, SaveOrigin, Status, Ticks};
     use clip_engine::{log, Engine, ExportProgram, Files, Message, Modules, Outside, Windows};
@@ -33,10 +33,13 @@ mod app {
     /// A long recording may need some time to be closed.
     const QUIT_LIMIT: Duration = Duration::from_secs(30);
 
+    /// What `--quit` answers to the installer. A crash gives other numbers.
+    const STILL_RUNNING: i32 = 3;
+
     pub fn main() {
         let argument = std::env::args().nth(1).unwrap_or_default();
         if argument == "--quit" {
-            std::process::exit(if quit_running() { 0 } else { 1 });
+            std::process::exit(if quit_running() { 0 } else { STILL_RUNNING });
         }
         log::open(&paths::data_dir().join("engine.log"));
         if argument == "--uninstall" {
@@ -55,11 +58,26 @@ mod app {
         log::write("end");
     }
 
-    /// True when no engine is running any more.
+    /// True when no engine is running any more, however it ended.
     fn quit_running() -> bool {
         let Ok(running) = Client::connect(APP_NAME, |_| {}) else { return true };
         let program = running.server();
-        running.send(&Command::Quit).is_ok() && program.is_some_and(|p| p.quit(QUIT_LIMIT))
+        // It may be closing already: what counts is whether it ends.
+        let _ = running.send(&Command::Quit);
+        match program {
+            Some(program) => program.ended(QUIT_LIMIT),
+            None => {
+                let end = Instant::now() + QUIT_LIMIT;
+                drop(running);
+                while Client::connect(APP_NAME, |_| {}).is_ok() {
+                    if Instant::now() > end {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                true
+            }
+        }
     }
 
     fn uninstall() {

@@ -12,11 +12,13 @@ import pathlib
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = "x86_64-pc-windows-gnu"
 PACKAGES = ["clip-engine", "clip-ui", "clip-media"]
+PROGRAMS = ["clip-engine.exe", "clip-ui.exe", "clip-export.exe"]
 SOURCE = "https://github.com/Gabrielhulk10/rustclip"
 
 
@@ -50,6 +52,28 @@ def third_party():
     return "\n".join(out) + "\n"
 
 
+def check_moves(program):
+    """Windows loads programs at a random address. GNU ld before 2.44 breaks the thread-local storage that Rust uses since
+    1.101: it lists it among the addresses to correct, as 32-bit ones, which no good 64-bit program has. Such a program
+    crashes at once on a real PC, and works under Wine."""
+    data = program.read_bytes()
+    header = struct.unpack_from("<I", data, 60)[0]
+    sections = header + 24 + struct.unpack_from("<H", data, header + 20)[0]
+    at, size = struct.unpack_from("<II", data, header + 24 + 112 + 5 * 8)
+    for i in range(struct.unpack_from("<H", data, header + 6)[0]):
+        length, address, _, start = struct.unpack_from("<IIII", data, sections + 40 * i + 8)
+        if address <= at < address + length:
+            at += start - address
+            break
+    end = at + size
+    while at < end:
+        block = struct.unpack_from("<I", data, at + 4)[0]
+        kinds = {entry >> 12 for entry in struct.unpack_from(f"<{(block - 8) // 2}H", data, at + 8)}
+        if not kinds <= {0, 10}:
+            raise SystemExit(f"{program.name} would crash on Windows: use binutils 2.44 or later, or Rust 1.97")
+        at += block
+
+
 def compiler():
     if "ISCC" in os.environ:
         return shlex.split(os.environ["ISCC"])
@@ -59,6 +83,8 @@ def compiler():
 
 def main():
     output = ROOT / "target" / "installer"
+    for program in PROGRAMS:
+        check_moves(ROOT / "target" / TARGET / "release" / program)
     output.mkdir(parents=True, exist_ok=True)
     (output / "THIRD-PARTY.txt").write_text(third_party(), encoding="utf-8")
     commit = run("git", "rev-parse", "HEAD").strip()

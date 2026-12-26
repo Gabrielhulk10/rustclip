@@ -25,10 +25,18 @@ function Wait-For($what, [scriptblock]$condition) {
 }
 function Running($program) { [bool](Get-Process $program -ErrorAction Ignore) }
 function Autostart { (Get-ItemProperty $run -ErrorAction Ignore).$name }
-function Install {
+function Install($expected = 0) {
     $p = Start-Process $setup ($silent + "/LOG=`"$env:TEMP\setup.log`"") -PassThru
     Check 'setup ends in time' $p.WaitForExit(180000)
-    Check 'setup succeeds' ($p.ExitCode -eq 0)
+    Check "setup answers $expected" ($p.ExitCode -eq $expected)
+}
+
+# Another program that answers like an engine, and ends or not when it is asked to close.
+function Fake-Engine($then) {
+    $code = "`$p = [IO.Pipes.NamedPipeServerStream]::new('$name'); `$p.WaitForConnection(); [void]`$p.ReadByte(); $then"
+    $p = Start-Process pwsh ('-NoProfile', '-Command', $code) -PassThru
+    for ($i = 0; $i -lt 60 -and -not ([IO.Directory]::GetFiles('\\.\pipe\') -match "\\$name$"); $i++) { Start-Sleep -Milliseconds 500 }
+    $p
 }
 
 # A player with a game that the app was allowed to change, and with a clip.
@@ -42,7 +50,17 @@ $clip = "$([Environment]::GetFolderPath('MyVideos'))\$name\Game\Game.mp4"
 New-Item -ItemType Directory -Force (Split-Path $clip) | Out-Null
 'clip' | Set-Content $clip
 
+$fake = Fake-Engine 'Start-Sleep 300'
+Install 7
+Check 'an engine that hangs stops the installation' (-not (Test-Path "$app\clip-engine.exe"))
+Stop-Process $fake
+$fake = Fake-Engine 'exit 5'
+
 Install
+Check 'an engine that ends badly does not' $fake.HasExited
+Check 'nothing was running' (-not (Running 'clip-engine'))
+$p = Start-Process "$app\clip-engine.exe" '--quit' -PassThru -Wait
+Check 'the engine works with nothing to close' ($p.ExitCode -eq 0)
 foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
     Check "$file is there" (Test-Path "$app\$file")
 }
@@ -61,6 +79,14 @@ $old = (Get-Process clip-engine).Id
 Start-Process $shortcuts[0]
 Start-Sleep 3
 Check 'a second start keeps one engine' ((Get-Process clip-engine).Id -eq $old)
+
+# Closed by the player a moment before, as before opening a new installer.
+$p = Start-Process "$app\clip-engine.exe" '--quit' -PassThru -Wait
+Check 'the engine closes' ($p.ExitCode -eq 0 -and -not (Running 'clip-engine'))
+Install
+Start-Process $shortcuts[0]
+Wait-For 'it starts again' { (Running 'clip-engine') -and (Running 'clip-ui') }
+Start-Sleep 3
 
 # An older version, to see that it is replaced.
 Remove-Item "$app\clip-export.exe"

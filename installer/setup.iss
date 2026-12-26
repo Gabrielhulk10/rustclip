@@ -35,6 +35,8 @@ OutputBaseFilename={#AppName}-Setup-{#AppVersion}
 ; Under 10 MB, so that it can be sent on Discord.
 Compression=lzma2/ultra
 SolidCompression=yes
+; In the temporary folder of the user, to understand problems on other people's PCs.
+SetupLogging=yes
 ; The app is closed by the code below, and started again by the last page.
 RestartApplications=no
 
@@ -50,8 +52,12 @@ it.FinishedLabel=[name] resta vicino all'orologio. Mentre giochi, Alt+C salva l'
 [CustomMessages]
 en.NoMedia=Windows is missing its media components, and {#AppName} cannot record without them.%n%nIf you have an "N" edition of Windows, add "Media Feature Pack" in Settings, Optional features, restart the PC, then open this file again.
 it.NoMedia=In questo Windows mancano i componenti multimediali, e senza {#AppName} non può registrare.%n%nSe hai un'edizione "N" di Windows, aggiungi "Media Feature Pack" da Impostazioni, Funzionalità facoltative, riavvia il PC, poi riapri questo file.
-en.EngineOpen={#AppName} is still running. Close it with "Esci" in its menu, near the clock, then try again.
-it.EngineOpen={#AppName} è ancora in funzione. Chiudilo con "Esci" dal suo menu, vicino all'orologio, poi riprova.
+en.EngineOpen={#AppName} is still running. Close it with "Esci" in its menu, near the clock, then try again.%n%nIf the icon is not there, end "{#Engine}" in Task Manager or restart the PC.
+it.EngineOpen={#AppName} è ancora in funzione. Chiudilo con "Esci" dal suo menu, vicino all'orologio, poi riprova.%n%nSe l'icona non c'è, termina "{#Engine}" da Gestione attività o riavvia il PC.
+en.Broken={#AppName} does not start on this PC (code %1), so it was not installed. Please report it.
+it.Broken={#AppName} non parte su questo PC (codice %1), quindi non è stato installato. Segnalacelo.
+en.TryAgain=To try again, choose Back, then Next.
+it.TryAgain=Per riprovare scegli Indietro, poi Avanti.
 en.WindowOpen=The window of {#AppName} is still open. Close it, then choose Retry.
 it.WindowOpen=La finestra di {#AppName} è ancora aperta. Chiudila, poi scegli Riprova.
 
@@ -85,12 +91,21 @@ Type: filesandordirs; Name: "{localappdata}\{#AppName}\replay"
 Type: filesandordirs; Name: "{localappdata}\{#AppName}\copies"
 
 [Code]
-{ Asks the engine that is running to close, and waits. "Engine" may be another copy of the same program. }
-function QuitEngine(Engine: String): Boolean;
-var
-  Code: Integer;
+const
+  { From clip-engine: the one that was running did not end in time. }
+  STILL_RUNNING = 3;
+
+const
+  { From clip-engine: it did not end in time. }
+  STILL_RUNNING = 3;
+
+{ Asks the engine that is running to close, and waits. "Engine" may be another copy of the same program.
+  Answers 0 when none is running, 3 when it did not end in time, anything else when "Engine" itself does not work. }
+function QuitEngine(Engine: String): Integer;
 begin
-  Result := Exec(Engine, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  if not Exec(Engine, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Result) and (Result = 0) then
+    Result := -1;
+  Log(Format('Quit: %d', [Result]));
 end;
 
 { Windows does not let anybody write to a program that is running. }
@@ -134,12 +149,18 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
 begin
   Result := '';
-  { The new engine closes the old one, whatever its version and its folder. }
+  { The new engine closes the old one, whatever its version and its folder. It also shows that it works on this PC,
+    before anything is replaced. }
   ExtractTemporaryFile('{#Engine}');
-  if not QuitEngine(ExpandConstant('{tmp}\{#Engine}')) then
-    Result := CustomMessage('EngineOpen')
+  Code := QuitEngine(ExpandConstant('{tmp}\{#Engine}'));
+  if Code = STILL_RUNNING then
+    Result := CustomMessage('EngineOpen') + #13#10#13#10 + CustomMessage('TryAgain')
+  else if Code <> 0 then
+    Result := FmtMessage(CustomMessage('Broken'), [Format('%.8x', [Code])])
   else
     { A window that stays open is left to Setup, which asks before closing it. }
     WindowCloses;
@@ -150,7 +171,8 @@ begin
   Result := True;
   if not FileExists(ExpandConstant('{app}\{#Engine}')) then
     exit;
-  while Result and not QuitEngine(ExpandConstant('{app}\{#Engine}')) do
+  { An engine that does not work must still be removable. }
+  while Result and (QuitEngine(ExpandConstant('{app}\{#Engine}')) = STILL_RUNNING) do
     Result := SuppressibleMsgBox(CustomMessage('EngineOpen'), mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
   while Result and not WindowCloses do
     Result := SuppressibleMsgBox(CustomMessage('WindowOpen'), mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
