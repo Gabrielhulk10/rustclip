@@ -89,6 +89,7 @@ pub struct AudioConfig {
     pub music_apps: Vec<String>,
     /// `None` is the Windows default device.
     pub microphone: Option<String>,
+    /// From 0 to 100. At 0 the microphone is not even opened.
     pub microphone_volume: u8,
     pub kbps_per_track: u32,
     /// False delivers uncompressed sound, for a replay on disk: the encoders take much more memory than all the rest of
