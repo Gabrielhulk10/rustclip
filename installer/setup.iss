@@ -32,7 +32,9 @@ UninstallDisplayIcon={app}\app.ico
 WizardStyle=modern dynamic
 OutputDir={#Output}
 OutputBaseFilename={#AppName}-Setup-{#AppVersion}
-Compression=lzma2/max
+; Under 10 MB, so that it can be sent on Discord.
+Compression=lzma2/ultra
+SolidCompression=yes
 ; The app is closed by the code below, and started again by the last page.
 RestartApplications=no
 
