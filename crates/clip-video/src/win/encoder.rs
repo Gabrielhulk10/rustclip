@@ -18,16 +18,18 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use super::convert::Surface;
 use super::device::Adapter;
 use super::events::{self, Requests};
-use super::signal::{now, Signal};
+use super::signal::{now, Done, Signal};
 use super::{explain, filled, WinResult};
 use crate::bitstream;
 use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, VENDOR_NVIDIA};
 use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
-/// Frames that may wait for the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
+/// Frames that may wait for the graphics card and the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
 /// frames are skipped: a longer queue only costs memory.
 pub const MAX_WAITING: usize = 4;
+/// How long to believe that a picture is not finished.
+const LATE: Ticks = TICKS_PER_SEC / 5;
 /// Frames the encoder may hold, even if it asks for more, unless it needs more to give its first packet.
 pub const MAX_INSIDE: usize = 3;
 
@@ -65,7 +67,15 @@ struct Job {
     surface: Rc<Surface>,
     pts: Ticks,
     duration: Ticks,
+    queued: Ticks,
     fed: Ticks,
+}
+
+impl Job {
+    /// The picture is finished, or its event is so late that it may never come.
+    fn is_ready(&self) -> bool {
+        self.surface.done.is_set() || now() - self.queued > LATE
+    }
 }
 
 fn subtype(codec: Codec) -> GUID {
@@ -208,13 +218,18 @@ impl Encoder {
         self.waiting.len() < MAX_WAITING
     }
 
-    /// True when a frame would have to wait.
+    /// True when frames pile up. One may wait: the graphics card is still making it.
     pub fn is_behind(&self) -> bool {
-        !self.waiting.is_empty()
+        self.waiting.len() > 1
+    }
+
+    /// The picture to wait for, when nothing else keeps the encoder from taking it.
+    pub fn unfinished(&self) -> Option<&Done> {
+        self.waiting.front().map(|j| &j.surface.done).filter(|d| !d.is_set())
     }
 
     pub fn submit(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) {
-        self.waiting.push_back(Job { surface, pts, duration, fed: 0 });
+        self.waiting.push_back(Job { surface, pts, duration, queued: now(), fed: 0 });
     }
 
     /// Takes the packets that are ready and gives the encoder the frames that wait. Never blocks.
@@ -237,9 +252,15 @@ impl Encoder {
                 on_packet(packet);
             }
         }
-        while !self.waiting.is_empty() && self.inside.len() < self.limit && self.requests.take_input() {
+        // A picture that the graphics card is still making would keep the encoder busy just waiting, while the game has
+        // the card. Outside, several can be made while the encoder works on another.
+        while self.inside.len() < self.limit
+            && self.waiting.front().is_some_and(Job::is_ready)
+            && self.requests.take_input()
+        {
             if let Some(mut job) = self.waiting.pop_front() {
                 job.fed = now();
+                stats.time(Step::Wait, job.fed - job.queued);
                 let begin = job.fed;
                 self.feed(job)?;
                 stats.time(Step::Submit, now() - begin);
