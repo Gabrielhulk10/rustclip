@@ -72,11 +72,11 @@ export component Impostazioni inherits Rectangle {
     property <[string]> nomi-tasti: ["Salva clip", "Copia l'ultima per Discord", "Registra", "Microfono", "Aggiungi segnalibro"];
     property <[string]> tasti-iniziali: ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
 
-    // Stessi conti del disegno: megabit al secondo di video e audio.
-    property <[float]> peso-qualita: [8, 16, 28];
-    property <[float]> peso-risoluzione: [0.55, 1, 1.65, 2.8];
-    property <[float]> peso-fotogrammi: [0.65, 1, 1.55];
-    property <float> video: root.peso-qualita[Preferenze.qualita] * root.peso-risoluzione[Preferenze.risoluzione] * root.peso-fotogrammi[Preferenze.fps];
+    // Megabit al secondo di video e audio al massimo, su uno schermo 16:9. Stessi conti di Settings::rate in clip-shared.
+    property <[float]> peso-qualita: [10, 25, 40];
+    property <[float]> peso-risoluzione: [0.444, 1, 1.778, 4];
+    property <[float]> peso-fotogrammi: [0.5, 1, 2];
+    property <float> video: clamp(root.peso-qualita[Preferenze.qualita] * root.peso-risoluzione[Preferenze.risoluzione] * root.peso-fotogrammi[Preferenze.fps], 2, 120);
     property <float> al-secondo: (root.video + 0.19 + (Preferenze.microfono && Preferenze.tracce-separate ? 0.13 : 0)) / 8;
     property <float> stima: root.al-secondo * Preferenze.durata;
     property <bool> troppa-ram: Preferenze.posizione == 1 && root.stima >= 1500;
@@ -246,7 +246,7 @@ export component Impostazioni inherits Rectangle {
 
                 video-qualita := Pannello {
                     titolo: "Video e qualità";
-                    nota: "Circa " + Formato.decimale(root.video) + " Mbps";
+                    nota: "Fino a " + Formato.decimale(root.video) + " Mbps, di più su schermi larghi";
                     icona: @image-url("immagini/video.svg");
                     Riga {
                         nome: "Sorgente";

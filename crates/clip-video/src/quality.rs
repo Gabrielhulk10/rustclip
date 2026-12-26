@@ -64,8 +64,10 @@ impl Ceiling {
         let qp = if steps > 0.0 {
             self.qp + steps.ceil() as u32
         } else {
-            // Comes back slowly and only with room to spare, or the quality would swing up and down.
-            self.qp - u32::from(steps < -1.5)
+            // Comes back only with room to spare, or the quality would swing up and down. Half the way each time: the
+            // calm picture after a busy moment must not stay coarse for seconds.
+            let room = (-steps - 0.5).floor().max(0.0) as u32;
+            self.qp.saturating_sub(room.div_ceil(2))
         };
         let qp = qp.clamp(self.base.max(MIN_QP), MAX_QP.max(self.base));
         (qp != self.qp).then(|| {
@@ -119,6 +121,16 @@ mod tests {
         assert!(c.qp() > base);
         run(&mut c, 5 * TICKS_PER_SEC, 20, 8.0);
         assert_eq!(c.qp(), base);
+    }
+
+    #[test]
+    fn a_calm_picture_is_sharp_again_within_two_seconds() {
+        let mut c = Ceiling::new(72, 20_000);
+        let base = c.qp();
+        run(&mut c, 0, 3, 120.0);
+        assert!(c.qp() > base + 10);
+        run(&mut c, 3 * TICKS_PER_SEC, 2, 8.0);
+        assert!(c.qp() <= base + 1, "{} instead of {base}", c.qp());
     }
 
     #[test]
