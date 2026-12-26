@@ -258,7 +258,7 @@ impl Settings {
             voice_apps: Vec::new(),
             music_apps: Vec::new(),
             microphone: self.microphone.clone(),
-            microphone_volume: self.microphone_volume,
+            microphone_volume: if self.microphone_on { self.microphone_volume } else { 0 },
             kbps_per_track: AUDIO_KBPS,
             // In memory, uncompressed sound would take ten times the space.
             compress: !self.replay_on_disk,
@@ -333,6 +333,17 @@ mod tests {
         assert_eq!(read, expected);
         assert!(path.with_extension("toml.bad").exists());
         std::fs::remove_file(path.with_extension("toml.bad")).unwrap();
+    }
+
+    #[test]
+    fn a_microphone_that_is_off_is_not_in_any_track() {
+        for separate_tracks in [true, false] {
+            let on = Settings { microphone_volume: 80, separate_tracks, ..Settings::default() };
+            assert_eq!(on.audio_config(None).microphone_volume, 80);
+            let off = Settings { microphone_on: false, ..on }.audio_config(None);
+            // The mix has the microphone in it, unless its volume is 0.
+            assert_eq!((off.tracks, off.microphone_volume), (vec![AudioTrack::Mix], 0));
+        }
     }
 
     #[test]
