@@ -41,7 +41,7 @@ pub struct VideoDecoder {
 
 /// A decoded picture, at the size of the clip.
 pub struct Picture {
-    sample: IMFSample,
+    pub sample: IMFSample,
     pub pts: Ticks,
 }
 
@@ -58,6 +58,19 @@ struct Scaler {
 impl VideoDecoder {
     /// Without `gpu` it decodes with the processor.
     pub fn open(clip: Mp4Reader, gpu: Option<&IMFDXGIDeviceManager>, format: GUID, size: (u32, u32)) -> Result<Self> {
+        Self::open_with(clip, gpu, format, size, false)
+    }
+
+    /// `low_latency` asks the decoder to give each picture as soon as it can. Otherwise the H.264 one waits for about 14
+    /// more, so each jump costs their time too. Microsoft does not say what it does with pictures that are stored in
+    /// another order: see [`Self::is_simple`].
+    pub fn open_with(
+        clip: Mp4Reader,
+        gpu: Option<&IMFDXGIDeviceManager>,
+        format: GUID,
+        size: (u32, u32),
+        low_latency: bool,
+    ) -> Result<Self> {
         let track = clip.info().video_track().map_or(0, usize::from);
         let TrackInfo::Video { codec, width, height, fps, header } = clip.info().tracks[track].clone() else {
             return Err(clip_core::Error::Other("no video in this file".into()));
@@ -82,6 +95,10 @@ impl VideoDecoder {
             }
             // SAFETY: plain calls on live objects.
             unsafe {
+                if low_latency {
+                    // The same GUID as CODECAPI_AVLowLatencyMode. It counts only if it is set before the format.
+                    decoder.mft.GetAttributes()?.SetUINT32(&MF_LOW_LATENCY, 1)?;
+                }
                 let t = video_type(&input, (width, height), fps)?;
                 decoder.mft.SetInputType(0, &t, 0)?;
             }
@@ -105,6 +122,13 @@ impl VideoDecoder {
             Ok(this)
         };
         open().map_err(explain("opening the video decoder"))
+    }
+
+    /// True for H.264 with the pictures stored in the order in which they are shown, as in all the clips made here.
+    pub fn is_simple(clip: &Mp4Reader) -> bool {
+        let track = clip.info().video_track().map_or(0, usize::from);
+        let h264 = matches!(clip.info().tracks.get(track), Some(TrackInfo::Video { codec: Codec::H264, .. }));
+        h264 && clip.samples(track).windows(2).all(|s| s[0].pts <= s[1].pts)
     }
 
     /// Shows only a part of the clip: left, top, width and height. Call it before the first picture.
@@ -199,6 +223,11 @@ impl VideoDecoder {
         bgra.resize(width as usize * height as usize * 4, 0);
         bgra.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         Ok(Frame { width, height, pts: picture.pts, bgra })
+    }
+
+    /// Packets of the clip given to the decoder since the last keyframe that was looked for.
+    pub fn given(&self) -> usize {
+        self.next
     }
 
     /// Format of the scaled pictures.
@@ -325,4 +354,15 @@ pub fn fit_clip(clip: &Mp4Reader, max: (u32, u32)) -> (u32, u32) {
     });
     let (width, height) = size.unwrap_or(max);
     fit(width, height, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reordered_pictures_are_noticed() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
+        assert!(!VideoDecoder::is_simple(&Mp4Reader::open(&path).unwrap()));
+    }
 }

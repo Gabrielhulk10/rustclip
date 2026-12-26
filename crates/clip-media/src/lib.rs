@@ -14,4 +14,4 @@ mod win;
 pub use edit::export_edit;
 pub use export::{clip_info, export, ClipInfo};
 #[cfg(windows)]
-pub use win::{peaks, Frame, Player, PlayerEvent, Thumbnails};
+pub use win::{decoder_pictures, peaks, DecoderPictures, Frame, Player, PlayerEvent, Thumbnails};

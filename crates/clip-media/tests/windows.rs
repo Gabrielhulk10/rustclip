@@ -14,7 +14,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use clip_core::{AudioTrack, Packet, TICKS_PER_SEC};
-use clip_media::{clip_info, export, export_edit, peaks, Player, PlayerEvent, Thumbnails};
+use clip_media::{clip_info, decoder_pictures, export, export_edit, peaks, Player, PlayerEvent, Thumbnails};
 use clip_shared::{
     EditJob, ExportJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, TrackVolume, Transition,
     TransitionKind,
@@ -213,6 +213,30 @@ fn uneven_pictures_play_to_the_end() {
         }
     }
     assert!(last > 3 * SECOND - SECOND / 10, "{last}");
+}
+
+#[test]
+fn a_slow_window_still_gets_the_last_picture() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let event = move |e| {
+        if matches!(e, PlayerEvent::Frame(_)) {
+            std::thread::sleep(Duration::from_millis(350));
+        }
+        drop(send.send(e));
+    };
+    let player = Player::open(&f.source(), (320, 320), Box::new(event)).unwrap();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    player.play();
+    let mut last = 0;
+    loop {
+        match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((2 * SECOND - SECOND / 30..2 * SECOND).contains(&last), "{last}");
 }
 
 #[test]
@@ -472,4 +496,130 @@ fn a_montage_plays_like_its_export() {
         }
     }
     assert!(last > 3 * SECOND + SECOND * 4 / 10, "{last}");
+}
+
+/// Waits until the player has closed everything because of the pause.
+fn wait_for_rest(player: &Player) {
+    let start = Instant::now();
+    while !player.is_resting() {
+        assert!(start.elapsed() < Duration::from_secs(10), "it does not rest");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn after_a_long_pause_the_player_goes_on_from_there() {
+    let f = Folder::new(6);
+    let (send, events) = channel();
+    let player = Player::open(&f.source(), (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let next = || events.recv_timeout(Duration::from_secs(10)).expect("the player is silent");
+    let frame = || match next() {
+        PlayerEvent::Frame(f) => f,
+        PlayerEvent::Ended => panic!("ended"),
+        PlayerEvent::Failed(e) => panic!("{e}"),
+    };
+    assert_eq!(frame().pts, 0);
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    let at = 3 * SECOND + SECOND / 20;
+    player.seek(at);
+    let before = frame();
+    player.rest_after(Duration::from_millis(100));
+    wait_for_rest(&player);
+    // None of these needs the clip.
+    player.pause();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 2 }]);
+    player.set_end(Some(4 * SECOND));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(player.is_resting());
+    assert!(events.try_recv().is_err(), "a rest is not something to show");
+
+    player.play();
+    let after = frame();
+    assert_eq!((after.pts, after.bgra == before.bgra), (at, true));
+    assert!(!player.is_resting());
+    let mut last = after.pts;
+    loop {
+        match next() {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((4 * SECOND - SECOND / 10..4 * SECOND).contains(&last), "the end was forgotten: {last}");
+
+    // At the end, a rest changes nothing: it starts over.
+    wait_for_rest(&player);
+    player.play();
+    assert_eq!(frame().pts, 0);
+    player.pause();
+    wait_for_rest(&player);
+    events.try_iter().for_each(drop);
+    player.seek(SECOND + SECOND / 20);
+    let one = frame();
+    assert_eq!(one.pts, SECOND + SECOND / 20);
+    assert!(is_white(&one.bgra));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(events.try_recv().is_err(), "a seek does not start the playback");
+}
+
+#[test]
+fn a_clip_deleted_during_the_rest_is_an_error() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let player = Player::open(&f.source(), (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let next = || events.recv_timeout(Duration::from_secs(10)).expect("the player is silent");
+    assert!(matches!(next(), PlayerEvent::Frame(_)));
+    player.rest_after(Duration::ZERO);
+    wait_for_rest(&player);
+    fs::remove_file(f.source()).unwrap();
+    player.play();
+    assert!(matches!(next(), PlayerEvent::Failed(_)));
+}
+
+#[test]
+fn a_montage_rests_too() {
+    let f = Folder::new(5);
+    let (send, events) = channel();
+    let mut job = montage(&f, TransitionKind::Cut);
+    // Almost silent, as above.
+    job.pieces.iter_mut().for_each(|p| p.volumes = vec![TrackVolume { track: 0, percent: 1 }]);
+    let player = Player::open_edit(&job, (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let frame = || match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+        PlayerEvent::Frame(f) => f,
+        PlayerEvent::Ended => panic!("ended"),
+        PlayerEvent::Failed(e) => panic!("{e}"),
+    };
+    assert_eq!(frame().pts, 0);
+    let at = 3 * SECOND + SECOND / 20;
+    player.seek(at);
+    let before = frame();
+    player.rest_after(Duration::from_millis(100));
+    wait_for_rest(&player);
+    player.seek(at);
+    let after = frame();
+    assert_eq!((after.pts, after.bgra == before.bgra), (at, true));
+    wait_for_rest(&player);
+    player.play();
+    assert_eq!(frame().pts, at);
+    assert!(frame().pts > at);
+}
+
+/// The numbers are for whoever reads the log. What must hold is that low latency would lose nothing.
+#[test]
+fn low_latency_gives_the_same_pictures() {
+    let f = Folder::new(4);
+    // Made by the encoder of Windows, which may store the pictures in another order.
+    let exported = f.export(0, None, ExportSize::Kbps(2000), &[]);
+    // Pictures of a test pattern stored in another order. Our own clips never are.
+    let reordered = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
+    for path in [f.source(), exported, reordered] {
+        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, |_| ()).unwrap());
+        for p in [&normal, &fast] {
+            let (rooms, used, first) = (&p.rooms, p.used, p.before_first);
+            println!("GPU {}, room for {rooms:?}, {used} used, first after {first} packets", p.on_gpu);
+        }
+        assert_eq!((normal.out_of_order, fast.out_of_order), (0, 0), "{}", path.display());
+        assert!(normal.same_as(&fast), "{normal:?}\n{fast:?}");
+        assert_eq!((normal.jumps.len(), normal.left, fast.left), (8, 0, 0));
+    }
 }
