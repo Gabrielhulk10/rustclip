@@ -3,7 +3,7 @@
 //! Adapted from Rewind, `src/capture.rs` and `src/game_detector.rs`.
 
 use clip_core::{CaptureTarget, Error, Result, WindowId};
-use windows::core::Interface;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
     DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
@@ -23,12 +23,14 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput6, DXGI_ADAPTER_FLAG_SOFTWARE,
 };
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
-    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, DEVMODEW,
+    ENUM_REGISTRY_SETTINGS, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsWindow};
 
 use super::{explain, filled, WinResult};
+use crate::geometry::is_usable;
 
 /// Reference white of an SDR picture on an HDR desktop when Windows does not say: 200 nits, where 1.0 is 80.
 const DEFAULT_SDR_WHITE: f32 = 2.5;
@@ -88,6 +90,21 @@ impl Monitor {
             }
         };
         found.ok_or_else(|| Error::Other("monitor not found".into()))
+    }
+
+    /// Size of the desktop as the user set it, even while a fullscreen game has changed the resolution for itself.
+    pub fn desktop_size(&self) -> (u32, u32) {
+        let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+        // SAFETY: the name ends with a zero, and `dmSize` says how large the structure is.
+        let known =
+            unsafe { EnumDisplaySettingsW(PCWSTR(self.name.as_ptr()), ENUM_REGISTRY_SETTINGS, &mut mode).as_bool() };
+        let size = (mode.dmPelsWidth, mode.dmPelsHeight);
+        if known && is_usable(size) {
+            size
+        } else {
+            let side = |from: i32, to: i32| u32::try_from(to - from).unwrap_or(0).max(2);
+            (side(self.area.left, self.area.right), side(self.area.top, self.area.bottom))
+        }
     }
 
     fn name(&self) -> String {
