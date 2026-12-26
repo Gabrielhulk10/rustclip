@@ -25,7 +25,6 @@ const MAX_SURFACES: usize = 12;
 /// An NV12 picture on the GPU.
 pub struct Surface {
     pub texture: ID3D11Texture2D,
-    view: ID3D11VideoProcessorOutputView,
 }
 
 pub struct Converter {
@@ -37,6 +36,8 @@ pub struct Converter {
     fps: u32,
     sdr_white: f32,
     tone_mapper: Option<ToneMapper>,
+    /// All of the size of the video, so they outlive a change of the source.
+    surfaces: Vec<Rc<Surface>>,
     setup: Option<Setup>,
 }
 
@@ -46,7 +47,7 @@ struct Setup {
     crop: Rect,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    surfaces: Vec<Rc<Surface>>,
+    outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
     /// The capture reuses few textures. Holding each one keeps its address from being given to another.
     inputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
 }
@@ -68,6 +69,7 @@ impl Converter {
             fps,
             sdr_white,
             tone_mapper: None,
+            surfaces: Vec::new(),
             setup: None,
         })
     }
@@ -127,6 +129,12 @@ impl Converter {
         self.convert(&texture, Rect { x: 0, y: 0, w, h })
     }
 
+    /// Forgets everything that depends on the source, after an error.
+    pub fn reset(&mut self) {
+        self.setup = None;
+        self.tone_mapper = None;
+    }
+
     /// Forgets the textures of a capture that has been closed.
     pub fn forget_inputs(&mut self) {
         if let Some(s) = &mut self.setup {
@@ -153,28 +161,40 @@ impl Converter {
     }
 
     fn free_surface(&mut self) -> WinResult<Option<Rc<Surface>>> {
-        let setup = filled(self.setup.as_ref())?;
-        if let Some(free) = setup.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
+        if let Some(free) = self.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
             return Ok(Some(free.clone()));
         }
-        if setup.surfaces.len() >= MAX_SURFACES {
+        if self.surfaces.len() >= MAX_SURFACES {
             return Ok(None);
         }
-        let texture = self.texture(self.out, DXGI_FORMAT_NV12)?;
+        let surface = Rc::new(Surface { texture: self.texture(self.out, DXGI_FORMAT_NV12)? });
+        self.surfaces.push(surface.clone());
+        Ok(Some(surface))
+    }
+
+    /// How the current setup writes to a surface. Made once for each.
+    fn output(&mut self, target: &Surface) -> WinResult<ID3D11VideoProcessorOutputView> {
+        let setup = filled(self.setup.as_mut())?;
+        if let Some((_, view)) = setup.outputs.iter().find(|(t, _)| *t == target.texture) {
+            return Ok(view.clone());
+        }
         let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
             ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
             Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
         };
         let mut view = None;
-        // SAFETY: as above.
+        // SAFETY: the description is complete and the out pointer is a local variable.
         unsafe {
-            self.video_device.CreateVideoProcessorOutputView(&texture, &setup.enumerator, &desc, Some(&mut view))?;
+            self.video_device.CreateVideoProcessorOutputView(
+                &target.texture,
+                &setup.enumerator,
+                &desc,
+                Some(&mut view),
+            )?;
         }
-        let surface = Rc::new(Surface { texture, view: filled(view)? });
-        if let Some(s) = &mut self.setup {
-            s.surfaces.push(surface.clone());
-        }
-        Ok(Some(surface))
+        let view = filled(view)?;
+        setup.outputs.push((target.texture.clone(), view.clone()));
+        Ok(view)
     }
 
     fn prepare(&mut self, size: (u32, u32), crop: Rect) -> WinResult<()> {
@@ -228,11 +248,12 @@ impl Converter {
             vc.VideoProcessorSetOutputColorSpace(&processor, &output);
             // Keeps the driver from "improving" the picture.
             vc.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-            Ok(Setup { size, crop: Rect::default(), enumerator, processor, surfaces: Vec::new(), inputs: Vec::new() })
+            Ok(Setup { size, crop: Rect::default(), enumerator, processor, outputs: Vec::new(), inputs: Vec::new() })
         }
     }
 
     fn blt(&mut self, source: &ID3D11Texture2D, target: &Surface) -> WinResult<()> {
+        let output = self.output(target)?;
         let setup = filled(self.setup.as_mut())?;
         let known = setup.inputs.iter().find(|(t, _)| t == source);
         let view = if let Some((_, view)) = known {
@@ -263,7 +284,7 @@ impl Converter {
         // SAFETY: `stream` holds its own reference to the view, released right after the call.
         unsafe {
             let result =
-                self.video_context.VideoProcessorBlt(&setup.processor, &target.view, 0, std::slice::from_ref(&stream));
+                self.video_context.VideoProcessorBlt(&setup.processor, &output, 0, std::slice::from_ref(&stream));
             ManuallyDrop::drop(&mut stream.pInputSurface);
             result
         }

@@ -15,7 +15,7 @@ pub fn is_usable((w, h): (u32, u32)) -> bool {
     w >= MIN_SOURCE.0 && h >= MIN_SOURCE.1
 }
 
-/// Size of the video: the shape of the source, never larger than it, with even sides as encoders require.
+/// Size of the video: the shape of the monitor, never larger than it, with even sides as encoders require.
 pub fn output_size((w, h): (u32, u32), height: Option<u32>) -> (u32, u32) {
     let even = |v: u32| v.max(2) & !1;
     match height {
@@ -64,6 +64,15 @@ pub fn client_crop(picture: (u32, u32), client: (i32, i32, i32, i32)) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_of_any_size_fit_in_the_shape_of_the_monitor() {
+        let out = output_size((3440, 1440), Some(1080));
+        assert_eq!(fit((3440, 1440), out), Rect { x: 0, y: 0, w: 2580, h: 1080 });
+        // Maximised: thin bars above and below.
+        assert_eq!(fit((3440, 1368), out), Rect { x: 0, y: 26, w: 2580, h: 1026 });
+        assert_eq!(fit((854, 480), out), Rect { x: 330, y: 0, w: 1920, h: 1080 });
+    }
 
     #[test]
     fn output_keeps_shape_and_never_grows() {
