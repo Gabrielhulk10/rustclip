@@ -75,9 +75,12 @@ pub struct AudioConfig {
     pub microphone: Option<String>,
     pub microphone_volume: u8,
     pub kbps_per_track: u32,
+    /// False delivers uncompressed sound, for a replay on disk: the encoders take much more memory than all the rest of
+    /// the audio. The clip writer compresses it then. See `TrackInfo::Audio`.
+    pub compress: bool,
 }
 
-/// Captures, mixes and compresses audio to AAC.
+/// Captures and mixes audio, and compresses it to AAC if asked.
 pub trait AudioCapture: Send {
     fn start(
         &mut self,

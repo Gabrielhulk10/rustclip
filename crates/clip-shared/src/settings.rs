@@ -7,7 +7,8 @@ use clip_core::{
 use serde::{Deserialize, Serialize};
 
 const KEYFRAME_SECS: u32 = 2;
-const AUDIO_KBPS: u32 = 160;
+/// Bitrate of each audio track.
+pub const AUDIO_KBPS: u32 = 160;
 /// Memory for packets when the replay is on disk.
 const DISK_MODE_RAM: usize = 16 << 20;
 
@@ -259,6 +260,8 @@ impl Settings {
             microphone: self.microphone.clone(),
             microphone_volume: self.microphone_volume,
             kbps_per_track: AUDIO_KBPS,
+            // In memory, uncompressed sound would take ten times the space.
+            compress: !self.replay_on_disk,
         }
     }
 

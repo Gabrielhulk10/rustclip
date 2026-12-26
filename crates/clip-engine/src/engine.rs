@@ -30,6 +30,8 @@ const AUDIO_DELAY: Duration = Duration::from_millis(200);
 const LOG_DROPS_EVERY: Duration = Duration::from_secs(10);
 /// After a session, how long to wait before giving its memory back: another one often starts at once.
 const GIVE_BACK_AFTER: Duration = Duration::from_secs(5);
+/// The same after a session starts, when what only the start needed is free again.
+const SETTLED_AFTER: Duration = Duration::from_secs(10);
 /// How long a deleted clip can be brought back.
 const UNDO_DELETE: Duration = Duration::from_secs(600);
 
@@ -162,7 +164,7 @@ pub struct Engine<O: Outside> {
     failures: usize,
     retry_at: Option<Instant>,
     forget_at: Option<Instant>,
-    /// When to return the memory of the last session.
+    /// When to return the memory that a session, or a file being written, no longer uses.
     give_back_at: Option<Instant>,
     to_save: Vec<Save>,
     /// The last time used in a file name, and how many files have it.
@@ -297,6 +299,10 @@ impl<O: Outside> Engine<O> {
     }
 
     fn handle(&mut self, message: Message) {
+        if matches!(message, Message::Saved(..)) {
+            // The audio encoders of that file are gone.
+            (self.modules.give_back)();
+        }
         match message {
             Message::Command(c) => self.command(c),
             Message::Game(None) if self.game.is_none() => {}
@@ -551,6 +557,7 @@ impl<O: Outside> Engine<O> {
         let game = self.game.as_ref().map_or_else(|| "Desktop".into(), |g| g.name.clone());
         self.saved_info = Some((info.clone(), game.clone()));
         self.session = Some(Session { plan, info, game, since: Instant::now(), dropped: 0, logged: None });
+        self.give_back_at = Some(Instant::now() + SETTLED_AFTER);
         if self.recording.is_some() {
             self.start_file();
         }
@@ -676,7 +683,9 @@ impl<O: Outside> Engine<O> {
         if let Some(r) = &mut self.recording {
             r.path = None;
         }
-        let result = self.hub.finish_recording().and_then(|r| {
+        let finished = self.hub.finish_recording();
+        (self.modules.give_back)();
+        let result = finished.and_then(|r| {
             let clip = new_clip(r.path, game, r.duration, &info, SaveOrigin::Interface);
             let id = self.library.add(&clip)?;
             Ok((clip, id))

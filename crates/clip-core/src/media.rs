@@ -33,12 +33,13 @@ pub enum TrackInfo {
         /// Parameter sets in Annex B (H.264, HEVC) or the sequence header OBU (AV1).
         header: Vec<u8>,
     },
-    /// Always AAC-LC: audio is compressed before it reaches the buffer.
+    /// AAC-LC in every file. The replay on disk holds uncompressed sound instead, and then `header` is empty: each
+    /// packet has 1024 frames of 16-bit little-endian samples with the channels interleaved, or no data for silence.
     Audio {
         track: AudioTrack,
         sample_rate: u32,
         channels: u8,
-        /// AudioSpecificConfig, needed by the MP4 writer.
+        /// AudioSpecificConfig, needed by the MP4 writer. Empty for uncompressed sound.
         header: Vec<u8>,
     },
 }
@@ -64,7 +65,7 @@ pub enum PacketKind {
     Audio,
 }
 
-/// One compressed video frame or AAC frame. Cloning copies a pointer, not the data.
+/// One compressed video frame, or one block of sound. Cloning copies a pointer, not the data.
 #[derive(Debug, Clone)]
 pub struct Packet {
     pub track: TrackId,
