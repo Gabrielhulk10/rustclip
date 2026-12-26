@@ -44,6 +44,10 @@ pub struct Stats {
     worst: [([Ticks; 4], usize); 2],
     /// Second of the session and frames dropped in it, by cause.
     by_second: Vec<(i64, [u64; 4])>,
+    /// Sum and count of the times from a frame to its packet.
+    encode: (Ticks, u64),
+    /// Frames for each quantiser found in the stream.
+    qp: Vec<u32>,
     elapsed: Ticks,
     reported: u64,
     reported_at: Option<Ticks>,
@@ -73,8 +77,36 @@ impl Stats {
     }
 
     pub fn time(&mut self, step: Step, took: Ticks) {
+        if step == Step::Encode {
+            self.encode = (self.encode.0 + took, self.encode.1 + 1);
+        }
         let worst = &mut self.phase().0[step as usize];
         *worst = took.max(*worst);
+    }
+
+    /// Average time from a frame to its packet, in milliseconds.
+    pub fn mean_encode(&self) -> f64 {
+        self.encode.0 as f64 / 1e4 / self.encode.1.max(1) as f64
+    }
+
+    /// Counts the quantiser of a frame.
+    pub fn quantiser(&mut self, qp: u32) {
+        let at = qp as usize;
+        if self.qp.len() <= at {
+            self.qp.resize(at + 1, 0);
+        }
+        self.qp[at] += 1;
+    }
+
+    /// Lowest, middle and highest quantiser so far.
+    pub fn quantisers(&self) -> Option<(usize, usize, usize)> {
+        let half = self.qp.iter().sum::<u32>().div_ceil(2);
+        let mut seen = 0;
+        let middle = self.qp.iter().position(|n| {
+            seen += n;
+            seen >= half
+        })?;
+        Some((self.qp.iter().position(|n| *n > 0)?, middle, self.qp.iter().rposition(|n| *n > 0)?))
     }
 
     pub fn inside(&mut self, frames: usize) {
@@ -123,6 +155,10 @@ impl fmt::Display for Stats {
                  {encode:.1}, {inside} in encoder"
             )?;
         }
+        write!(f, "; average encode {:.1} ms", self.mean_encode())?;
+        if let Some((low, middle, high)) = self.quantisers() {
+            write!(f, "; QP {low}/{middle}/{high}")?;
+        }
         if !self.by_second.is_empty() {
             write!(f, "; second:late/full/surface/repeat")?;
             for (second, [a, b, c, d]) in &self.by_second {
@@ -136,6 +172,17 @@ impl fmt::Display for Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quantisers_are_summed_up() {
+        let mut s = Stats::default();
+        assert_eq!(s.quantisers(), None);
+        for qp in [24, 24, 24, 20, 40] {
+            s.quantiser(qp);
+        }
+        assert_eq!(s.quantisers(), Some((20, 24, 40)));
+        assert!(s.to_string().contains("; QP 20/24/40"));
+    }
 
     #[test]
     fn causes_and_seconds_are_kept_apart() {
