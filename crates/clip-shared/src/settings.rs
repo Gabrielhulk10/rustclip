@@ -254,9 +254,13 @@ impl Settings {
 
     fn audio_tracks(&self) -> Vec<AudioTrack> {
         let mut tracks = vec![AudioTrack::Mix];
-        // Without the microphone the mix is already the game alone.
-        if self.separate_tracks && self.microphone_on {
-            tracks.extend([AudioTrack::Game, AudioTrack::Microphone]);
+        let voices = self.voice_on && self.voice_volume > 0;
+        // Without the microphone and the voices the mix is already the game alone.
+        if self.separate_tracks && (self.microphone_on || voices) {
+            tracks.push(AudioTrack::Game);
+            tracks.extend(self.microphone_on.then_some(AudioTrack::Microphone));
+            // Last, so the others keep the place they have in older clips.
+            tracks.extend(voices.then_some(AudioTrack::Voice));
         }
         tracks
     }
@@ -353,8 +357,22 @@ mod tests {
             assert_eq!(on.audio_config(None).microphone_volume, 80);
             let off = Settings { microphone_on: false, ..on }.audio_config(None);
             // The mix has the microphone in it, unless its volume is 0.
-            assert_eq!((off.tracks, off.microphone_volume), (vec![AudioTrack::Mix], 0));
+            assert!(!off.tracks.contains(&AudioTrack::Microphone));
+            assert_eq!(off.microphone_volume, 0);
         }
+    }
+
+    #[test]
+    fn the_separate_tracks_are_those_that_are_on() {
+        use AudioTrack::{Game, Microphone, Mix, Voice};
+        let tracks = |separate_tracks, microphone_on, voice_on| {
+            Settings { separate_tracks, microphone_on, voice_on, ..Settings::default() }.audio_tracks()
+        };
+        assert_eq!(tracks(true, true, true), [Mix, Game, Microphone, Voice]);
+        assert_eq!(tracks(true, true, false), [Mix, Game, Microphone]);
+        assert_eq!(tracks(true, false, true), [Mix, Game, Voice]);
+        assert_eq!(tracks(true, false, false), [Mix]);
+        assert_eq!(tracks(false, true, true), [Mix]);
     }
 
     #[test]
