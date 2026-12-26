@@ -5,12 +5,14 @@ mod encoder;
 mod events;
 mod measure;
 mod pipeline;
+mod scaling_trial;
 mod signal;
 mod tonemap;
 mod trial;
 
 pub use measure::memory_steps;
 pub use pipeline::{diagnostics, tune, GpuVideoPipeline, Tuning};
+pub use scaling_trial::shrink_on_gpu;
 pub use trial::{encoder_trial, Outcome};
 
 use clip_core::Error;

@@ -15,6 +15,8 @@ mod geometry;
 mod pacing;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod quality;
+#[doc(hidden)]
+pub mod scaling;
 mod slice_qp;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod stats;
@@ -47,7 +49,7 @@ pub use slice_qp::QpReader;
 /// For the program that compares the settings of the encoder. Not used while recording.
 #[doc(hidden)]
 #[cfg(windows)]
-pub use win::{encoder_trial, Outcome};
+pub use win::{encoder_trial, shrink_on_gpu, Outcome};
 
 /// For the program that measures memory, `misura-ram`. Not used while recording.
 #[doc(hidden)]
