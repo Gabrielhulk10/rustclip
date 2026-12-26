@@ -58,7 +58,11 @@ mod livelli {
                 for i in 0..all.GetCount()? {
                     let device = all.Item(i)?;
                     let mark = if id(&device).ok() == default { " (predefinita)" } else { "" };
-                    let title = format!("{kind}{mark}: {}\n{}", name(&device).unwrap_or_else(|_| "senza nome".into()), describe(&device));
+                    let title = format!(
+                        "{kind}{mark}: {}\n{}",
+                        name(&device).unwrap_or_else(|_| "senza nome".into()),
+                        describe(&device)
+                    );
                     let mut sessions = Vec::new();
                     if flow == eRender {
                         sessions = list(&device, &names).unwrap_or_default();
