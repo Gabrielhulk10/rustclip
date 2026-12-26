@@ -3,6 +3,7 @@
 use clip_core::{Result, Ticks, TICKS_PER_SEC};
 use clip_shared::Music;
 
+use super::limiter::Limiter;
 use super::timeline::{part, ticks, Timeline};
 
 /// Left and right.
@@ -36,6 +37,7 @@ pub struct Sound<'a> {
     /// How loud the clip is now, for lowering the music.
     loud: f32,
     buffer: Vec<Stereo>,
+    limiter: Limiter,
 }
 
 struct Song<'a> {
@@ -72,7 +74,8 @@ impl<'a> Sound<'a> {
                 })
             })
             .transpose()?;
-        let mut this = Self { timeline, open, pieces: Vec::new(), music, at: 0, loud: 0.0, buffer: Vec::new() };
+        let (pieces, buffer, limiter) = (Vec::new(), Vec::new(), Limiter::default());
+        let mut this = Self { timeline, open, pieces, music, at: 0, loud: 0.0, buffer, limiter };
         this.seek(0)?;
         Ok(this)
     }
@@ -81,12 +84,21 @@ impl<'a> Sound<'a> {
     pub fn seek(&mut self, t: Ticks) -> Result<()> {
         self.at = to_samples(t);
         self.loud = 0.0;
+        self.limiter.clear();
         self.pieces.clear();
         self.music.as_mut().map_or(Ok(()), |m| m.seek(self.at))
     }
 
     /// Replaces `out` with what comes next.
     pub fn read(&mut self, out: &mut [Stereo]) -> Result<()> {
+        let mut limiter = std::mem::take(&mut self.limiter);
+        let result = limiter.read(out, |out| self.mix(out));
+        self.limiter = limiter;
+        result
+    }
+
+    /// The same, but it can be too loud.
+    fn mix(&mut self, out: &mut [Stereo]) -> Result<()> {
         out.fill([0.0; 2]);
         let (at, end) = (self.at, self.at + out.len() as i64);
         self.buffer.resize(out.len(), [0.0; 2]);
@@ -122,21 +134,11 @@ impl<'a> Sound<'a> {
         }
         for (i, v) in out.iter_mut().enumerate() {
             let volume = self.timeline.brightness(to_ticks(at + i as i64).max(0));
-            *v = v.map(|v| limit(v * volume));
+            *v = v.map(|v| v * volume);
         }
         self.at = end;
         Ok(())
     }
-}
-
-/// Up to 0.8 it changes nothing; louder sounds come closer and closer to 1 instead of being cut.
-pub fn limit(v: f32) -> f32 {
-    const KNEE: f32 = 0.8;
-    let over = v.abs() - KNEE;
-    if over <= 0.0 {
-        return v;
-    }
-    (KNEE + (1.0 - KNEE) * (over / (1.0 - KNEE)).tanh()).copysign(v)
 }
 
 impl Song<'_> {
