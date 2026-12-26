@@ -25,6 +25,8 @@ const WARM_UP: Ticks = TICKS_PER_SEC;
 /// What came out of one trial.
 #[derive(Debug, Clone)]
 pub struct Outcome {
+    /// What Windows accepted when asked to put this work before the game's.
+    pub priority: &'static str,
     pub encoder: String,
     pub fps: f64,
     pub mean_encode_ms: f64,
@@ -35,12 +37,14 @@ pub struct Outcome {
     pub reordered: bool,
 }
 
-/// `measured` is called while the encoder is still open, for example to read the memory in use.
+/// `first` puts this work before that of other programs. `measured` is called while the encoder is still open, for example to read the memory in use.
+#[allow(clippy::too_many_arguments)]
 pub fn encoder_trial(
     config: &VideoConfig,
     size: (u32, u32),
     low_latency: bool,
     quality_over_speed: u32,
+    first: bool,
     seconds: u32,
     measured: &mut dyn FnMut(),
 ) -> Result<Outcome> {
@@ -49,6 +53,7 @@ pub fn encoder_trial(
     let adapter = device::adapters(&monitor)?.into_iter().next();
     let adapter = adapter.ok_or_else(|| Error::Unsupported("no graphics card found".into()))?;
     let (device, context) = open_device(&adapter)?;
+    let priority = device::go_first(&device, first);
     let mut converter =
         Converter::new(&device, &context, size, config.fps, 1.0).map_err(explain("preparing the converter"))?;
     let picture = picture(&device, (size.0 + MARGIN, size.1 + MARGIN)).map_err(explain("making a picture"))?;
@@ -92,6 +97,7 @@ pub fn encoder_trial(
     measured();
     let took = (now() - begin - WARM_UP) as f64 / TICKS_PER_SEC as f64;
     Ok(Outcome {
+        priority,
         encoder: encoder.name.clone(),
         fps: packets as f64 / took,
         mean_encode_ms: stats.mean_encode(),

@@ -21,7 +21,7 @@ use super::events::{self, Requests};
 use super::signal::{now, Signal};
 use super::{explain, filled, WinResult};
 use crate::bitstream;
-use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort};
+use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, VENDOR_NVIDIA};
 use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
@@ -31,9 +31,6 @@ const MAX_WAITING: usize = 6;
 
 /// `CODECAPI_AVEncVideoEnableSpatialAdaptiveQuantization`, which the `windows` crate does not have yet.
 const SPATIAL_AQ: GUID = GUID::from_u128(0x659cb943_15ca_448d_b99a_875619db4de4);
-
-const VENDOR_NVIDIA: u32 = 0x10DE;
-const VENDOR_INTEL: u32 = 0x8086;
 
 pub struct Encoder {
     transform: IMFTransform,
