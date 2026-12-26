@@ -5,7 +5,6 @@
 
 use clip_core::{Ticks, TICKS_PER_SEC};
 
-pub const VENDOR_AMD: u32 = 0x1002;
 pub const VENDOR_INTEL: u32 = 0x8086;
 pub const VENDOR_NVIDIA: u32 = 0x10DE;
 const MIN_QP: u32 = 16;
@@ -45,7 +44,7 @@ impl Effort {
     ///
     /// Measured on a Radeon RX 6700 XT with low latency and 75: about 15 ms for a frame of 2580x1080, and only about
     /// 50 frames per second at 3440x1368.
-    pub fn new(vendor: u32, (w, h): (u32, u32), fps: u32) -> Self {
+    pub fn new((w, h): (u32, u32), fps: u32) -> Self {
         const FULL_HD_60: u64 = 1920 * 1080 * 60;
         let pixels = u64::from(w) * u64::from(h) * u64::from(fps);
         let quality_over_speed = if fps >= 100 || pixels > FULL_HD_60 * 3 / 2 {
@@ -55,8 +54,9 @@ impl Effort {
         } else {
             75
         };
-        // A replay does not need the packet at once, and AMD's encoder is faster with a few frames in hand.
-        Self { low_latency: vendor != VENDOR_AMD, quality_over_speed }
+        // Without low latency the encoder of an RX 6700 XT took twelve frames at once: no more came out, each a quarter
+        // of a second late, and the program used about 80 MB more.
+        Self { low_latency: true, quality_over_speed }
     }
 }
 
@@ -138,14 +138,12 @@ mod tests {
 
     #[test]
     fn large_pictures_get_less_effort() {
-        let effort = |size, fps| Effort::new(VENDOR_AMD, size, fps).quality_over_speed;
+        let effort = |size, fps| Effort::new(size, fps).quality_over_speed;
         assert_eq!(effort((1920, 1080), 60), 75);
         assert_eq!(effort((2580, 1080), 60), 50);
         assert_eq!(effort((3440, 1440), 60), 10);
         assert_eq!(effort((3440, 1440), 30), 50);
         assert_eq!(effort((1280, 720), 120), 10);
-        assert!(!Effort::new(VENDOR_AMD, (1920, 1080), 60).low_latency);
-        assert!(Effort::new(0x10DE, (1920, 1080), 60).low_latency);
     }
 
     #[test]

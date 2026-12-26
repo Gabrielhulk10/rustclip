@@ -25,9 +25,11 @@ use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, 
 use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
-/// Frames that may wait for the encoder. Enough for a tenth of a second at 60 fps, while the graphics card wakes up;
-/// beyond this it is not keeping up, and new frames are skipped.
-const MAX_WAITING: usize = 6;
+/// Frames that may wait for the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
+/// frames are skipped: a longer queue only costs memory.
+pub const MAX_WAITING: usize = 4;
+/// Frames the encoder may hold, even if it asks for more, unless it needs more to give its first packet.
+pub const MAX_INSIDE: usize = 3;
 
 /// `CODECAPI_AVEncVideoEnableSpatialAdaptiveQuantization`, which the `windows` crate does not have yet.
 const SPATIAL_AQ: GUID = GUID::from_u128(0x659cb943_15ca_448d_b99a_875619db4de4);
@@ -52,6 +54,8 @@ pub struct Encoder {
     used: QpReader,
     waiting: VecDeque<Job>,
     inside: VecDeque<Job>,
+    /// How many frames may be in `inside`. No limit until the first packet.
+    limit: usize,
     /// Encoders get times from zero: some lose precision with the large values of the system clock.
     origin: Option<Ticks>,
     last_keyframe: Option<Ticks>,
@@ -186,6 +190,7 @@ impl Encoder {
                 used,
                 waiting: VecDeque::new(),
                 inside: VecDeque::new(),
+                limit: usize::MAX,
                 origin: None,
                 last_keyframe: None,
                 transform,
@@ -201,6 +206,11 @@ impl Encoder {
     /// False when the encoder is not keeping up and the next frame should be skipped.
     pub fn has_room(&self) -> bool {
         self.waiting.len() < MAX_WAITING
+    }
+
+    /// True when a frame would have to wait.
+    pub fn is_behind(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     pub fn submit(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) {
@@ -227,7 +237,7 @@ impl Encoder {
                 on_packet(packet);
             }
         }
-        while !self.waiting.is_empty() && self.requests.take_input() {
+        while !self.waiting.is_empty() && self.inside.len() < self.limit && self.requests.take_input() {
             if let Some(mut job) = self.waiting.pop_front() {
                 job.fed = now();
                 let begin = job.fed;
@@ -317,6 +327,9 @@ impl Encoder {
             return Ok(None);
         }
 
+        if self.limit == usize::MAX {
+            self.limit = MAX_INSIDE.max(self.inside.len());
+        }
         let origin = self.origin.unwrap_or(0);
         // SAFETY: plain query on a live object.
         let time = unsafe { sample.GetSampleTime() }.ok().map(|t| t + origin);

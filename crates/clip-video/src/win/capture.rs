@@ -138,6 +138,11 @@ impl Capture {
         }
     }
 
+    /// False while the recorded window is behind another or minimised. Then Windows may give no new pictures.
+    pub fn in_front(&self) -> bool {
+        self.window.is_none_or(device::is_foreground)
+    }
+
     /// Pictures skipped because of an error, and the last error. Empty if there were none.
     pub fn trouble(&self) -> String {
         match self.skipped {

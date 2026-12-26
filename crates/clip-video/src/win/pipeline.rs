@@ -239,7 +239,7 @@ impl<'a> Session<'a> {
         // The shape of the monitor, not of the window: the window may change size at any moment, and a replay cannot
         // go on with another size.
         let out = output_size(monitor.desktop_size(), config.height);
-        let effort = Effort::new(adapter.vendor, out, config.fps);
+        let effort = Effort::new(out, config.fps);
         let encoder = Encoder::open(&device, adapter, config, out, effort, track, signal)?;
         let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
         let converter = Converter::new(&device, &context, out, config.fps, white)
@@ -324,6 +324,9 @@ impl<'a> Session<'a> {
 
     /// Returns false if the window is gone.
     fn tick(&mut self, pts: Ticks, duration: Ticks, running: Ticks) -> Result<bool> {
+        if !self.capture.in_front() {
+            self.stats.behind += 1;
+        }
         if !self.encoder.has_room() {
             // Nothing is lost in the pictures already encoded, so no keyframe is needed.
             self.stats.miss(Missing::EncoderFull, 1);
@@ -367,6 +370,11 @@ impl<'a> Session<'a> {
 
         let surface = match (&self.last, look) {
             (Some(s), Look::Picture) => Some(s.clone()),
+            // The last picture simply stays longer. Repeating it would take the place of a new one.
+            (Some(_), _) if self.encoder.is_behind() => {
+                self.stats.spared += 1;
+                return Ok(true);
+            }
             (Some(s), _) => {
                 self.stats.repeated += 1;
                 self.converter.duplicate(s).map_err(explain("repeating a frame"))?
