@@ -21,6 +21,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod compress;
+mod matching;
 mod mixer;
 mod processes;
 mod speakers;
@@ -34,5 +35,5 @@ mod windows;
 
 #[cfg(windows)]
 pub use crate::windows::{
-    capture, clip_writer, compress_live, encoder_check, memory_steps, microphones, program_pid, Microphone,
+    capture, clip_writer, compress_live, diagnostics, encoder_check, memory_steps, microphones, program_pid, Microphone,
 };

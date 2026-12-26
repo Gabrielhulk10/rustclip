@@ -80,6 +80,7 @@ pub struct Stream {
     pub timeline: Timeline,
     /// `None` for a process.
     pub device: Option<String>,
+    late: i64,
     /// Only for an output.
     volume: Option<IAudioEndpointVolume>,
     _event: Option<Event>,
@@ -151,6 +152,7 @@ impl Stream {
             microphone,
             timeline: Timeline::new(),
             device,
+            late: 0,
             volume: None,
             _event: event,
         })
@@ -166,7 +168,9 @@ impl Stream {
     }
 
     /// Moves everything Windows has ready onto the timeline. An error means that the device is gone.
-    pub fn read(&mut self, clock: &Clock, gain: f32) -> Result<()> {
+    /// `late` is how many frames this sound comes after its real time.
+    pub fn read(&mut self, clock: &Clock, gain: f32, late: i64) -> Result<()> {
+        self.timeline.move_earlier(late - std::mem::replace(&mut self.late, late));
         unsafe {
             while self.capture.GetNextPacketSize()? > 0 {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
@@ -180,11 +184,11 @@ impl Stream {
                 let now = now();
                 let timing = if !has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) && (now - time).abs() < PLAUSIBLE_TICKS {
                     Timing::Device {
-                        frame: clock.frame_at(time),
+                        frame: clock.frame_at(time) - late as f64,
                         after_loss: has(AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0),
                     }
                 } else {
-                    Timing::Arrival { frame: clock.frame_at(now) - frames as f64 }
+                    Timing::Arrival { frame: clock.frame_at(now) - frames as f64 - late as f64 }
                 };
                 let start = clock.next();
                 if has(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
