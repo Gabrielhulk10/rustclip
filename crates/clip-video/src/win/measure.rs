@@ -59,7 +59,7 @@ pub fn memory_steps(config: &VideoConfig, screen: bool, step: &mut dyn FnMut(&st
             }
         }
         encoder.pump(&mut stats, &mut |_| packets += 1)?;
-        timer.wait(&signal, pacer.due()).map_err(explain("waiting"))?;
+        timer.wait(&signal, encoder.unfinished(), pacer.due()).map_err(explain("waiting"))?;
     }
     step(&format!("3 s encoded ({packets} frames)"));
 
