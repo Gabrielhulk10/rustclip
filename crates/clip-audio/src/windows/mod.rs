@@ -9,14 +9,16 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use clip_core::{
-    AudioCapture, AudioConfig, AudioTrack, EngineEvents, Error, Event, Packet, PacketKind, PacketSink, Result, Ticks,
-    TrackId, TrackInfo, TICKS_PER_SEC,
+    AudioCapture, AudioConfig, AudioTrack, ClipWriter, EngineEvents, Error, Event, Packet, PacketKind, PacketSink,
+    Result, StreamInfo, Ticks, TrackId, TrackInfo, TICKS_PER_SEC,
 };
 use windows::core::w;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL};
 use windows::Win32::Media::Audio::IMMDeviceEnumerator;
 use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_LITE, MF_VERSION};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoDecrementMTAUsage, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED, CO_MTA_USAGE_COOKIE,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -29,6 +31,7 @@ use crate::compress::{Compressor, Encode};
 use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LATENCY};
 use crate::processes::{tree_roots, Process};
 use crate::timeline::SAMPLE_RATE;
+use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
 const WAKE_EVERY: Duration = Duration::from_millis(20);
@@ -146,7 +149,8 @@ struct Track {
     kind: AudioTrack,
     sources: &'static [Source],
     limiter: Limiter,
-    compressor: Compressor<Encoder>,
+    /// `None` delivers uncompressed sound.
+    compressor: Option<Compressor<Encoder>>,
 }
 
 struct Session {
@@ -154,7 +158,7 @@ struct Session {
     devices: IMMDeviceEnumerator,
     clock: Clock,
     kbps: u32,
-    /// AudioSpecificConfig, the same for every track.
+    /// AudioSpecificConfig, the same for every track. Empty for uncompressed sound.
     header: Vec<u8>,
     tracks: Vec<Track>,
     inputs: Vec<Input>,
@@ -168,9 +172,8 @@ impl Session {
         let kbps = supported_kbps(config.kbps_per_track);
         // Fails here, and not in the middle of a recording, if this PC has no encoder. The first track uses it; the
         // others make their own when there is something to hear.
-        let encoder = Encoder::new(kbps)?;
-        let header = encoder.header().to_vec();
-        let mut encoder = Some(encoder);
+        let mut encoder = if config.compress { Some(Encoder::new(kbps)?) } else { aac::check().map(|()| None)? };
+        let header = encoder.as_ref().map_or_else(Vec::new, |e| e.header().to_vec());
         let tracks: Vec<Track> = config
             .tracks
             .iter()
@@ -178,7 +181,7 @@ impl Session {
                 kind,
                 sources: sources_of(kind, has_game),
                 limiter: Limiter::new(),
-                compressor: Compressor::new(encoder.take()),
+                compressor: config.compress.then(|| Compressor::new(encoder.take())),
             })
             .collect();
 
@@ -242,7 +245,9 @@ impl Session {
             std::thread::park_timeout(WAKE_EVERY);
         }
         for (id, track) in (self.setup.first_track..).zip(self.tracks.drain(..)) {
-            track.compressor.finish(&mut |time, data| send(&*self.setup.sink, id, time, data))?;
+            if let Some(c) = track.compressor {
+                c.finish(&mut |time, data| send(&*self.setup.sink, id, time, data))?;
+            }
         }
         Ok(())
     }
@@ -258,9 +263,11 @@ impl Session {
                 }
             }
             track.limiter.write_pcm(mix, pcm);
-            track.compressor.push(pcm, time, || Encoder::new(self.kbps), &mut |time, data| {
-                send(&*self.setup.sink, id, time, data)
-            })?;
+            let deliver = &mut |time, data: &[u8]| send(&*self.setup.sink, id, time, data);
+            match &mut track.compressor {
+                Some(c) => c.push(pcm, time, || Encoder::new(self.kbps), deliver)?,
+                None => deliver(time, writer::pack(pcm)),
+            }
         }
         for input in &mut self.inputs {
             if let State::Open(stream) = &mut input.state {
@@ -451,6 +458,47 @@ impl Drop for Com {
     }
 }
 
+/// Wraps the function that creates a clip's file, so that uncompressed sound is compressed on its way there. Sound that
+/// is already compressed passes unchanged.
+pub fn clip_writer(
+    info: &StreamInfo,
+    kbps: u32,
+    file: impl FnOnce(&StreamInfo) -> Result<Box<dyn ClipWriter>>,
+) -> Result<Box<dyn ClipWriter>> {
+    let tracks = writer::uncompressed(info);
+    let file = file(&writer::compressed(info))?;
+    if tracks.is_empty() {
+        return Ok(file);
+    }
+    let (kbps, windows) = (supported_kbps(kbps), (MediaFoundation::start()?, Mta::keep()?));
+    let new_encoder = move || {
+        let _in_use = &windows;
+        Encoder::new(kbps)
+    };
+    Ok(Box::new(CompressingWriter::new(file, &tracks, PACKET_TICKS, new_encoder)))
+}
+
+/// Keeps COM's multithreaded apartment alive. Unlike [`Com`], it belongs to no thread: a file can be created on one
+/// thread and written on another.
+struct Mta(CO_MTA_USAGE_COOKIE);
+
+impl Mta {
+    fn keep() -> Result<Self> {
+        unsafe { CoIncrementMTAUsage() }.map(Self).map_err(|e| Error::Other(format!("COM: {e}")))
+    }
+}
+
+impl Drop for Mta {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CoDecrementMTAUsage(self.0);
+        }
+    }
+}
+
+// SAFETY: the cookie is only a number for Windows, which any thread may give back.
+unsafe impl Send for Mta {}
+
 struct MediaFoundation;
 
 impl MediaFoundation {
@@ -556,6 +604,21 @@ pub fn encoder_check() -> Result<Compressed> {
     }
     encoder.finish(&mut keep)?;
     Ok((header, packets))
+}
+
+/// Compresses blocks of sound with one encoder that stays on, as when recording without a replay on disk. For the tests.
+#[doc(hidden)]
+pub fn compress_live(kbps: u32, blocks: impl Iterator<Item = (Ticks, Vec<u8>)>) -> Result<Vec<(Ticks, Vec<u8>)>> {
+    let _com = Com::start();
+    let _mf = MediaFoundation::start()?;
+    let mut encoder = Encoder::new(kbps)?;
+    let mut packets = Vec::new();
+    let mut keep = |time, data: &[u8]| packets.push((time, data.to_vec()));
+    for (time, pcm) in blocks {
+        encoder.encode(&pcm, time, &mut keep)?;
+    }
+    encoder.finish(&mut keep)?;
+    Ok(packets)
 }
 
 /// Switches the pieces of this module on one at a time and calls `step` after each, for the program that measures
