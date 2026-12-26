@@ -3,6 +3,7 @@
 mod aac;
 mod stream;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -32,7 +33,7 @@ use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LA
 use crate::processes::{tree_roots, Process};
 use crate::timeline::{Frame, SAMPLE_RATE};
 use crate::voices::{self, Playing, Recipe, Rest};
-use crate::volume::{self, Ramp, VolumeCorrection};
+use crate::volume::{self, Known, Ramp, VolumeCorrection};
 use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
@@ -43,15 +44,25 @@ const LONGEST_RETRY: Ticks = 30 * TICKS_PER_SEC;
 /// Each program costs a stream, so a name that matches many programs cannot use up the PC.
 const MAX_PROGRAMS: usize = 6;
 
+static DESCRIPTION: Mutex<String> = Mutex::new(String::new());
+
+/// What the last session found out about the volume and the delays, for the log.
+pub fn diagnostics() -> String {
+    DESCRIPTION.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The audio module, ready to start.
 pub fn capture() -> Box<dyn AudioCapture> {
     Box::new(Capture::default())
 }
 
+/// What was found out about each output since the program started, by its id.
+type Outputs = Mutex<HashMap<String, Known>>;
+
 #[derive(Default)]
 struct Capture {
     muted: Arc<AtomicBool>,
-    lowered: Arc<Mutex<Vec<String>>>,
+    outputs: Arc<Outputs>,
     running: Option<Running>,
 }
 
@@ -80,7 +91,7 @@ impl AudioCapture for Capture {
             sink,
             events,
             muted: self.muted.clone(),
-            lowered: self.lowered.clone(),
+            outputs: self.outputs.clone(),
             stop: stop.clone(),
         };
         let thread = std::thread::Builder::new().name("audio".into()).spawn(move || session.run(&ready))?;
@@ -122,8 +133,7 @@ struct Setup {
     sink: Arc<dyn PacketSink>,
     events: Arc<dyn EngineEvents>,
     muted: Arc<AtomicBool>,
-    /// Outputs whose sound reaches us after their Windows volume, found out since the program started.
-    lowered: Arc<Mutex<Vec<String>>>,
+    outputs: Arc<Outputs>,
     stop: Arc<AtomicBool>,
 }
 
@@ -176,6 +186,10 @@ struct Session {
     inputs: Vec<Input>,
     look_at: Ticks,
     voices: Voices,
+    /// Frames by which Windows gives the sound of single programs after that of the output.
+    late: i64,
+    /// Blocks sent before all the sound of the game had arrived.
+    short: u32,
 }
 
 /// The chat programs, for the mix.
@@ -233,7 +247,19 @@ impl Session {
             next: None,
             gains: [1.0, 0.0, 0.0],
         };
-        Ok(Self { devices, clock: Clock::new(now()), kbps, header, tracks, inputs, look_at: 0, voices, setup })
+        Ok(Self {
+            devices,
+            clock: Clock::new(now()),
+            kbps,
+            header,
+            tracks,
+            inputs,
+            look_at: 0,
+            voices,
+            late: 0,
+            short: 0,
+            setup,
+        })
     }
 
     fn info(&self) -> Vec<TrackInfo> {
@@ -259,6 +285,7 @@ impl Session {
                 self.look_at = time + LOOK_EVERY;
                 self.look_for_programs();
                 self.follow_devices();
+                self.describe();
             }
             self.follow_programs();
             let muted = self.setup.muted.load(Ordering::Relaxed);
@@ -270,7 +297,7 @@ impl Session {
                     Source::Voice => voice_volume,
                     _ => 1.0,
                 };
-                input.read(&self.clock, gain, &self.setup.lowered);
+                input.read(&self.clock, gain, self.late, &self.setup.outputs);
             }
             self.change_recipe();
             let latency = if stopping { 0 } else { LATENCY };
@@ -278,6 +305,7 @@ impl Session {
                 self.send_block(start, &mut mix, &mut pcm)?;
             }
             if stopping {
+                self.describe();
                 break;
             }
             std::thread::park_timeout(WAKE_EVERY);
@@ -293,16 +321,23 @@ impl Session {
     fn send_block(&mut self, start: i64, mix: &mut Vec<[f32; 2]>, pcm: &mut Vec<u8>) -> Result<()> {
         let time = self.clock.time_of(start);
         let game = self.inputs.iter().find(|i| i.source == Source::Game && matches!(i.target, Target::Process(_)));
+        if let Some(Input { state: State::Open(stream), .. }) = game {
+            self.short += u32::from(stream.timeline.end().is_some_and(|end| end < start + BLOCK as i64));
+        }
         let game = game.and_then(|i| i.block(start));
         let mut outputs = Vec::new();
         for input in &mut self.inputs {
             if let (Some(correction), State::Open(stream)) = (&mut input.correction, &input.state) {
                 let mut sound = vec![[0.0; 2]; BLOCK];
                 stream.timeline.add_to(start, &mut sound);
-                let known = correction.proven();
+                let known = correction.known();
                 let (gain, game_gain) = correction.block(start, &sound, game.as_deref());
-                if let (false, true, Some(device)) = (known, correction.proven(), &stream.device) {
-                    self.setup.lowered.lock().unwrap_or_else(|e| e.into_inner()).push(device.clone());
+                if let (true, Some(device)) = (known != correction.known(), &stream.device) {
+                    let mut outputs = self.setup.outputs.lock().unwrap_or_else(|e| e.into_inner());
+                    outputs.insert(device.clone(), correction.known());
+                }
+                if input.source == Source::System {
+                    self.late = correction.known().late.unwrap_or(self.late);
                 }
                 outputs.push((input.source, sound, gain, game_gain));
             }
@@ -354,6 +389,14 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    fn describe(&self) {
+        let mut text = format!("{} blocks without all the sound of the game", self.short);
+        for correction in self.inputs.iter().filter_map(|i| i.correction.as_ref()) {
+            text.push_str(&format!("; output: {correction}"));
+        }
+        *DESCRIPTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
     }
 
     fn has(&self, kind: AudioTrack) -> bool {
@@ -558,19 +601,21 @@ impl Input {
         events.emit(Event::DeviceLost { module: "audio", reason });
     }
 
-    fn read(&mut self, clock: &Clock, gain: f32, lowered: &Mutex<Vec<String>>) {
+    fn read(&mut self, clock: &Clock, gain: f32, late: i64, outputs: &Outputs) {
         let State::Open(stream) = &mut self.state else {
             self.correction = None;
             return;
         };
-        if stream.read(clock, gain).is_err() {
+        let own_late = if matches!(self.target, Target::Process(_) | Target::AllBut(_)) { late } else { 0 };
+        if stream.read(clock, gain, own_late).is_err() {
             self.state = State::Closed { retry_at: 0 };
             return;
         }
         if let Some(volume) = stream.volume() {
             let correction = self.correction.get_or_insert_with(|| {
-                let known = lowered.lock().unwrap_or_else(|e| e.into_inner());
-                VolumeCorrection::new(stream.device.as_ref().is_some_and(|d| known.contains(d)))
+                let outputs = outputs.lock().unwrap_or_else(|e| e.into_inner());
+                let known = stream.device.as_ref().and_then(|d| outputs.get(d)).copied();
+                VolumeCorrection::new(known.unwrap_or_default(), late)
             });
             correction.note(clock.frame_at(now()) as i64, volume);
         }
@@ -841,7 +886,7 @@ pub fn memory_steps(devices: bool, step: &mut dyn FnMut(&str)) -> Result<()> {
             for _ in 0..50 {
                 std::thread::park_timeout(WAKE_EVERY);
                 for stream in &mut open {
-                    let _ = stream.read(&clock, 0.0);
+                    let _ = stream.read(&clock, 0.0, 0);
                 }
                 while clock.take_block(now(), LATENCY).is_some() {}
             }

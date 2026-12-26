@@ -77,7 +77,7 @@ mod app {
             }),
             copy_file: Arc::new(clip_system::copy_file),
             exporter: Arc::new(ExportProgram::new(std::env::current_exe()?.with_file_name("clip-export.exe"))),
-            diagnostics: clip_video::diagnostics,
+            diagnostics: || format!("{}; audio: {}", clip_video::diagnostics(), clip_audio::diagnostics()),
             give_back: Box::new(clip_engine::give_back),
             needs_setup: |game| Game::of(game).filter(|g| g.needs_setup()).map(Game::id),
         };
