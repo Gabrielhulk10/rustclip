@@ -115,6 +115,7 @@ mod prova {
             microphone: None,
             microphone_volume: 100,
             kbps_per_track: 160,
+            compress: true,
         };
         let recorder = Arc::new(Recorder::default());
         let mut audio = clip_audio::capture();

@@ -22,7 +22,7 @@ mod app {
     use clip_core::{Command, Event, HotkeySource, OpenTarget, Result, SaveOrigin, Status, Ticks};
     use clip_engine::{log, Engine, ExportProgram, Files, Message, Modules, Outside, Windows};
     use clip_highlights::{Game, Options, Watch};
-    use clip_shared::{paths, Client, NewClip, Received, Server, Settings, APP_NAME};
+    use clip_shared::{paths, Client, NewClip, Received, Server, Settings, APP_NAME, AUDIO_KBPS};
     use clip_system::{Notice, SavedClip};
 
     pub fn main() {
@@ -72,7 +72,9 @@ mod app {
             video: clip_video::pipeline(),
             audio: clip_audio::capture(),
             disk_replay: Box::new(clip_storage::disk_replay),
-            writer: Arc::new(clip_storage::mp4_clip_writer),
+            writer: Arc::new(|path, info, length| {
+                clip_audio::clip_writer(info, AUDIO_KBPS, |info| clip_storage::mp4_clip_writer(path, info, length))
+            }),
             copy_file: Arc::new(clip_system::copy_file),
             exporter: Arc::new(ExportProgram::new(std::env::current_exe()?.with_file_name("clip-export.exe"))),
             diagnostics: clip_video::diagnostics,
