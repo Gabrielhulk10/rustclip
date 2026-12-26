@@ -24,7 +24,7 @@ use super::explain;
 use super::signal::{now, Signal, Timer};
 use crate::geometry::{is_usable, output_size};
 use crate::pacing::Pacer;
-use crate::quality::Effort;
+use crate::quality::{Effort, VENDOR_INTEL};
 use crate::stats::{Missing, Stats, Step};
 
 const MODULE: &str = "video";
@@ -188,6 +188,7 @@ struct Session<'a> {
     encoder: Encoder,
     out: (u32, u32),
     gpu: String,
+    priority: &'static str,
     hdr: bool,
     /// Shown again while nothing moves.
     last: Option<Rc<Surface>>,
@@ -228,6 +229,8 @@ impl<'a> Session<'a> {
         signal: &'a Arc<Signal>,
     ) -> Result<Self> {
         let (device, context) = open_device(adapter)?;
+        // OBS leaves Intel out too: there the graphics card is part of the processor.
+        let priority = if adapter.vendor == VENDOR_INTEL { "normal" } else { device::go_first(&device, true) };
         let capture = Capture::open(&device, adapter, &config.target, monitor, config.show_cursor)?;
         let source = capture.size();
         if !is_usable(source) {
@@ -243,6 +246,7 @@ impl<'a> Session<'a> {
             .map_err(explain("preparing the video converter"))?;
         let session = Self {
             gpu: adapter.name.clone(),
+            priority,
             hdr: adapter.hdr,
             config,
             events,
@@ -264,11 +268,12 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}{}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
+                self.priority,
                 self.capture.trouble(),
                 self.stats
             );

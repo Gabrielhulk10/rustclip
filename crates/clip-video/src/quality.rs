@@ -6,6 +6,8 @@
 use clip_core::{Ticks, TICKS_PER_SEC};
 
 pub const VENDOR_AMD: u32 = 0x1002;
+pub const VENDOR_INTEL: u32 = 0x8086;
+pub const VENDOR_NVIDIA: u32 = 0x10DE;
 const MIN_QP: u32 = 16;
 const MAX_QP: u32 = 46;
 const WINDOW: Ticks = TICKS_PER_SEC / 2;

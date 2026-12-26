@@ -4,6 +4,9 @@
 
 use clip_core::{CaptureTarget, Error, Result, WindowId};
 use windows::core::{Interface, PCWSTR};
+use windows::Wdk::Graphics::Direct3D::{
+    D3DKMTSetProcessSchedulingPriorityClass, D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH, D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL,
+};
 use windows::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
     DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
@@ -20,13 +23,15 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput6, DXGI_ADAPTER_FLAG_SOFTWARE,
+    CreateDXGIFactory1, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1, IDXGIOutput, IDXGIOutput6,
+    DXGI_ADAPTER_FLAG_SOFTWARE,
 };
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, DEVMODEW,
     ENUM_REGISTRY_SETTINGS, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTOPRIMARY,
 };
+use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsWindow};
 
 use super::{explain, filled, WinResult};
@@ -274,6 +279,27 @@ impl Adapter {
         // SAFETY: plain call on a live object.
         let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
         Ok((device, context))
+    }
+}
+
+/// Asks Windows to run our work on the graphics card before the game's, or goes back to normal. A game without a limit
+/// on its frames keeps the card always busy, and each of ours would wait its turn. Our work is short, so the game
+/// hardly notices. Returns what Windows accepted, for the log: the second part may need an administrator.
+pub fn go_first(device: &ID3D11Device, first: bool) -> &'static str {
+    let (thread, class) =
+        if first { (7, D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH) } else { (0, D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL) };
+    // SAFETY: plain calls, on a live object and on our own process.
+    let (thread, process) = unsafe {
+        (
+            device.cast::<IDXGIDevice>().and_then(|d| d.SetGPUThreadPriority(thread)).is_ok(),
+            D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), class).is_ok(),
+        )
+    };
+    match (thread, process) {
+        (true, true) => "thread and process",
+        (true, false) => "thread",
+        (false, true) => "process",
+        (false, false) => "refused",
     }
 }
 

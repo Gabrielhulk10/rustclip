@@ -32,6 +32,7 @@ mod windows_only {
         quality_over_speed: u32,
         level: u8,
         ceiling: u32,
+        first: bool,
     }
 
     pub fn main() {
@@ -43,6 +44,7 @@ mod windows_only {
             quality_over_speed,
             level: 72,
             ceiling: NO_CEILING,
+            first: false,
         };
         let trials = [
             trial("come oggi", true, 75),
@@ -52,6 +54,8 @@ mod windows_only {
             trial("uno alla volta, veloce", true, 10),
             Trial { size: (2580, 1080), ..trial("1080p, come oggi", true, 75) },
             Trial { size: (2580, 1080), ..trial("1080p, insieme, sforzo medio", false, 50) },
+            Trial { first: true, ..trial("insieme, veloce, precedenza sul gioco", false, 10) },
+            Trial { size: (2580, 1080), first: true, ..trial("1080p, insieme, sforzo medio, precedenza", false, 50) },
             Trial { level: 85, ..trial("qualita' 85, chiesto QP 20", false, 10) },
             Trial { level: 40, ..trial("qualita' 40, chiesto QP 35", false, 10) },
             Trial { ceiling: 60, ..trial("tetto basso, il QP deve salire", false, 10) },
@@ -74,20 +78,26 @@ mod windows_only {
                 show_cursor: false,
             };
             let mut memory = 0.0;
-            let outcome =
-                clip_video::encoder_trial(&config, t.size, t.low_latency, t.quality_over_speed, SECONDS, &mut || {
-                    memory = private_mb()
-                });
+            let outcome = clip_video::encoder_trial(
+                &config,
+                t.size,
+                t.low_latency,
+                t.quality_over_speed,
+                t.first,
+                SECONDS,
+                &mut || memory = private_mb(),
+            );
             let (w, h) = t.size;
             say(match outcome {
                 Ok(o) => format!(
                     "{w}x{h}, {}: {:.0} fotogrammi al secondo, {:.1} ms l'uno, {:.3} bit per pixel, QP {}, memoria \
-                     {memory:.0} MB{} ({})",
+                     {memory:.0} MB, precedenza {}{} ({})",
                     t.what,
                     o.fps,
                     o.mean_encode_ms,
                     o.bits_per_pixel,
                     o.qp.map_or("non leggibile".into(), |(a, b, c)| format!("{a}/{b}/{c}")),
+                    if t.first { o.priority } else { "no" },
                     if o.reordered { ", ORDINE CAMBIATO" } else { "" },
                     o.encoder,
                 ),
