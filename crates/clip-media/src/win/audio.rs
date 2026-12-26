@@ -9,9 +9,8 @@ use windows::Win32::Media::MediaFoundation::*;
 
 use super::transform::{bytes, sample, subtype, time, Output, Transform};
 use super::{explain, Session, WinResult};
-use crate::export::audio_tracks;
-
 pub use crate::edit::sound::Stereo;
+use crate::{edit::sound::limit, export::audio_tracks};
 
 /// One audio track, decoded a little at a time.
 struct Track {
@@ -198,8 +197,10 @@ impl Mixer {
             track.mix(self.at, out, *gain)?;
         }
         self.at += out.len() as i64;
+        // Several loud tracks together would be cut hard. One alone stays as it was recorded.
+        let several = self.tracks.len() > 1;
         for v in out.iter_mut().flatten() {
-            *v = v.clamp(-1.0, 1.0);
+            *v = if several { limit(*v) } else { v.clamp(-1.0, 1.0) };
         }
         Ok(())
     }

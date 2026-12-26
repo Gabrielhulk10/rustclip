@@ -130,7 +130,7 @@ impl<'a> Sound<'a> {
 }
 
 /// Up to 0.8 it changes nothing; louder sounds come closer and closer to 1 instead of being cut.
-fn limit(v: f32) -> f32 {
+pub fn limit(v: f32) -> f32 {
     const KNEE: f32 = 0.8;
     let over = v.abs() - KNEE;
     if over <= 0.0 {
