@@ -19,10 +19,7 @@ mod windows_only {
     use clip_core::TICKS_PER_SEC;
     use clip_media::{decoder_pictures, DecoderPictures, Player, PlayerEvent};
     use clip_shared::TrackVolume;
-    use windows::Win32::System::Memory::{
-        HeapOptimizeResources, HeapSetInformation, HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
-        HEAP_OPTIMIZE_RESOURCES_INFORMATION,
-    };
+    use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
     use windows::Win32::System::ProcessStatus::{
         GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS_EX,
     };
@@ -147,7 +144,8 @@ mod windows_only {
 
     /// What was freed but Windows keeps ready for this process. What is left after this is really in use.
     fn give_back() {
-        let how = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, Flags: 0 };
+        // Version and flags of HEAP_OPTIMIZE_RESOURCES_INFORMATION, which the `windows` crate does not have.
+        let how = [1_u32, 0];
         // SAFETY: reads a local variable of the given size.
         let done = unsafe {
             HeapSetInformation(None, HeapOptimizeResources, Some((&raw const how).cast()), size_of_val(&how))
