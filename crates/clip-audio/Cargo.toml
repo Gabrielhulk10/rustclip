@@ -30,6 +30,7 @@ windows-core.workspace = true
 # Only for the test programs in examples/.
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = [
+    "Win32_Media_Audio_Endpoints",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",

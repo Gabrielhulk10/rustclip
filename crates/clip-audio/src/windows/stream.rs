@@ -6,7 +6,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::time::Duration;
 
 use clip_core::Ticks;
-use windows::core::{implement, Error, Interface, Result, HRESULT, PCWSTR, PROPVARIANT, PWSTR};
+use windows::core::{implement, Error, Interface, Result, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
 use windows::Win32::Media::Audio::{
@@ -18,6 +18,7 @@ use windows::Win32::Media::Audio::{
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, DEVICE_STATE_ACTIVE,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoTaskMemFree, IAgileObject, IAgileObject_Impl, CLSCTX_ALL, STGM_READ,
@@ -26,18 +27,23 @@ use windows::Win32::System::Threading::CreateEventW;
 
 use super::now;
 use crate::mixer::Clock;
-use crate::timeline::{Timeline, Timing, SAMPLE_RATE};
+use crate::speakers::{to_stereo, Speakers};
+use crate::timeline::{Frame, Timeline, Timing, SAMPLE_RATE};
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
+const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
+const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 /// What Windows keeps for us if the thread is late: 200 ms.
 const BUFFER_TICKS: Ticks = 2_000_000;
 /// A device timestamp further from the present than this is wrong.
 const PLAUSIBLE_TICKS: Ticks = 10_000_000;
+const MONO: Speakers = Speakers { channels: 1, mask: 0x4 };
 const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Windows converts every device to this format, including the number of channels.
-fn format(channels: u16) -> WAVEFORMATEX {
-    WAVEFORMATEX {
+/// Windows converts every device to this format. The number of channels should be the device's own: see [`Speakers`].
+fn format(speakers: Speakers) -> WAVEFORMATEXTENSIBLE {
+    let Speakers { channels, mask } = speakers;
+    let plain = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
         nChannels: channels,
         nSamplesPerSec: SAMPLE_RATE as u32,
@@ -45,13 +51,28 @@ fn format(channels: u16) -> WAVEFORMATEX {
         nBlockAlign: channels * 4,
         wBitsPerSample: 32,
         cbSize: 0,
+    };
+    if channels <= 2 {
+        // With `cbSize` zero, Windows reads only this first part.
+        return WAVEFORMATEXTENSIBLE { Format: plain, ..Default::default() };
+    }
+    WAVEFORMATEXTENSIBLE {
+        Format: WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_EXTENSIBLE,
+            cbSize: (size_of::<WAVEFORMATEXTENSIBLE>() - size_of::<WAVEFORMATEX>()) as u16,
+            ..plain
+        },
+        Samples: WAVEFORMATEXTENSIBLE_0 { wValidBitsPerSample: 32 },
+        dwChannelMask: mask,
+        SubFormat: SUBTYPE_IEEE_FLOAT,
     }
 }
 
 pub struct Stream {
     client: IAudioClient,
     capture: IAudioCaptureClient,
-    channels: usize,
+    /// Share of each channel that goes left and right.
+    weights: Vec<Frame>,
     microphone: bool,
     pub timeline: Timeline,
     /// `None` for a process.
@@ -68,8 +89,10 @@ impl Stream {
         unsafe {
             let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            initialize(&client, AUDCLNT_STREAMFLAGS_LOOPBACK, 2)?;
-            Self::start(client, 2, false, Some(device_id(&device)?), None)
+            let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
+            let (client, speakers) =
+                initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
+            Self::start(client, speakers, false, Some(device_id(&device)?), None)
         }
     }
 
@@ -79,31 +102,34 @@ impl Stream {
             let device = microphone_device(devices, wanted)?;
             // A microphone with one channel is asked for one, so nothing depends on how Windows would double it.
             let mut client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            let mut channels = if own_channels(&client) == Some(1) { 1 } else { 2 };
-            if initialize(&client, 0, channels).is_err() {
-                channels = 3 - channels;
+            let one = own_speakers(&client).is_some_and(|s| s.channels == 1);
+            let mut speakers = if one { MONO } else { Speakers::STEREO };
+            if initialize(&client, 0, speakers).is_err() {
+                speakers = if one { Speakers::STEREO } else { MONO };
                 client = device.Activate(CLSCTX_ALL, None)?;
-                initialize(&client, 0, channels)?;
+                initialize(&client, 0, speakers)?;
             }
-            Self::start(client, channels, true, Some(device_id(&device)?), None)
+            Self::start(client, speakers, true, Some(device_id(&device)?), None)
         }
     }
 
     /// The process and all of its children. Needs Windows 10 version 2004 or later.
-    pub fn process(pid: u32) -> Result<Self> {
+    pub fn process(devices: &IMMDeviceEnumerator, pid: u32) -> Result<Self> {
         unsafe {
-            let client = activate_process(pid)?;
-            initialize(&client, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 2)?;
+            // A program can play on any output, not only the default one, and this kind of stream does not say which.
+            let own = widest_speakers(devices).unwrap_or(Speakers::STEREO);
+            let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+            let (client, speakers) = initialize_wide(activate_process(pid)?, own, flags, || activate_process(pid))?;
             // Windows requires the event for this kind of stream, but the thread has its own rhythm.
             let event = Event(CreateEventW(None, false, false, None)?);
             client.SetEventHandle(event.0)?;
-            Self::start(client, 2, false, None, Some(event))
+            Self::start(client, speakers, false, None, Some(event))
         }
     }
 
     unsafe fn start(
         client: IAudioClient,
-        channels: u16,
+        speakers: Speakers,
         microphone: bool,
         device: Option<String>,
         event: Option<Event>,
@@ -113,7 +139,7 @@ impl Stream {
         Ok(Self {
             client,
             capture,
-            channels: channels as usize,
+            weights: speakers.weights(),
             microphone,
             timeline: Timeline::new(),
             device,
@@ -147,24 +173,17 @@ impl Stream {
                     let silence = std::iter::repeat_n([0.0; 2], frames as usize);
                     self.timeline.write(timing, silence, gain, start);
                 } else {
-                    let bytes = std::slice::from_raw_parts(data, frames as usize * self.channels * 4);
-                    let sample = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                    if self.channels == 1 {
-                        let input = bytes.chunks_exact(4).map(|b| [sample(b); 2]);
-                        self.timeline.write(timing, input, gain, start);
+                    let size = self.weights.len() * 4;
+                    let bytes = std::slice::from_raw_parts(data, frames as usize * size);
+                    let input = || bytes.chunks_exact(size).map(|f| to_stereo(f, &self.weights));
+                    // Many microphones are plugged into one side of a stereo input: use that side for both.
+                    let silent = |side: usize| self.microphone && input().all(|f| f[side] == 0.0);
+                    if silent(1) {
+                        self.timeline.write(timing, input().map(|f| [f[0]; 2]), gain, start);
+                    } else if silent(0) {
+                        self.timeline.write(timing, input().map(|f| [f[1]; 2]), gain, start);
                     } else {
-                        let input = || bytes.chunks_exact(8).map(|b| [sample(b), sample(&b[4..])]);
-                        // Many microphones are plugged into one side of a stereo input: use that side for both.
-                        let silent = |side: usize| self.microphone && input().all(|f| f[side] == 0.0);
-                        if silent(1) {
-                            let left = input().map(|f| [f[0]; 2]);
-                            self.timeline.write(timing, left, gain, start);
-                        } else if silent(0) {
-                            let right = input().map(|f| [f[1]; 2]);
-                            self.timeline.write(timing, right, gain, start);
-                        } else {
-                            self.timeline.write(timing, input(), gain, start);
-                        }
+                        self.timeline.write(timing, input(), gain, start);
                     }
                 }
                 self.capture.ReleaseBuffer(frames)?;
@@ -192,22 +211,56 @@ impl Drop for Event {
     }
 }
 
-unsafe fn initialize(client: &IAudioClient, flags: u32, channels: u16) -> Result<()> {
+unsafe fn initialize(client: &IAudioClient, flags: u32, speakers: Speakers) -> Result<()> {
+    let format = format(speakers);
     client.Initialize(
         AUDCLNT_SHAREMODE_SHARED,
         flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
         BUFFER_TICKS,
         0,
-        &format(channels),
+        (&raw const format).cast(),
         None,
     )
 }
 
-unsafe fn own_channels(client: &IAudioClient) -> Option<u16> {
+/// Asks for all the channels, or for stereo if Windows refuses: quiet sound is better than none. A client that has
+/// refused once cannot be used again, so `another` makes a new one.
+unsafe fn initialize_wide(
+    client: IAudioClient,
+    own: Speakers,
+    flags: u32,
+    another: impl FnOnce() -> Result<IAudioClient>,
+) -> Result<(IAudioClient, Speakers)> {
+    if own.channels > 2 {
+        if initialize(&client, flags, own).is_ok() {
+            return Ok((client, own));
+        }
+        let client = another()?;
+        initialize(&client, flags, Speakers::STEREO)?;
+        return Ok((client, Speakers::STEREO));
+    }
+    initialize(&client, flags, Speakers::STEREO)?;
+    Ok((client, Speakers::STEREO))
+}
+
+unsafe fn own_speakers(client: &IAudioClient) -> Option<Speakers> {
     let format = client.GetMixFormat().ok()?;
-    let channels = (*format).nChannels;
+    let plain = *format;
+    let mask = if plain.wFormatTag == WAVE_FORMAT_EXTENSIBLE {
+        (*format.cast::<WAVEFORMATEXTENSIBLE>()).dwChannelMask
+    } else {
+        0
+    };
     CoTaskMemFree(Some(format.cast()));
-    Some(channels)
+    Some(Speakers { channels: plain.nChannels, mask })
+}
+
+/// The output device with the most channels.
+unsafe fn widest_speakers(devices: &IMMDeviceEnumerator) -> Option<Speakers> {
+    let all = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+    (0..all.GetCount().ok()?)
+        .filter_map(|i| own_speakers(&all.Item(i).ok()?.Activate(CLSCTX_ALL, None).ok()?))
+        .max_by_key(|s| s.channels)
 }
 
 pub fn enumerator() -> Result<IMMDeviceEnumerator> {
