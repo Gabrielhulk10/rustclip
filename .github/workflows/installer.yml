@@ -7,8 +7,8 @@ on:
     paths:
       - installer/**
       - .github/workflows/installer.yml
-      - crates/clip-engine/src/main.rs
-      - crates/clip-system/src/autostart.rs
+      - crates/**
+      - Cargo.lock
   workflow_dispatch:
 
 permissions:
