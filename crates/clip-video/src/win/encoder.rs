@@ -150,14 +150,17 @@ impl Encoder {
 
             let settings = transform.cast::<ICodecAPI>().ok();
             // Some encoders read the settings before the format is chosen, others only after.
-            let apply = || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, adapter.vendor, tuned));
+            let apply =
+                || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, size, adapter.vendor, tuned));
             apply();
             transform.SetOutputType(0, &output_type(codec, config, size, tuned)?, 0)?;
             transform.SetInputType(0, &input_type(config, size, tuned)?, 0)?;
             let constant_quality = apply();
 
             let ceiling = match config.rate {
-                RateControl::Quality { level, max_kbps } if constant_quality => Some(Ceiling::new(level, max_kbps)),
+                RateControl::Quality { level, .. } if constant_quality => {
+                    Some(Ceiling::new(level, config.rate.max_kbps(size, config.fps)))
+                }
                 _ => None,
             };
             let header = declared_header(&transform, codec);
@@ -437,7 +440,7 @@ fn output_type(codec: Codec, config: &VideoConfig, size: (u32, u32), tuned: bool
     let t = media_type(&subtype(codec), config, size, tuned)?;
     // SAFETY: plain calls on a live object.
     unsafe {
-        t.SetUINT32(&MF_MT_AVG_BITRATE, mean_kbps(config.rate).saturating_mul(1000))?;
+        t.SetUINT32(&MF_MT_AVG_BITRATE, mean_kbps(config, size).saturating_mul(1000))?;
         if tuned {
             match codec {
                 Codec::H264 => {
@@ -458,11 +461,12 @@ fn input_type(config: &VideoConfig, size: (u32, u32), tuned: bool) -> WinResult<
     media_type(&MFVideoFormat_NV12, config, size, tuned)
 }
 
-fn mean_kbps(rate: RateControl) -> u32 {
-    match rate {
-        RateControl::Constant { kbps } => kbps.max(500),
+fn mean_kbps(config: &VideoConfig, size: (u32, u32)) -> u32 {
+    let max_kbps = config.rate.max_kbps(size, config.fps);
+    match config.rate {
+        RateControl::Constant { .. } => max_kbps.max(500),
         // Only used by encoders that do not support constant quality.
-        RateControl::Quality { max_kbps, .. } => (max_kbps / 3 * 2).max(500),
+        RateControl::Quality { .. } => (max_kbps / 3 * 2).max(500),
     }
 }
 
@@ -473,7 +477,14 @@ fn set(settings: &ICodecAPI, key: &GUID, value: VARIANT) -> bool {
 }
 
 /// Returns true if the encoder works at constant quality.
-fn apply_settings(settings: &ICodecAPI, codec: Codec, config: &VideoConfig, vendor: u32, tuned: bool) -> bool {
+fn apply_settings(
+    settings: &ICodecAPI,
+    codec: Codec,
+    config: &VideoConfig,
+    size: (u32, u32),
+    vendor: u32,
+    tuned: bool,
+) -> bool {
     let number = |key: &GUID, value: u32| set(settings, key, VARIANT::from(value));
     let mode = |m: eAVEncCommonRateControlMode| number(&CODECAPI_AVEncCommonRateControlMode, m.0 as u32);
     let bps = |kbps: u32| kbps.saturating_mul(1000);
@@ -489,14 +500,14 @@ fn apply_settings(settings: &ICodecAPI, codec: Codec, config: &VideoConfig, vend
             }
             false
         }
-        RateControl::Quality { level, max_kbps } => {
+        RateControl::Quality { level, .. } => {
             let supported =
                 mode(eAVEncCommonRateControlMode_Quality) && set_quality(settings, codec, qp_for_level(level));
             if !supported {
                 mode(eAVEncCommonRateControlMode_PeakConstrainedVBR);
-                number(&CODECAPI_AVEncCommonMeanBitRate, bps(mean_kbps(config.rate)));
+                number(&CODECAPI_AVEncCommonMeanBitRate, bps(mean_kbps(config, size)));
             }
-            number(&CODECAPI_AVEncCommonMaxBitRate, bps(max_kbps));
+            number(&CODECAPI_AVEncCommonMaxBitRate, bps(config.rate.max_kbps(size, config.fps)));
             supported
         }
     };
