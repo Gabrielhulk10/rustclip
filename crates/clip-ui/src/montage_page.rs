@@ -554,12 +554,13 @@ impl App {
         else {
             return;
         };
+        let Some(size) = App::preview_size(&w) else { return self.refresh_montage() };
         let number = self.preview_number.get() + 1;
         self.preview_number.set(number);
         let job = edit.job(1, 0, &volumes, PathBuf::new(), false);
         let part = move |part| on_window(move |app| app.preview_part(number, part));
         let playback = w.global::<Anteprima>();
-        let preview = Preview::open_edit(&job, App::preview_size(&w), part);
+        let preview = Preview::open_edit(&job, size, part);
         if let Some(player) = preview.player() {
             player.seek(preview::ticks(playback.get_testa()));
             if playback.get_in_corso() {

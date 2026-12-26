@@ -215,8 +215,8 @@ export component Palco inherits Rectangle {
         width: parent.width - 2px;
         height: parent.height - 48px;
         background: Tema.palco;
-        changed width => { Anteprima.palco-largo = self.width; }
-        changed height => { Anteprima.palco-alto = self.height; }
+        changed width => { Anteprima.palco-largo = self.width; Anteprima.palco-cambiato(); }
+        changed height => { Anteprima.palco-alto = self.height; Anteprima.palco-cambiato(); }
         init => {
             Anteprima.palco-largo = self.width;
             Anteprima.palco-alto = self.height;
