@@ -64,7 +64,8 @@ pub fn encoder_trial(
 
     let frame = TICKS_PER_SEC / Ticks::from(config.fps.max(1));
     let (begin, length) = (now(), WARM_UP + Ticks::from(seconds) * TICKS_PER_SEC);
-    let (mut stats, mut frames, mut packets, mut bytes) = (Stats::default(), 0u32, 0u64, 0u64);
+    let (mut stats, mut frames, mut packets, mut bytes) =
+        (Stats { in_front: true, ..Stats::default() }, 0u32, 0u64, 0u64);
     let (mut last, mut reordered) = (Ticks::MIN, false);
     let mut warm = false;
     loop {
@@ -74,7 +75,7 @@ pub fn encoder_trial(
         }
         if !warm && t >= WARM_UP {
             warm = true;
-            (stats, packets, bytes) = (Stats::default(), 0, 0);
+            (stats, packets, bytes) = (Stats { in_front: true, ..Stats::default() }, 0, 0);
         }
         while encoder.has_room() {
             // The view goes up and down, right and left, a few pixels at a time.
@@ -92,7 +93,7 @@ pub fn encoder_trial(
             reordered |= p.pts < last;
             last = p.pts;
         })?;
-        timer.wait(&signal, now() + TICKS_PER_SEC / 1000).map_err(explain("waiting"))?;
+        timer.wait(&signal, encoder.unfinished(), now() + TICKS_PER_SEC / 1000).map_err(explain("waiting"))?;
     }
     measured();
     let took = (now() - begin - WARM_UP) as f64 / TICKS_PER_SEC as f64;

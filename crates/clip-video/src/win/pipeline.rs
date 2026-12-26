@@ -317,16 +317,17 @@ impl<'a> Session<'a> {
                 }
                 sink.push(packet);
             }
-            timer.wait(self.signal, pacer.due()).map_err(explain("waiting for the next frame"))?;
+            timer
+                .wait(self.signal, self.encoder.unfinished(), pacer.due())
+                .map_err(explain("waiting for the next frame"))?;
         }
         Ok(true)
     }
 
     /// Returns false if the window is gone.
     fn tick(&mut self, pts: Ticks, duration: Ticks, running: Ticks) -> Result<bool> {
-        if !self.capture.in_front() {
-            self.stats.behind += 1;
-        }
+        self.stats.in_front = self.capture.in_front();
+        self.stats.behind += u64::from(!self.stats.in_front);
         if !self.encoder.has_room() {
             // Nothing is lost in the pictures already encoded, so no keyframe is needed.
             self.stats.miss(Missing::EncoderFull, 1);

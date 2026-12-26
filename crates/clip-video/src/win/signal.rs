@@ -6,11 +6,11 @@ use std::sync::OnceLock;
 
 use clip_core::{Ticks, TICKS_PER_SEC};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateWaitableTimerExW, SetEvent, SetWaitableTimer, WaitForMultipleObjects,
-    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, TIMER_ALL_ACCESS,
+    CreateEventW, CreateWaitableTimerExW, ResetEvent, SetEvent, SetWaitableTimer, WaitForMultipleObjects,
+    WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, TIMER_ALL_ACCESS,
 };
 
 use super::WinResult;
@@ -64,6 +64,29 @@ impl Signal {
     }
 }
 
+/// Tells when the graphics card has finished a piece of work.
+pub struct Done(OwnedHandle);
+
+impl Done {
+    /// Starts as finished.
+    pub fn new() -> WinResult<Self> {
+        // SAFETY: the handle is new and nobody else closes it.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(CreateEventW(None, true, true, PCWSTR::null())?.0) }))
+    }
+
+    /// Back to unfinished. The caller passes the handle to whatever will set it.
+    pub fn restart(&self) -> HANDLE {
+        // SAFETY: the handle lives as long as `self`.
+        let _ = unsafe { ResetEvent(raw(&self.0)) };
+        raw(&self.0)
+    }
+
+    pub fn is_set(&self) -> bool {
+        // SAFETY: as above, and it does not wait.
+        unsafe { WaitForSingleObject(raw(&self.0), 0) == WAIT_OBJECT_0 }
+    }
+}
+
 /// Wakes at a precise time without spinning and without raising the timer rate of the whole system.
 pub struct Timer(OwnedHandle);
 
@@ -78,8 +101,8 @@ impl Timer {
         }
     }
 
-    /// Returns when `due` arrives or when the signal wakes it, whichever comes first.
-    pub fn wait(&self, signal: &Signal, due: Ticks) -> WinResult<()> {
+    /// Returns when `due` arrives, when the signal wakes it or when `done` is finished, whichever comes first.
+    pub fn wait(&self, signal: &Signal, done: Option<&Done>, due: Ticks) -> WinResult<()> {
         let left = due - now();
         if left <= 0 {
             return Ok(());
@@ -87,7 +110,8 @@ impl Timer {
         // SAFETY: both handles are alive and the due time is read before the call returns.
         unsafe {
             SetWaitableTimer(raw(&self.0), &-left, 0, None, None, false)?;
-            WaitForMultipleObjects(&[raw(&signal.event), raw(&self.0)], false, INFINITE);
+            let handles = [raw(&signal.event), raw(&self.0), done.map_or(HANDLE::default(), |d| raw(&d.0))];
+            WaitForMultipleObjects(&handles[..2 + usize::from(done.is_some())], false, INFINITE);
         }
         Ok(())
     }
@@ -101,13 +125,23 @@ mod tests {
     fn timer_waits_until_due_and_the_signal_cuts_it_short() {
         let (timer, signal) = (Timer::new().unwrap(), Signal::new().unwrap());
         let t = now();
-        timer.wait(&signal, t + TICKS_PER_SEC / 20).unwrap();
+        timer.wait(&signal, None, t + TICKS_PER_SEC / 20).unwrap();
         assert!(now() - t >= TICKS_PER_SEC / 25);
 
         signal.stop();
         assert!(signal.stopping());
         let t = now();
-        timer.wait(&signal, t + 30 * TICKS_PER_SEC).unwrap();
+        timer.wait(&signal, None, t + 30 * TICKS_PER_SEC).unwrap();
         assert!(now() - t < 5 * TICKS_PER_SEC);
+
+        let done = Done::new().unwrap();
+        assert!(done.is_set());
+        let handle = done.restart();
+        assert!(!done.is_set());
+        // SAFETY: `done` is alive.
+        unsafe { SetEvent(handle).unwrap() };
+        let t = now();
+        timer.wait(&signal, Some(&done), t + 30 * TICKS_PER_SEC).unwrap();
+        assert!(done.is_set() && now() - t < 5 * TICKS_PER_SEC);
     }
 }
