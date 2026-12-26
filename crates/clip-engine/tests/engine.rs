@@ -303,20 +303,25 @@ fn nothing_is_recorded_without_a_game() {
 }
 
 #[test]
-fn memory_goes_back_to_windows_only_when_no_session_follows() {
+fn unused_memory_goes_back_to_windows_when_things_are_quiet() {
     let b = Bench::new("memory", |_| {});
+    let times = || b.given_back.load(Ordering::SeqCst);
     b.game(Some(1));
     b.fill(10);
     b.game(None);
     b.game(Some(2));
+    b.fill(10);
     std::thread::sleep(Duration::from_millis(5500));
-    assert_eq!(b.given_back.load(Ordering::SeqCst), 0, "a game is running");
-    b.game(None);
-    // The last game can still be saved, before and after.
+    assert_eq!(times(), 0, "a game has just started");
+    std::thread::sleep(Duration::from_millis(5000));
+    assert_eq!(times(), 1, "what the start needed");
     b.send(SAVE);
     b.saved();
+    assert_eq!(times(), 2, "the encoders of the clip");
+    b.game(None);
     std::thread::sleep(Duration::from_millis(5500));
-    assert_eq!(b.given_back.load(Ordering::SeqCst), 1);
+    assert_eq!(times(), 3, "the session");
+    // The last game can still be saved.
     b.send(SAVE);
     b.saved();
 }

@@ -70,7 +70,7 @@ L'encoder sta con la cattura, non con il replay: i fotogrammi devono restare sul
 - **`push` ed `emit` non aspettano mai.** Il motore usa una coda limitata. Se si riempie, scarta fino al prossimo keyframe, ne chiede uno e segnala i fotogrammi persi.
 - **Avvio di una sessione**: il motore avvia video e audio, unisce i `TrackInfo` in ordine di `TrackId` e poi chiama `begin`. I pacchetti arrivati prima di `begin` vengono scartati.
 - Una clip non mescola due formati: se cambiano la risoluzione del desktop, le impostazioni o il codec, inizia una nuova sessione e il replay riparte da zero. Se cambia solo la finestra del gioco, il replay continua: il video ha sempre la forma del monitor, con bande nere se la finestra ha un'altra forma.
-- Audio sempre in AAC prima del buffer. La traccia `Mix` è la prima, così ogni player la riproduce.
+- **Audio**: nel replay su disco resta non compresso (PCM a 16 bit, `header` vuoto nel `TrackInfo`) e `clip_audio::clip_writer` lo comprime in AAC mentre scrive il file. Ogni codificatore AAC di Windows occupa quasi 10 MB (misurato), quindi esistono solo durante un salvataggio o una registrazione lunga. Nel replay in RAM l'audio è già AAC, perché lì peserebbe dieci volte tanto. La traccia `Mix` è la prima, così ogni player la riproduce.
 - `ClipWriter` scrive un pacchetto alla volta. Usa un file provvisorio e lo rinomina solo alla fine.
 - Replay e registrazione lunga usano lo stesso `ClipWriter`. Nessuna funzione carica una clip intera in RAM.
 - La finestra legge la libreria da SQLite. Sulla pipe passano solo comandi, stato ed eventi.
@@ -106,7 +106,7 @@ Sono obiettivi da verificare, non misure.
 | Registrazione di un'ora | RAM costante |
 | CPU in replay | sotto l'1% del PC |
 
-A 20 Mbps, 60 secondi di replay sono circa 150 MB. In modalità disco sono scritture continue di circa 9 GB l'ora, quindi la modalità RAM resta disponibile per chi vuole risparmiare l'SSD.
+A 20 Mbps, 60 secondi di replay sono circa 150 MB. In modalità disco sono scritture continue di circa 9 GB l'ora, più 0,7 GB per ogni traccia audio che ha suono, quindi la modalità RAM resta disponibile per chi vuole risparmiare l'SSD.
 
 Misuriamo sempre memoria privata e working set, sommando tutti i processi e senza svuotare la memoria prima della misura. Rewind ed EchoClip la svuotano, e questo abbassa i numeri che mostrano.
 
