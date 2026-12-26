@@ -3,9 +3,13 @@
 //! What we copy from an output has already been through its volume on some devices and not on others, and no property
 //! says which: those without a hardware volume are of both kinds. The game's own sound is copied before that volume, so
 //! comparing the two tells. Until there is proof, nothing is changed: sound raised by mistake would be distorted.
+//!
+//! The same comparison shows how much later than the output Windows gives the sound of single programs. The output is
+//! the one in time with the picture.
 
+use crate::matching::{Match, Matcher};
 use crate::mixer::BLOCK;
-use crate::timeline::{Frame, SAMPLE_RATE};
+use crate::timeline::{Frame, JUMP, SAMPLE_RATE};
 
 /// What the Windows volume of an output does to the sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,13 +22,28 @@ pub struct Volume {
 /// Volume at the first and at the last frame of a block. In between it changes evenly.
 pub type Ramp = [f32; 2];
 
-pub struct VolumeCorrection {
+/// What was found out about an output. It stays true until the program closes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Known {
     /// The sound of this output has its volume in it.
-    proven: bool,
+    pub lowered: bool,
+    /// Frames by which the sound of single programs comes after the same sound here.
+    pub late: Option<i64>,
+}
+
+pub struct VolumeCorrection {
+    known: Known,
+    /// The delay already taken away from the game compared here.
+    applied: i64,
     /// Signs that the volume is in the sound, or that it is not.
     signs: (u32, u32),
-    /// The last sound of the output and of the game, in one channel, not compared yet.
-    heard: (Vec<f32>, Vec<f32>),
+    /// The delay seen last, beyond the known one, and how many times in a row.
+    delays: (i64, u32),
+    /// Blocks for which a new small delay is still being reached.
+    stretching: u32,
+    matcher: Matcher,
+    searches: u32,
+    last: Option<Match>,
     /// When the volume changed, and to what.
     changes: Vec<(i64, Volume)>,
     output: Option<f32>,
@@ -36,29 +55,53 @@ impl VolumeCorrection {
     const MARGIN: i64 = SAMPLE_RATE * 60 / 1000;
     /// Blocks can be this late.
     const KEPT: i64 = 2 * SAMPLE_RATE;
-    /// Frames compared together: 64 ms.
-    const GROUP: usize = 3 * BLOCK;
-    /// The two sounds can be this far apart: 10 ms.
-    const SHIFT: usize = 480;
     /// Above this the volume cannot be told from no volume, and makes no real difference.
     const NEARLY_FULL: f32 = 0.85;
     /// Below this the output counts as silent.
     const NEARLY_SILENT: f32 = 0.01;
-    /// The game is compared from this average level on. Nobody hears it, so the proof is often there before the sound.
-    const ENOUGH: f32 = 0.000_03;
     /// How close a measured volume must be.
     const TOLERANCE: f32 = 0.1;
     const PROOF: u32 = 4;
     /// More, because after it the question is closed for this session.
     const DISPROOF: u32 = 40;
+    /// Delays closer than this are the same: 1 ms.
+    const SAME: i64 = 48;
+    /// How many comparisons in a row must agree on the first delay. It is heard while it is wrong, so it is found soon.
+    const AGREEING: u32 = 4;
+    /// And on a later one, when comparisons are rare.
+    const AGREEING_LATER: u32 = 3;
+    /// Comparisons without an answer after which they become rare. The game may play on another output.
+    const PATIENCE: u32 = 400;
+    /// Blocks between two rare comparisons: 2 seconds.
+    const REST: u32 = 94;
+    /// Blocks until a new delay is in everything that is compared: half a second, more than any sound waits.
+    const ON_ITS_WAY: u32 = 24;
+    /// Blocks until the timeline has stretched away a small delay: 15 seconds.
+    const STRETCHING: u32 = 700;
 
-    /// `proven` if an earlier session found it out for the same output.
-    pub fn new(proven: bool) -> Self {
-        Self { proven, signs: (0, 0), heard: Default::default(), changes: Vec::new(), output: None, game: 0.0 }
+    /// `known` is what an earlier session found out about the same output, and `applied` the delay taken away until now.
+    pub fn new(known: Known, applied: i64) -> Self {
+        let mut matcher = Matcher::default();
+        if known.late.is_some_and(|late| late != applied) {
+            matcher.restart(Self::ON_ITS_WAY);
+        }
+        Self {
+            known,
+            applied: known.late.unwrap_or(applied),
+            signs: (0, 0),
+            delays: (0, 0),
+            stretching: 0,
+            matcher,
+            searches: 0,
+            last: None,
+            changes: Vec::new(),
+            output: None,
+            game: 0.0,
+        }
     }
 
-    pub fn proven(&self) -> bool {
-        self.proven
+    pub fn known(&self) -> Known {
+        self.known
     }
 
     /// Call it often with the volume of this moment.
@@ -82,14 +125,12 @@ impl VolumeCorrection {
         let muted = near().any(|v| v.muted);
         let steady = near().count() == 1 && !muted;
 
-        if let Some(game) = game.filter(|_| steady && !self.proven && level < Self::NEARLY_FULL) {
-            self.compare(level, output, game);
-        } else {
-            self.heard.0.clear();
-            self.heard.1.clear();
+        if let Some(game) = game {
+            self.compare(steady.then_some(level), output, game);
         }
-        let silent = (muted && output.iter().all(|f| *f == [0.0; 2])) || (self.proven && level < Self::NEARLY_SILENT);
-        let (output, instead) = match (silent, self.proven) {
+        let silent =
+            (muted && output.iter().all(|f| *f == [0.0; 2])) || (self.known.lowered && level < Self::NEARLY_SILENT);
+        let (output, instead) = match (silent, self.known.lowered) {
             (true, _) => (0.0, 1.0),
             (false, true) => (1.0 / level.min(1.0), 0.0),
             (false, false) => (1.0, 0.0),
@@ -98,62 +139,81 @@ impl VolumeCorrection {
         ([before.0, output], [before.1, instead])
     }
 
-    fn compare(&mut self, level: f32, output: &[Frame], game: &[Frame]) {
-        if self.signs.1 >= Self::DISPROOF {
+    /// Learns from the same sound in the output and in the game. `level` is `None` while the volume is unsteady.
+    fn compare(&mut self, level: Option<f32>, output: &[Frame], game: &[Frame]) {
+        self.stretching = self.stretching.saturating_sub(1);
+        let Some(level) = level else { return self.matcher.restart(0) };
+        let Some(found) = self.matcher.hear(output, game) else { return };
+        self.last = Some(found);
+        self.searches += 1;
+        self.judge_volume(level, &found);
+        self.judge_delay(&found);
+        let decided = self.known.lowered || self.signs.1 >= Self::DISPROOF || level >= Self::NEARLY_FULL;
+        if (decided && self.known.late.is_some()) || self.searches > Self::PATIENCE {
+            self.matcher.restart(Self::REST);
+        }
+    }
+
+    fn judge_volume(&mut self, level: f32, found: &Match) {
+        if self.known.lowered || self.signs.1 >= Self::DISPROOF || level >= Self::NEARLY_FULL {
             return;
         }
-        let (o, g) = &mut self.heard;
-        o.extend(output.iter().map(|f| f[0] + f[1]));
-        g.extend(game.iter().map(|f| f[0] + f[1]));
-        if g.len() < Self::GROUP {
-            return;
-        }
-        let found = share(o, g, Self::SHIFT, Self::ENOUGH);
-        o.clear();
-        g.clear();
-        let Some((share, likeness)) = found else { return };
         // The clearer the game is in the output, the more a sign is worth.
-        let worth = match likeness {
+        let worth = match found.likeness {
             0.95.. => 2,
             0.6.. => 1,
             _ => return,
         };
-        let near = |volume: f32| (share / volume - 1.0).abs() < Self::TOLERANCE;
+        let near = |volume: f32| (found.share / volume - 1.0).abs() < Self::TOLERANCE;
         if near(level) {
             self.signs.0 += worth;
-            self.proven = self.signs.0 >= Self::PROOF;
+            self.known.lowered = self.signs.0 >= Self::PROOF;
         } else if near(1.0) {
             self.signs = (0, self.signs.1 + worth);
         } else {
             self.signs.0 = self.signs.0.saturating_sub(1);
         }
     }
-}
 
-/// How loud `part` is inside `whole`, where it can be up to `shift` frames early or late, and how much of `whole` it
-/// explains, from 0 to 1. Other sounds in `whole` lower the second number and hardly touch the first, because they do
-/// not follow `part`. `None` when `part` is quieter than `enough`.
-fn share(whole: &[f32], part: &[f32], shift: usize, enough: f32) -> Option<(f32, f32)> {
-    let product = |a: &[f32], b: &[f32]| {
-        // Eight sums side by side: the compiler turns them into one vector.
-        let mut sums = [0.0_f32; 8];
-        for (a, b) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
-            for i in 0..8 {
-                sums[i] += a[i] * b[i];
+    fn judge_delay(&mut self, found: &Match) {
+        if found.likeness < 0.9 || !found.only_place || self.stretching > 0 {
+            return;
+        }
+        let (late, times) = self.delays;
+        self.delays = if (found.late - late).abs() <= Self::SAME { (late, times + 1) } else { (found.late, 1) };
+        let needed = if self.known.late.is_some() { Self::AGREEING_LATER } else { Self::AGREEING };
+        if self.delays.1 < needed {
+            return;
+        }
+        if self.delays.0.abs() > Self::SAME || self.known.late.is_none() {
+            self.applied += self.delays.0;
+            self.known.late = Some(self.applied);
+            if self.delays.0.abs() < JUMP {
+                self.stretching = Self::STRETCHING;
+            } else {
+                // What is on its way still has the old delay.
+                self.matcher.restart(Self::ON_ITS_WAY);
             }
         }
-        sums.iter().sum::<f32>()
-    };
-    let part = part.get(shift..part.len().checked_sub(shift)?)?;
-    let energy = product(part, part);
-    // Both channels are added up in one, hence the 2.
-    if energy <= (2.0 * enough).powi(2) * part.len() as f32 {
-        return None;
+        self.delays = (0, 0);
     }
-    let windows = whole.windows(part.len());
-    let (common, there) = windows.map(|w| (product(w, part), w)).max_by(|a, b| a.0.total_cmp(&b.0))?;
-    let whole = product(there, there);
-    Some((common / energy, common / (energy * whole).sqrt().max(f32::MIN_POSITIVE)))
+}
+
+impl std::fmt::Display for VolumeCorrection {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let ms = |frames: i64| frames as f32 * 1000.0 / SAMPLE_RATE as f32;
+        let level = self.changes.last().map_or(1.0, |(_, v)| v.level);
+        write!(f, "volume {level:.3} {}", if self.known.lowered { "undone" } else { "not undone" })?;
+        match self.known.late {
+            Some(late) => write!(f, ", programs moved {:.1} ms earlier", ms(late))?,
+            None => write!(f, ", programs not moved")?,
+        }
+        write!(f, ", {} comparisons", self.searches)?;
+        if let Some(Match { share, likeness, late, .. }) = self.last {
+            write!(f, ", last: share {share:.3}, likeness {likeness:.2}, {:.1} ms late", ms(late))?;
+        }
+        Ok(())
+    }
 }
 
 /// Adds `sound` to `out`.
@@ -196,7 +256,7 @@ mod tests {
 
     /// Gain of the output after `blocks`, given what reaches it when the game plays `sound(block, 0.1)`.
     fn after(blocks: i64, volume: Volume, output: impl Fn(i64, &[Frame]) -> Vec<Frame>) -> f32 {
-        let mut correction = VolumeCorrection::new(false);
+        let mut correction = VolumeCorrection::new(Known::default(), 0);
         let mut gain = 0.0;
         for b in 0..blocks {
             let start = b * BLOCK as i64;
@@ -209,8 +269,8 @@ mod tests {
 
     #[test]
     fn a_volume_found_in_the_sound_is_undone() {
-        assert_eq!(after(5, HALF, |_, game| scaled(game, 0.5)), 1.0);
-        assert_eq!(after(6, HALF, |_, game| scaled(game, 0.5)), 2.0);
+        assert_eq!(after(12, HALF, |_, game| scaled(game, 0.5)), 1.0);
+        assert_eq!(after(13, HALF, |_, game| scaled(game, 0.5)), 2.0);
     }
 
     #[test]
@@ -226,13 +286,13 @@ mod tests {
     #[test]
     fn a_whisper_is_enough_and_silence_is_not() {
         for (loudness, gain) in [(0.0002, 2.0), (0.0, 1.0)] {
-            let mut correction = VolumeCorrection::new(false);
+            let mut correction = VolumeCorrection::new(Known::default(), 0);
             correction.note(0, HALF);
-            for b in 0..6 {
+            for b in 0..14 {
                 let game = sound(b, loudness);
                 correction.block(b * BLOCK as i64, &scaled(&game, 0.5), Some(&game));
             }
-            assert_eq!(correction.block(6 * BLOCK as i64, &sound(0, 0.0), None).0[1], gain);
+            assert_eq!(correction.block(14 * BLOCK as i64, &sound(0, 0.0), None).0[1], gain);
         }
     }
 
@@ -240,7 +300,7 @@ mod tests {
     fn other_sounds_over_the_game_neither_hide_nor_fake_the_volume() {
         for seed in 0..8 {
             for (volume, gain) in [(0.5, 2.0), (1.0, 1.0)] {
-                let mut correction = VolumeCorrection::new(false);
+                let mut correction = VolumeCorrection::new(Known::default(), 0);
                 correction.note(0, HALF);
                 for b in 0..150 {
                     let game = noise(b, seed, 0.1);
@@ -249,24 +309,71 @@ mod tests {
                     add(&noise(b, seed + 100, 0.1), [volume, volume], &mut out);
                     correction.block(b * BLOCK as i64, &out, Some(&game));
                 }
-                assert_eq!(correction.proven(), gain == 2.0, "{seed} {volume}");
+                assert_eq!(correction.known().lowered, gain == 2.0, "{seed} {volume}");
             }
         }
     }
 
-    #[test]
-    fn the_two_sounds_can_be_a_little_apart() {
-        for shift in [-450_i64, -7, 450] {
-            let all: Vec<Frame> = (0..16).flat_map(|b| noise(b, 1, 0.1)).collect();
-            let mut correction = VolumeCorrection::new(false);
-            correction.note(0, HALF);
-            for start in (1..14).map(|b| b * BLOCK) {
-                let late = (start as i64 - shift) as usize;
-                let output = scaled(&all[late..late + BLOCK], 0.5);
-                correction.block(start as i64, &output, Some(&all[start..start + BLOCK]));
+    /// What the volume correction finds out when the game comes `late` frames after the output, and the game really
+    /// moves, some time later, as soon as it is told to. Also the seconds until the volume was proven.
+    fn learned(known: Known, late: impl Fn(i64) -> i64, seconds: i64) -> (VolumeCorrection, i64, f32) {
+        let real = Volume { level: 0.537, muted: false };
+        let frames = (seconds + 1) * SAMPLE_RATE;
+        let all = crate::matching::tests::noise(frames as usize, 1, 0.1);
+        let other = crate::matching::tests::noise(frames as usize, 2, 0.006);
+        let mut correction = VolumeCorrection::new(known, 0);
+        let mut moves = std::collections::VecDeque::from([known.late.unwrap_or(0); 12]);
+        let (mut proven_at, mut applied) = (f32::INFINITY, 0);
+        for start in (10_000..seconds * SAMPLE_RATE).step_by(BLOCK) {
+            correction.note(start, real);
+            applied = moves.pop_front().unwrap();
+            let span = |from: i64| from as usize..from as usize + BLOCK;
+            let mut output = scaled(&all[span(start)], real.level);
+            add(&other[span(start)], [1.0, 1.0], &mut output);
+            correction.block(start, &output, Some(&all[span(start - late(start) + applied)]));
+            moves.push_back(correction.known().late.unwrap_or(0));
+            if correction.known().lowered {
+                proven_at = proven_at.min((start - 10_000) as f32 / SAMPLE_RATE as f32);
             }
-            assert!(correction.proven(), "{shift}");
         }
+        (correction, applied, proven_at)
+    }
+
+    #[test]
+    fn the_delay_measured_on_a_real_pc_is_found_and_taken_away() {
+        // 29 ms, and others as far as 60 ms.
+        for late in [1392, -1392, 2880, -2880, 300, 0] {
+            let (correction, applied, proven_at) = learned(Known::default(), |_| late, 8);
+            assert!((applied - late).abs() <= 1, "{late}: {applied}");
+            assert!(proven_at < 0.35, "{late}: {proven_at}");
+            assert!(correction.last.unwrap().late.abs() <= 1, "{correction}");
+        }
+    }
+
+    #[test]
+    fn a_small_drift_is_left_alone_and_a_known_delay_is_checked() {
+        // 0.4 ms in 6 seconds, as measured.
+        let (_, applied, _) = learned(Known::default(), |at| 1392 + at / 15_000, 12);
+        assert!((1390..=1394).contains(&applied), "{applied}");
+        for before in [1392, 1000, -500] {
+            let known = Known { lowered: true, late: Some(before) };
+            let (_, applied, _) = learned(known, |_| 1392, 12);
+            assert!((applied - 1392).abs() <= 1, "{before}: {applied}");
+        }
+    }
+
+    #[test]
+    fn the_delay_is_found_at_full_volume_too() {
+        let all = crate::matching::tests::noise(100_000, 5, 0.1);
+        let mut correction = VolumeCorrection::new(Known::default(), 0);
+        for start in (2_000..60_000).step_by(BLOCK) {
+            correction.note(start as i64, Volume { level: 1.0, muted: false });
+            correction.block(start as i64, &all[start..][..BLOCK], Some(&all[start - 1392..][..BLOCK]));
+            if correction.known().late.is_some() {
+                break;
+            }
+        }
+        assert_eq!(correction.known(), Known { lowered: false, late: Some(1392) });
     }
 
     #[test]
@@ -274,7 +381,7 @@ mod tests {
         for (old, new) in [(0.1, 1.0), (1.0, 0.1)] {
             // The sound changes up to 40 ms before or after we see the new volume.
             for shift in [-1900, 0, 1900] {
-                let mut correction = VolumeCorrection::new(true);
+                let mut correction = VolumeCorrection::new(Known { lowered: true, late: None }, 0);
                 let seen = 48_000;
                 for frame in (0..100_000).step_by(960) {
                     correction.note(frame, Volume { level: if frame < seen { old } else { new }, muted: false });
@@ -295,7 +402,7 @@ mod tests {
 
     #[test]
     fn the_game_replaces_a_muted_output() {
-        let mut correction = VolumeCorrection::new(false);
+        let mut correction = VolumeCorrection::new(Known::default(), 0);
         let game = sound(0, 0.1);
         correction.note(0, Volume { level: 0.5, muted: true });
         assert_eq!(correction.block(0, &sound(0, 0.0), Some(&game)), ([0.0, 0.0], [0.0, 1.0]));

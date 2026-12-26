@@ -25,7 +25,7 @@ const RETRY: [Duration; 4] =
 /// A session this long worked, so the next failure starts from the shortest wait.
 const HEALTHY: Duration = Duration::from_secs(60);
 /// Sound arrives a little after its picture, so a save waits for the sound of the moment the key was pressed.
-const AUDIO_DELAY: Duration = Duration::from_millis(200);
+const AUDIO_DELAY: Duration = Duration::from_millis(250);
 /// Frames can be lost every second for hours. The log must stay readable.
 const LOG_DROPS_EVERY: Duration = Duration::from_secs(10);
 /// After a session, how long to wait before giving its memory back: another one often starts at once.
