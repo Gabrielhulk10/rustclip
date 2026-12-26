@@ -526,13 +526,28 @@ fn crash(name: &str, secs: i64, busy_blocks: usize) -> (TempDir, PathBuf, Vec<Pa
     (dir, part, sent)
 }
 
+/// How many fragments are all there. The size of the data is the last thing written, after the index: a copy made
+/// meanwhile can have one without the other.
+fn complete_fragments(data: &[u8]) -> usize {
+    let (mut at, mut complete) = (0, 0);
+    while let Some(head) = data.get(at..at + 8) {
+        let size = u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+        if size < 8 || at + size > data.len() {
+            break;
+        }
+        complete += usize::from(&head[4..] == b"mdat");
+        at += size;
+    }
+    complete
+}
+
 /// Leaves the partial file as a crash would, with at least this many complete fragments.
 fn leave_partial(w: Box<dyn ClipWriter>, part: &Path, fragments: usize) {
     // The index of each two seconds is written after the disk has confirmed them, which can take a while.
     let start = Instant::now();
     let left = loop {
         let data = fs::read(part).unwrap();
-        if data.windows(4).filter(|w| w == b"moof").count() >= fragments {
+        if complete_fragments(&data) >= fragments {
             break data;
         }
         assert!(start.elapsed() < Duration::from_secs(60), "the disk confirms nothing");
@@ -696,7 +711,7 @@ fn sound_and_picture_keep_their_distance() {
                 };
                 let sent = marks(sent.iter().filter(|p| usize::from(p.track) == id).collect());
                 let got: Vec<Ticks> = marks(track.iter().collect()).iter().map(|t| t - zero + ZERO).collect();
-                assert!(got.len() >= 3);
+                assert!(got.len() >= 3, "{name} {number}, track {id}: {got:?}");
                 for g in got.iter().filter(|g| **g >= sent[0] - 1000) {
                     let error = sent.iter().map(|s| (g - s).abs()).min().unwrap();
                     // A tenth of a millisecond.
