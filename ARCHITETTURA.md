@@ -69,7 +69,7 @@ L'encoder sta con la cattura, non con il replay: i fotogrammi devono restare sul
 - **Un solo orologio**: tempi in unità da 100 ns di `QueryPerformanceCounter`, per audio e video.
 - **`push` ed `emit` non aspettano mai.** Il motore usa una coda limitata. Se si riempie, scarta fino al prossimo keyframe, ne chiede uno e segnala i fotogrammi persi.
 - **Avvio di una sessione**: il motore avvia video e audio, unisce i `TrackInfo` in ordine di `TrackId` e poi chiama `begin`. I pacchetti arrivati prima di `begin` vengono scartati.
-- Se cambiano risoluzione o codec, inizia una nuova sessione. Una clip non mescola due formati.
+- Una clip non mescola due formati: se cambiano la risoluzione del desktop, le impostazioni o il codec, inizia una nuova sessione e il replay riparte da zero. Se cambia solo la finestra del gioco, il replay continua: il video ha sempre la forma del monitor, con bande nere se la finestra ha un'altra forma.
 - Audio sempre in AAC prima del buffer. La traccia `Mix` è la prima, così ogni player la riproduce.
 - `ClipWriter` scrive un pacchetto alla volta. Usa un file provvisorio e lo rinomina solo alla fine.
 - Replay e registrazione lunga usano lo stesso `ClipWriter`. Nessuna funzione carica una clip intera in RAM.
