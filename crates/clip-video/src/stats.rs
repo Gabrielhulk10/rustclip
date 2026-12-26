@@ -29,7 +29,60 @@ pub enum Step {
     Encode,
     /// From asking for a picture to handing it over: the graphics card making it, and the queue.
     Wait,
+    /// Asking for a copy of the last picture.
+    Repeat,
+    /// Opening the capture again after a silence.
+    Reopen,
+    /// Handing a packet to the engine.
+    Deliver,
+    /// Woken up later than asked: Windows did not run the thread.
+    Asleep,
 }
+
+const STEPS: usize = 9;
+
+impl Step {
+    /// The video thread can do nothing else meanwhile.
+    fn blocks(self) -> bool {
+        !matches!(self, Self::Encode | Self::Wait)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Picture => "picture",
+            Self::Submit => "submit",
+            Self::Collect => "collect",
+            Self::Encode => "encode",
+            Self::Wait => "wait",
+            Self::Repeat => "repeat",
+            Self::Reopen => "reopen",
+            Self::Deliver => "deliver",
+            Self::Asleep => "asleep",
+        }
+    }
+}
+
+/// The window the person is using.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Front {
+    /// The one being recorded, or a whole monitor is.
+    Game,
+    /// Our own window, whose player uses the graphics card too.
+    Ours,
+    Other,
+}
+
+/// The video thread stood still.
+struct Stall {
+    second: i64,
+    frames: u64,
+    /// The longest thing it did meanwhile. If it is much shorter than the stall, the cause is somewhere else.
+    longest: Option<(Step, Ticks)>,
+    front: Front,
+}
+
+/// Late frames in a row that make a stall: a tenth of a second at 60 fps.
+pub const STALL: u64 = 6;
 
 /// The encoder and the graphics card are slow to wake up, which would hide everything that comes later.
 const STARTUP: Ticks = 3 * TICKS_PER_SEC;
@@ -47,9 +100,12 @@ pub struct Stats {
     pub behind: u64,
     missing: [u64; 4],
     /// The slowest of each step and the most frames in the encoder: first at the start, then in the rest.
-    worst: [([Ticks; 5], usize); 2],
+    worst: [([Ticks; STEPS], usize); 2],
     /// Second of the session and frames dropped in it, by cause.
     by_second: Vec<(i64, [u64; 4])>,
+    stalls: Vec<Stall>,
+    /// The longest blocking step since the last frame was due.
+    longest: Option<(Step, Ticks)>,
     /// The recorded window is in front. Averages count only that time: behind other windows a game leaves the card idle.
     pub in_front: bool,
     /// Sum and count of the times from a frame to its packet, and of the wait before.
@@ -85,7 +141,20 @@ impl Stats {
         }
     }
 
+    /// Call it each time a frame is due, with the frames that were missed for being late.
+    pub fn late(&mut self, frames: u64, front: impl FnOnce() -> Front) {
+        let longest = self.longest.take();
+        self.miss(Missing::Late, frames);
+        if frames >= STALL && self.stalls.len() < MAX_LISTED {
+            let second = self.elapsed / TICKS_PER_SEC;
+            self.stalls.push(Stall { second, frames, longest, front: front() });
+        }
+    }
+
     pub fn time(&mut self, step: Step, took: Ticks) {
+        if step.blocks() && self.longest.is_none_or(|(_, t)| took > t) {
+            self.longest = Some((step, took));
+        }
         let sum = match step {
             Step::Encode => Some(&mut self.encode),
             Step::Wait => Some(&mut self.wait),
@@ -133,7 +202,7 @@ impl Stats {
         *most = frames.max(*most);
     }
 
-    fn phase(&mut self) -> &mut ([Ticks; 5], usize) {
+    fn phase(&mut self) -> &mut ([Ticks; STEPS], usize) {
         &mut self.worst[usize::from(self.elapsed >= STARTUP)]
     }
 
@@ -173,16 +242,33 @@ impl fmt::Display for Stats {
             self.dropped()
         )?;
         for (when, (steps, inside)) in ["first 3 s", "later"].iter().zip(self.worst) {
-            let [picture, submit, collect, encode, wait] = steps.map(|t| t as f64 / 1e4);
+            let [picture, submit, collect, encode, wait, repeat, reopen, deliver, asleep] =
+                steps.map(|t| t as f64 / 1e4);
             write!(
                 f,
                 "; slowest {when}: picture {picture:.1} ms, submit {submit:.1}, collect {collect:.1}, encode \
-                 {encode:.1}, wait {wait:.1}, {inside} in encoder"
+                 {encode:.1}, wait {wait:.1}, repeat {repeat:.1}, reopen {reopen:.1}, deliver {deliver:.1}, \
+                 asleep {asleep:.1}, {inside} in encoder"
             )?;
         }
         write!(f, "; average in front: wait {:.1} ms, encode {:.1} ms", self.mean_wait(), self.mean_encode())?;
         if let Some((low, middle, high)) = self.quantisers() {
             write!(f, "; QP {low}/{middle}/{high}")?;
+        }
+        if !self.stalls.is_empty() {
+            write!(f, "; stalls second:frames/longest step/window in front")?;
+            for s in &self.stalls {
+                write!(f, " {}:{}/", s.second, s.frames)?;
+                if let Some((step, took)) = s.longest {
+                    write!(f, "{} {:.0} ms", step.name(), took as f64 / 1e4)?;
+                }
+                let front = match s.front {
+                    Front::Game => "game",
+                    Front::Ours => "ours",
+                    Front::Other => "other",
+                };
+                write!(f, "/{front}")?;
+            }
         }
         if !self.by_second.is_empty() {
             write!(f, "; second:late/full/surface/repeat")?;
@@ -227,6 +313,23 @@ mod tests {
     }
 
     #[test]
+    fn a_stall_names_the_step_that_caused_it() {
+        let mut s = Stats::default();
+        s.at(263 * TICKS_PER_SEC);
+        s.time(Step::Submit, 5_000);
+        s.late(0, || unreachable!());
+        s.time(Step::Repeat, 19_600_000);
+        s.time(Step::Submit, 5_000);
+        // The encoder works by itself: a late packet does not block the thread.
+        s.time(Step::Encode, 19_700_000);
+        s.late(117, || Front::Ours);
+        s.late(8, || Front::Other);
+        let text = s.to_string();
+        assert!(text.contains("window in front 263:117/repeat 1960 ms/ours 263:8//other;"), "{text}");
+        assert_eq!(s.dropped(), 125);
+    }
+
+    #[test]
     fn reported_at_most_once_a_second() {
         let mut s = Stats::default();
         s.miss(Missing::Late, 1);
@@ -246,8 +349,10 @@ mod tests {
         for second in 0..3600 {
             s.at(second * TICKS_PER_SEC);
             s.miss(Missing::EncoderFull, 20);
+            s.time(Step::Picture, 2 * TICKS_PER_SEC);
+            s.late(10, || Front::Game);
         }
-        assert_eq!(s.dropped(), 72_000);
-        assert!(s.to_string().len() < 1200);
+        assert_eq!(s.dropped(), 108_000);
+        assert!(s.to_string().len() < 2500);
     }
 }
