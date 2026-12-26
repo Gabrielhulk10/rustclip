@@ -91,10 +91,10 @@ impl Default for AutoClips {
     }
 }
 
-/// The settings file. The window writes it, then sends `Command::ReloadConfig` to the engine.
 /// Discord and its test versions.
 const VOICE_APPS: [&str; 3] = ["discord", "discordptb", "discordcanary"];
 
+/// The settings file. The window writes it, then sends `Command::ReloadConfig` to the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
