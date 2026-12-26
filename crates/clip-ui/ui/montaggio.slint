@@ -1,9 +1,9 @@
 import { Tema } from "tema.slint";
 import { Tendina, Tasto, TastoIcona, TastoPrimario, TastoSecondario, Cursore, Interruttore } from "componenti.slint";
 import { Preferenze, Formato } from "preferenze.slint";
-import { Clip } from "scheda.slint";
+import { Clip, Volumi } from "scheda.slint";
 import { Anteprima } from "anteprima.slint";
-import { Etichetta, Profilo, Traccia, Palco, LimiteDiscord } from "parti-editor.slint";
+import { Etichetta, Profilo, Traccia, Palco, LimiteDiscord, AvvisoVolumi } from "parti-editor.slint";
 
 // Una parte di una clip. I tempi sono in secondi.
 export struct Pezzo {
@@ -21,6 +21,7 @@ export struct Pezzo {
     pellicola: [image],
     onda-gioco: [int],
     onda-microfono: [int],
+    onda-voci: [int],
 }
 
 export struct Scritta {
@@ -71,6 +72,10 @@ export global Montaggio {
     in property <[Clip]> clip;
     in property <[Scritta]> scritte;
     in property <int> righe;
+    // Come in Anteprima, guardando tutti i pezzi.
+    in property <bool> voci;
+    in property <bool> voci-silenziose;
+    in property <bool> tracce-separate;
     in property <bool> con-musica;
     // Quelli che si stanno modificando.
     in-out property <Scritta> scritta;
@@ -120,7 +125,7 @@ export global Montaggio {
     callback togli-musica();
     callback annulla();
     callback ripeti();
-    callback volumi(int, int);
+    callback volumi(Volumi);
     // Profilo, e se copiare negli appunti.
     callback esporta(int, bool);
 }
@@ -418,12 +423,25 @@ export component SchermataMontaggio inherits Rectangle {
     property <int> profilo: 0;
     property <float> volume-gioco: 100;
     property <float> volume-microfono: 100;
+    property <float> volume-voci: 100;
     property <bool> muto-gioco;
     property <bool> muto-microfono;
-    property <int> suono-gioco: root.muto-gioco ? 0 : root.volume-gioco;
-    property <int> suono-microfono: root.muto-microfono ? 0 : root.volume-microfono;
-    changed suono-gioco => { Montaggio.volumi(root.suono-gioco, root.suono-microfono); }
-    changed suono-microfono => { Montaggio.volumi(root.suono-gioco, root.suono-microfono); }
+    property <bool> muto-voci;
+    property <Volumi> volumi: {
+        gioco: root.muto-gioco ? 0 : root.volume-gioco,
+        microfono: root.muto-microfono ? 0 : root.volume-microfono,
+        voci: root.muto-voci ? 0 : root.volume-voci,
+    };
+    property <bool> volumi-cambiati: root.volumi.gioco != 100 || root.volumi.microfono != 100 || root.volumi.voci != 100;
+    changed volumi => { Montaggio.volumi(root.volumi); }
+    function rimetti-volumi() {
+        root.volume-gioco = 100;
+        root.volume-microfono = 100;
+        root.volume-voci = 100;
+        root.muto-gioco = false;
+        root.muto-microfono = false;
+        root.muto-voci = false;
+    }
 
     property <[float]> stime: [min(Montaggio.mb, Preferenze.limite-discord * 0.95), Montaggio.mb, Montaggio.mb-leggera];
     property <bool> zone: true;
@@ -434,6 +452,7 @@ export component SchermataMontaggio inherits Rectangle {
     property <bool> stretta: root.width < 1020px;
     property <length> video: root.bassa ? 42px : 56px;
     property <length> audio: root.bassa ? 40px : 48px;
+    property <int> corsie-audio: Montaggio.voci ? 3 : 2;
     property <length> righello: 22px;
     // Le corsie di testi e musica ci sono solo quando servono: in una finestra bassa lo spazio va al video.
     property <length> riga-testo: 26px;
@@ -483,7 +502,7 @@ export component SchermataMontaggio inherits Rectangle {
         Anteprima.testa = 0;
         Anteprima.in-corso = false;
         Montaggio.scelta = 0;
-        Montaggio.volumi(100, 100);
+        Montaggio.volumi(root.volumi);
         Montaggio.apri(root.dati.id);
     }
 
@@ -819,7 +838,7 @@ export component SchermataMontaggio inherits Rectangle {
 
             // Linea del tempo
             Rectangle {
-                height: 38px + root.righello + root.video + root.testi + 2 * root.audio + root.musica;
+                height: 38px + root.righello + root.video + root.testi + root.corsie-audio * root.audio + root.musica;
                 background: Tema.pannello;
                 Rectangle { y: 0; height: 1px; background: Tema.linea; }
                 Rectangle { y: 37px; height: 1px; background: Tema.linea; }
@@ -840,7 +859,8 @@ export component SchermataMontaggio inherits Rectangle {
                     Rectangle { width: 6px; }
                     TastoSecondario { height: 26px; corpo: Tema.minuscolo; attivo: Montaggio.si-annulla; testo: "Annulla"; descrizione: "Annulla l'ultima modifica"; premuto => { Montaggio.annulla(); } }
                     TastoSecondario { height: 26px; corpo: Tema.minuscolo; attivo: Montaggio.si-ripete; testo: "Ripeti"; descrizione: "Ripeti la modifica annullata"; premuto => { Montaggio.ripeti(); } }
-                    Rectangle { horizontal-stretch: 1; }
+                    AvvisoVolumi { cambiati: root.volumi-cambiati; si-perde: Montaggio.tracce-separate; rimetti => { root.rimetti-volumi(); } }
+                    Rectangle { width: 6px; }
                     Text { text: "Zoom"; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
                     VerticalLayout { alignment: center; Cursore { width: 90px; descrizione: "Zoom della linea del tempo"; minimo: 1; massimo: 8; passo: 0.25; spessore: 4px; pomello: 12px; valore <=> root.ingrandito; } }
                 }
@@ -870,6 +890,7 @@ export component SchermataMontaggio inherits Rectangle {
                     }
                     Traccia { height: root.audio; nome: "Gioco"; tinta: Tema.onda-gioco; volume <=> root.volume-gioco; muta <=> root.muto-gioco; }
                     Traccia { height: root.audio; nome: "Microfono"; tinta: Tema.onda-microfono; volume <=> root.volume-microfono; muta <=> root.muto-microfono; }
+                    if Montaggio.voci: Traccia { height: root.audio; nome: "Amici"; attiva: !Montaggio.voci-silenziose; scorciatoia: Montaggio.voci-silenziose ? "nessuna voce" : ""; tinta: Tema.onda-voci; volume <=> root.volume-voci; muta <=> root.muto-voci; }
                     Rectangle {
                         height: root.musica;
                         visible: self.height > 0px;
@@ -1019,9 +1040,10 @@ export component SchermataMontaggio inherits Rectangle {
                             x: p.inizio * rotaia.al-secondo;
                             y: root.righello + root.video + root.testi;
                             width: p.durata * rotaia.al-secondo;
-                            height: 2 * root.audio;
+                            height: root.corsie-audio * root.audio;
                             OndaPezzo { y: 0; height: root.audio; pezzo: p; picchi: p.onda-gioco; tinta: root.muto-gioco ? Tema.spento-testo : Tema.onda-gioco; opacity: root.muto-gioco ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-gioco / 100; }
                             OndaPezzo { y: root.audio; height: root.audio; pezzo: p; picchi: p.onda-microfono; tinta: root.muto-microfono ? Tema.spento-testo : Tema.onda-microfono; opacity: root.muto-microfono ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-microfono / 100; }
+                            if Montaggio.voci: OndaPezzo { y: 2 * root.audio; height: root.audio; pezzo: p; picchi: p.onda-voci; tinta: root.muto-voci || Montaggio.voci-silenziose ? Tema.spento-testo : Tema.onda-voci; opacity: root.muto-voci ? 0.4 : 0.9; forza: 0.25 + 0.75 * root.volume-voci / 100; }
                         }
                         for t in Montaggio.scritte: Barra {
                             y: root.righello + root.video + 3px + t.riga * root.riga-testo;
@@ -1041,7 +1063,7 @@ export component SchermataMontaggio inherits Rectangle {
                             lasciata => { Montaggio.comincia(); root.scegli-scritta(t); }
                         }
                         if Montaggio.con-musica: Barra {
-                            y: root.righello + root.video + root.testi + 2 * root.audio + 4px;
+                            y: root.righello + root.video + root.testi + root.corsie-audio * root.audio + 4px;
                             height: root.musica - 8px;
                             nome: Montaggio.brano.nome;
                             descrizione: "Musica " + Montaggio.brano.nome;

@@ -1,7 +1,7 @@
 import { Tema } from "tema.slint";
 import { Tasto, TastoPrimario, TastoSecondario, Combinazione, Voce, Replay } from "componenti.slint";
 import { Preferenze, Formato, GiocoAutomatico } from "preferenze.slint";
-import { Clip, Taglio } from "scheda.slint";
+import { Clip, Taglio, Volumi } from "scheda.slint";
 import { Libreria } from "libreria.slint";
 import { Editor } from "editor.slint";
 import { Montaggio, Pezzo, Scritta, Brano, SchermataMontaggio } from "montaggio.slint";
@@ -9,7 +9,7 @@ import { Impostazioni } from "impostazioni.slint";
 import { Esempi } from "esempi.slint";
 import { Anteprima, Segnalibro } from "anteprima.slint";
 
-export { Tema, Clip, Taglio, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro, Montaggio, Pezzo, Scritta, Brano }
+export { Tema, Clip, Taglio, Volumi, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro, Montaggio, Pezzo, Scritta, Brano }
 
 enum Vista { libreria, editor, montaggio, impostazioni }
 
@@ -206,6 +206,8 @@ export component Finestra inherits Window {
                 anteprima-finta: root.esempi;
                 onda-gioco: root.esempi ? Esempi.onda-gioco : Anteprima.onda-gioco;
                 onda-microfono: root.esempi ? Esempi.onda-microfono : Anteprima.onda-microfono;
+                onda-voci: root.esempi ? Esempi.onda-voci : Anteprima.onda-voci;
+                con-voci: root.esempi || Anteprima.voci;
                 occupato: root.esportazione >= 0;
                 guarda => { root.guarda(root.elenco[root.aperta].id); }
                 esporta(t) => { root.esporta(t); }

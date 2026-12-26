@@ -287,12 +287,12 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
     editor!(on_fino_a, |app, at| app.with_player(|p| p.set_end(Some(preview::ticks(at)))));
     editor!(on_aggiungi_segnalibro, |app, at| app.add_bookmark(at));
     editor!(on_togli_segnalibro, |app, id| app.remove_bookmark(id));
-    editor!(on_volumi, |app, game, microphone| {
+    editor!(on_volumi, |app, chosen| {
         let weak = Rc::downgrade(&app);
         // Every change opens the sound again: wait until the slider rests.
         app.volumes_waiting.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
             if let Some(app) = weak.upgrade() {
-                let volumes = export::volumes(&app.tracks.borrow(), game, microphone);
+                let volumes = export::volumes(&app.tracks.borrow(), &chosen);
                 app.with_player(|p| p.set_volumes(&volumes));
             }
         });
@@ -611,11 +611,15 @@ impl App {
         page.set_attiva(false);
         page.set_in_corso(false);
         page.set_microfono(true);
+        page.set_voci(false);
+        page.set_voci_silenziose(false);
+        page.set_tracce_separate(true);
         page.set_fotogramma(Image::default());
         page.set_pellicola(ModelRc::default());
         page.set_segnalibri(ModelRc::default());
         page.set_onda_gioco(ModelRc::default());
         page.set_onda_microfono(ModelRc::default());
+        page.set_onda_voci(ModelRc::default());
     }
 
     pub fn with_player(&self, f: impl FnOnce(&clip_media::Player)) {
@@ -649,12 +653,19 @@ impl App {
             }
             Part::Tracks(tracks) => {
                 page.set_microfono(preview::position(&tracks, AudioTrack::Microphone).is_some());
+                page.set_voci(preview::position(&tracks, AudioTrack::Voice).is_some());
+                page.set_tracce_separate(tracks.len() > 1);
                 *self.tracks.borrow_mut() = tracks;
             }
             Part::Strip(i, pixels) => page.get_pellicola().set_row_data(i, Image::from_rgb8(pixels)),
             Part::Wave(kind, wave) => {
+                let silent = preview::is_silent(&wave);
                 let wave = ModelRc::new(VecModel::from(wave));
                 match kind {
+                    AudioTrack::Voice => {
+                        page.set_onda_voci(wave);
+                        page.set_voci_silenziose(silent);
+                    }
                     AudioTrack::Microphone => page.set_onda_microfono(wave),
                     _ => page.set_onda_gioco(wave),
                 }
@@ -1027,8 +1038,7 @@ impl App {
                 fine: part.end as f32 / 1000.0,
                 profilo: profile,
                 copia: copy,
-                volume_gioco: volumes.0,
-                volume_microfono: volumes.1,
+                volumi: volumes,
             });
         }
         if self.export.borrow().is_some() {
@@ -1044,7 +1054,7 @@ impl App {
             return self.say("L'esportazione non è ancora installata: manca clip-export.exe");
         };
         let output = self.output(&record, id, copy, "montaggio");
-        let job = edit.job(profile, self.settings.borrow().discord_limit_mb, volumes, output, copy);
+        let job = edit.job(profile, self.settings.borrow().discord_limit_mb, &volumes, output, copy);
         self.run_export(&w, &program, &job, &job.output, (id, copy, Duration::from_millis(edit.length())));
     }
 

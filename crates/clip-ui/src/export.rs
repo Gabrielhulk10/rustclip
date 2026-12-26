@@ -10,7 +10,7 @@ use clip_shared::{ExportJob, ExportProgress, ExportSize, TrackVolume};
 use serde::Serialize;
 
 use crate::preview::position;
-use crate::Taglio;
+use crate::{Taglio, Volumi};
 
 /// Weight of the light file, against the original.
 pub const LIGHT: f32 = 0.307;
@@ -51,9 +51,9 @@ pub fn start(
     Ok(child)
 }
 
-/// Volumes for the file, out of the two controls of the editor. Empty when nothing changes.
-pub fn volumes(tracks: &[AudioTrack], game: i32, microphone: i32) -> Vec<TrackVolume> {
-    let controls = [(AudioTrack::Game, game), (AudioTrack::Microphone, microphone)];
+/// Volumes for the file, out of the controls of the editor. Empty when nothing changes, which keeps the original mix.
+pub fn volumes(tracks: &[AudioTrack], v: &Volumi) -> Vec<TrackVolume> {
+    let controls = [(AudioTrack::Game, v.gioco), (AudioTrack::Microphone, v.microfono), (AudioTrack::Voice, v.voci)];
     if controls.iter().all(|(_, v)| *v == 100) {
         return Vec::new();
     }
@@ -84,7 +84,7 @@ pub fn job(
             // The share of the original that the editor shows as its size.
             _ => ExportSize::Kbps(((mb * 8.0 * 1048.576 / seconds.max(1.0)) * LIGHT).max(1000.0) as u32),
         },
-        volumes: volumes(tracks, cut.volume_gioco, cut.volume_microfono),
+        volumes: volumes(tracks, &cut.volumi),
         output,
         copy: cut.copia,
     }
@@ -105,7 +105,7 @@ mod tests {
     use super::*;
 
     fn cut() -> Taglio {
-        Taglio { inizio: 5.0, fine: 42.0, profilo: 0, volume_gioco: 100, volume_microfono: 100, ..Default::default() }
+        Taglio { inizio: 5.0, fine: 42.0, profilo: 0, volumi: Volumi { gioco: 100, microfono: 100, voci: 100 }, ..Default::default() }
     }
 
     #[test]
@@ -115,9 +115,13 @@ mod tests {
         let whole = make(cut());
         assert_eq!((whole.start_ms, whole.end_ms, whole.size), (5000, None, ExportSize::MaxBytes(20_000_000)));
         assert!(whole.volumes.is_empty());
-        let muted = make(Taglio { fine: 30.5, profilo: 1, volume_microfono: 0, ..cut() });
+        let muted = make(Taglio { fine: 30.5, profilo: 1, volumi: Volumi { microfono: 0, ..cut().volumi }, ..cut() });
         assert_eq!((muted.end_ms, muted.size), (Some(30_500), ExportSize::Original));
         assert_eq!(muted.volumes, [TrackVolume { track: 1, percent: 100 }, TrackVolume { track: 2, percent: 0 }]);
+        let tracks = [AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice];
+        let quieter = volumes(&tracks, &Volumi { voci: 40, ..cut().volumi });
+        assert_eq!(quieter[1..], [TrackVolume { track: 2, percent: 100 }, TrackVolume { track: 3, percent: 40 }]);
+        assert!(volumes(&tracks, &cut().volumi).is_empty());
         let ExportSize::Kbps(kbps) = make(Taglio { profilo: 2, ..cut() }).size else { panic!("not a bitrate") };
         assert!((2300..2400).contains(&kbps), "{kbps}");
     }

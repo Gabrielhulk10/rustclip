@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 use crate::app::{on_window, App};
 use crate::montage::{Edit, Grip, Kind, Montage, Source, KINDS};
 use crate::preview::{self, Part, Preview};
-use crate::{windows_api, Anteprima, Brano, Esempi, Finestra, Montaggio, Pezzo, Scritta};
+use crate::{windows_api, Anteprima, Brano, Esempi, Finestra, Montaggio, Pezzo, Scritta, Volumi};
 
 /// Opening the preview again takes a moment: wait until the person stops dragging.
 const REST: Duration = Duration::from_millis(150);
@@ -33,6 +33,7 @@ struct Drawing {
     strip: Rc<VecModel<Image>>,
     game: Rc<VecModel<i32>>,
     microphone: Rc<VecModel<i32>>,
+    voices: Rc<VecModel<i32>>,
 }
 
 #[derive(Default)]
@@ -40,7 +41,7 @@ pub struct Page {
     /// Stays when the page closes: the same clip goes on from here.
     montage: RefCell<Option<Montage>>,
     open: Cell<bool>,
-    volumes: Cell<(i32, i32)>,
+    volumes: RefCell<Volumi>,
     pieces: Rc<VecModel<Pezzo>>,
     texts: Rc<VecModel<Scritta>>,
     drawings: RefCell<HashMap<i32, Drawing>>,
@@ -63,9 +64,9 @@ impl Page {
         self.open.get()
     }
 
-    /// Clip it was started from, montage, and volumes of game and microphone.
-    pub fn current(&self) -> Option<(i32, Edit, (i32, i32))> {
-        self.montage.borrow().as_ref().map(|m| (m.origin, m.edit.clone(), self.volumes.get()))
+    /// Clip it was started from, montage, and volumes of the tracks.
+    pub fn current(&self) -> Option<(i32, Edit, Volumi)> {
+        self.montage.borrow().as_ref().map(|m| (m.origin, m.edit.clone(), self.volumes.borrow().clone()))
     }
 
     /// Audio tracks of a clip, if it is in the montage on screen.
@@ -155,8 +156,8 @@ pub fn connect(window: &Finestra, app: &Rc<App>) {
         m.redo();
         true
     }));
-    on!(on_volumi, |app, game, microphone| {
-        if app.montage.volumes.replace((game, microphone)) != (game, microphone) && app.montage.is_open() {
+    on!(on_volumi, |app, chosen| {
+        if app.montage.volumes.replace(chosen.clone()) != chosen && app.montage.is_open() {
             app.refresh_montage();
         }
     });
@@ -229,7 +230,7 @@ impl App {
             fps,
         };
         if self.library.is_none() {
-            let tracks = vec![AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone];
+            let tracks = vec![AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice];
             return Some(source(PathBuf::new(), ms(clip.secondi), tracks, (1920, 1080), 60));
         }
         let path = self.records.borrow().get(&id)?.path.clone();
@@ -390,6 +391,7 @@ impl App {
                 pellicola: ModelRc::from(drawing.strip),
                 onda_gioco: ModelRc::from(drawing.game),
                 onda_microfono: ModelRc::from(drawing.microphone),
+                onda_voci: ModelRc::from(drawing.voices),
             });
         }
         let length = seconds(edit.length());
@@ -417,6 +419,7 @@ impl App {
         }
         self.show_transition(&page, &edit);
         self.show_texts(&page, &edit);
+        self.show_voices();
         page.set_con_musica(edit.music.is_some());
         if let Some(song) = &edit.music {
             let (start, end) = edit.music_span(&song.music);
@@ -483,12 +486,14 @@ impl App {
             strip: Rc::new(VecModel::from(vec![picture.unwrap_or_default(); preview::STRIP])),
             game: Rc::default(),
             microphone: Rc::default(),
+            voices: Rc::default(),
         };
         self.montage.drawings.borrow_mut().insert(source.clip, drawing.clone());
         if self.library.is_none() {
             let samples = w.global::<Esempi>();
             drawing.game.set_vec(samples.get_onda_gioco().iter().collect::<Vec<_>>());
             drawing.microphone.set_vec(samples.get_onda_microfono().iter().collect::<Vec<_>>());
+            drawing.voices.set_vec(samples.get_onda_voci().iter().collect::<Vec<_>>());
             return drawing;
         }
         let (path, clip, closed) = (source.path.clone(), source.clip, self.montage.closed.borrow().clone());
@@ -512,9 +517,29 @@ impl App {
         match part {
             Part::Strip(i, pixels) => drawing.strip.set_row_data(i, Image::from_rgb8(pixels)),
             Part::Wave(AudioTrack::Microphone, wave) => drawing.microphone.set_vec(wave),
+            Part::Wave(AudioTrack::Voice, wave) => {
+                drawing.voices.set_vec(wave);
+                drop(drawings);
+                self.show_voices();
+            }
             Part::Wave(_, wave) => drawing.game.set_vec(wave),
             _ => {}
         }
+    }
+
+    /// The voices of the friends have a line when a clip has their track, grey when nobody speaks in any.
+    fn show_voices(&self) {
+        let (Some(w), Some((_, edit, _))) = (self.window(), self.montage.current()) else { return };
+        let page = w.global::<Montaggio>();
+        let drawings = self.montage.drawings.borrow();
+        let mut with_voices = edit.parts.iter().filter(|p| p.source.tracks.contains(&AudioTrack::Voice)).peekable();
+        page.set_voci(with_voices.peek().is_some());
+        // An empty wave is still being read.
+        page.set_voci_silenziose(with_voices.all(|p| {
+            let wave: Vec<i32> = drawings.get(&p.source.clip).map(|d| d.voices.iter().collect()).unwrap_or_default();
+            !wave.is_empty() && preview::is_silent(&wave)
+        }));
+        page.set_tracce_separate(edit.parts.iter().any(|p| p.source.tracks.len() > 1));
     }
 
     /// Opens the preview again, once the changes stop.
@@ -531,7 +556,7 @@ impl App {
         };
         let number = self.preview_number.get() + 1;
         self.preview_number.set(number);
-        let job = edit.job(1, 0, volumes, PathBuf::new(), false);
+        let job = edit.job(1, 0, &volumes, PathBuf::new(), false);
         let part = move |part| on_window(move |app| app.preview_part(number, part));
         let playback = w.global::<Anteprima>();
         let preview = Preview::open_edit(&job, App::preview_size(&w), part);

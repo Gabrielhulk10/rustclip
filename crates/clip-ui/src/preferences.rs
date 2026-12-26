@@ -82,6 +82,9 @@ pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     });
     page.set_limite_discord(s.discord_limit_mb as i32);
     page.set_microfono(s.microphone_on);
+    page.set_volume_microfono(s.microphone_volume.into());
+    page.set_amici(s.voice_on);
+    page.set_volume_amici(s.voice_volume.into());
     page.set_tracce_separate(s.separate_tracks);
     page.set_avvio(s.start_with_windows);
     page.set_notifica(s.notify);
@@ -208,6 +211,9 @@ pub fn read(page: &Preferenze, choices: &Choices, old: &Settings) -> Settings {
         discord_limit_mb: number(page.get_limite_discord(), old.discord_limit_mb),
         microphone_on: page.get_microfono(),
         microphone: at(&choices.microphones, page.get_dispositivo(), &old.microphone),
+        microphone_volume: page.get_volume_microfono().clamp(0, 100) as u8,
+        voice_on: page.get_amici(),
+        voice_volume: page.get_volume_amici().clamp(0, 100) as u8,
         separate_tracks: page.get_tracce_separate(),
         start_with_windows: page.get_avvio(),
         notify: page.get_notifica(),

@@ -387,6 +387,8 @@ export component Cursore inherits Rectangle {
     in property <length> spessore: 6px;
     in property <length> pomello: 16px;
     callback cambiato();
+    // Finito di spostarlo.
+    callback rilasciato();
     function porta(v: float) {
         root.valore = clamp(round(v / root.passo) * root.passo, root.minimo, root.massimo);
         root.cambiato();
@@ -402,8 +404,8 @@ export component Cursore inherits Rectangle {
     accessible-value-minimum: root.minimo;
     accessible-value-maximum: root.massimo;
     accessible-value-step: root.passo;
-    accessible-action-increment => { root.porta(root.valore + root.passo); }
-    accessible-action-decrement => { root.porta(root.valore - root.passo); }
+    accessible-action-increment => { root.porta(root.valore + root.passo); root.rilasciato(); }
+    accessible-action-decrement => { root.porta(root.valore - root.passo); root.rilasciato(); }
 
     tasti := FocusScope {
         enabled: root.attivo;
@@ -415,6 +417,13 @@ export component Cursore inherits Rectangle {
             }
             if (e.text == Key.RightArrow || e.text == Key.UpArrow) {
                 root.porta(root.valore + root.passo);
+                return accept;
+            }
+            return reject;
+        }
+        key-released(e) => {
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.UpArrow) {
+                root.rilasciato();
                 return accept;
             }
             return reject;
@@ -447,7 +456,10 @@ export component Cursore inherits Rectangle {
         function segui() {
             root.porta(root.minimo + (root.massimo - root.minimo) * clamp((self.mouse-x - root.pomello / 2) / (root.width - root.pomello), 0, 1));
         }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.segui(); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.segui(); }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.rilasciato(); }
+        }
         moved => { self.segui(); }
     }
 }

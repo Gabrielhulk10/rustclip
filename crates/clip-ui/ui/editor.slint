@@ -1,14 +1,16 @@
 import { Tema } from "tema.slint";
 import { Tasto, TastoIcona, TastoPrimario, TastoSecondario } from "componenti.slint";
-import { Etichetta, Profilo, Onda, Traccia, Maniglia, Palco, LimiteDiscord } from "parti-editor.slint";
+import { Etichetta, Profilo, Onda, Traccia, Maniglia, Palco, LimiteDiscord, AvvisoVolumi } from "parti-editor.slint";
 import { Preferenze, Formato } from "preferenze.slint";
-import { Clip, Taglio } from "scheda.slint";
+import { Clip, Taglio, Volumi } from "scheda.slint";
 import { Anteprima, Segnalibro } from "anteprima.slint";
 
 export component Editor inherits Rectangle {
     in property <Clip> dati;
     in property <[int]> onda-gioco;
     in property <[int]> onda-microfono;
+    in property <[int]> onda-voci;
+    in property <bool> con-voci;
     // Con le clip di esempio non c'è un video: si muove solo il tempo.
     in property <bool> anteprima-finta;
     // Se la clip non si riproduce qui, si apre nel lettore del PC.
@@ -28,12 +30,25 @@ export component Editor inherits Rectangle {
     property <int> profilo: 0;
     property <float> volume-gioco: 100;
     property <float> volume-microfono: 100;
+    property <float> volume-voci: 100;
     property <bool> muto-gioco;
     property <bool> muto-microfono;
-    property <int> suono-gioco: root.muto-gioco ? 0 : root.volume-gioco;
-    property <int> suono-microfono: root.muto-microfono ? 0 : root.volume-microfono;
-    changed suono-gioco => { Anteprima.volumi(root.suono-gioco, root.suono-microfono); }
-    changed suono-microfono => { Anteprima.volumi(root.suono-gioco, root.suono-microfono); }
+    property <bool> muto-voci;
+    property <Volumi> volumi: {
+        gioco: root.muto-gioco ? 0 : root.volume-gioco,
+        microfono: root.muto-microfono ? 0 : root.volume-microfono,
+        voci: root.muto-voci ? 0 : root.volume-voci,
+    };
+    property <bool> volumi-cambiati: root.volumi.gioco != 100 || root.volumi.microfono != 100 || root.volumi.voci != 100;
+    changed volumi => { Anteprima.volumi(root.volumi); }
+    function rimetti-volumi() {
+        root.volume-gioco = 100;
+        root.volume-microfono = 100;
+        root.volume-voci = 100;
+        root.muto-gioco = false;
+        root.muto-microfono = false;
+        root.muto-voci = false;
+    }
     changed fine => { Anteprima.fino-a(root.fine); }
 
     // Il segnalibro scelto, -1 = nessuno.
@@ -52,6 +67,7 @@ export component Editor inherits Rectangle {
     property <bool> stretta: root.width < 1020px;
     property <length> video: root.bassa ? 40px : 52px;
     property <length> audio: root.bassa ? 46px : 52px;
+    property <int> corsie-audio: root.con-voci ? 3 : 2;
     property <length> righello: 22px;
     property <length> testate: root.stretta ? 192px : 214px;
 
@@ -60,10 +76,7 @@ export component Editor inherits Rectangle {
     changed quale => {
         root.inizio = 0;
         root.fine = root.dati.secondi;
-        root.volume-gioco = 100;
-        root.volume-microfono = 100;
-        root.muto-gioco = false;
-        root.muto-microfono = false;
+        root.rimetti-volumi();
         root.apri();
     }
     function apri() {
@@ -102,8 +115,7 @@ export component Editor inherits Rectangle {
     function esporta-ora(copia: bool) {
         root.esporta({
             id: root.dati.id, inizio: root.inizio, fine: root.fine, profilo: root.profilo, copia: copia,
-            volume-gioco: root.suono-gioco,
-            volume-microfono: root.suono-microfono,
+            volumi: root.volumi,
         });
     }
     function riproduci() {
@@ -301,7 +313,7 @@ export component Editor inherits Rectangle {
 
             // Linea del tempo
             Rectangle {
-                height: 34px + root.righello + root.video + 2 * root.audio;
+                height: 34px + root.righello + root.video + root.corsie-audio * root.audio;
                 background: Tema.pannello;
                 Rectangle {
                     Rectangle { y: 0; height: 1px; background: Tema.linea; }
@@ -325,7 +337,7 @@ export component Editor inherits Rectangle {
                             Text { text: v.nome; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
                             Text { text: Formato.tempo-decimi(v.s); color: Tema.testo; font-size: Tema.minuscolo; font-weight: 700; vertical-alignment: center; }
                         }
-                        Rectangle { horizontal-stretch: 1; }
+                        AvvisoVolumi { cambiati: root.volumi-cambiati; si-perde: Anteprima.tracce-separate; rimetti => { root.rimetti-volumi(); } }
                         if root.c-e-scelto: HorizontalLayout {
                             spacing: 6px;
                             VerticalLayout { alignment: center; Image { width: 12px; height: 12px; source: @image-url("immagini/segnalibro.svg"); colorize: Tema.accento; } }
@@ -402,6 +414,7 @@ export component Editor inherits Rectangle {
                         }
                         Traccia { height: root.audio; nome: "Gioco"; tinta: Tema.onda-gioco; volume <=> root.volume-gioco; muta <=> root.muto-gioco; }
                         Traccia { height: root.audio; nome: "Microfono"; scorciatoia: Anteprima.microfono ? Preferenze.tasti[3] : "non registrato"; tinta: Tema.onda-microfono; volume <=> root.volume-microfono; muta <=> root.muto-microfono; }
+                        if root.con-voci: Traccia { height: root.audio; nome: "Amici"; attiva: !Anteprima.voci-silenziose; scorciatoia: Anteprima.voci-silenziose ? "nessuna voce" : "Discord"; tinta: Tema.onda-voci; volume <=> root.volume-voci; muta <=> root.muto-voci; }
                     }
                     // Corsie
                     corsie := Rectangle {
@@ -457,6 +470,14 @@ export component Editor inherits Rectangle {
                                 opacity: root.muto-microfono ? 0.4 : 1;
                                 forza: 0.25 + 0.75 * root.volume-microfono / 100;
                                 picchi: root.onda-microfono;
+                            }
+                            if root.con-voci: Onda {
+                                y: root.righello + root.video + 2 * root.audio;
+                                height: root.audio;
+                                tinta: root.muto-voci || Anteprima.voci-silenziose ? Tema.spento-testo : Tema.onda-voci;
+                                opacity: root.muto-voci ? 0.4 : 1;
+                                forza: 0.25 + 0.75 * root.volume-voci / 100;
+                                picchi: root.onda-voci;
                             }
                             // Parti scartate e cornice del taglio
                             Rectangle { x: 0; y: root.righello; width: root.inizio * rotaia.al-secondo; height: parent.height - root.righello; background: Tema.palco; opacity: 0.72; }

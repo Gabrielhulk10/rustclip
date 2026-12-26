@@ -128,7 +128,7 @@ pub fn timeline(path: &Path, closed: &AtomicBool, on_part: impl Fn(Part)) {
             }
         }
     }
-    for kind in [AudioTrack::Game, AudioTrack::Microphone] {
+    for kind in [AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice] {
         let Some(track) = position(&info.audio, kind) else { continue };
         if !open() {
             return;
@@ -151,6 +151,11 @@ pub fn position(tracks: &[AudioTrack], kind: AudioTrack) -> Option<u8> {
 /// Heights from 0 to 100. The root lifts quiet sounds, which would be invisible.
 fn wave(peaks: &[f32]) -> Vec<i32> {
     peaks.iter().map(|p| (p.clamp(0.0, 1.0).sqrt() * 100.0).round() as i32).collect()
+}
+
+/// Nobody spoke, or Discord was closed.
+pub fn is_silent(wave: &[i32]) -> bool {
+    wave.iter().all(|height| *height <= 1)
 }
 
 fn pixels(frame: &Frame) -> Pixels {

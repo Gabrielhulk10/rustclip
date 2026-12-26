@@ -96,6 +96,7 @@ export component Traccia inherits Rectangle {
     in property <string> nome;
     in property <string> scorciatoia;
     in property <color> tinta;
+    in property <bool> attiva: true;
     in-out property <float> volume;
     in-out property <bool> muta;
     Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
@@ -106,14 +107,15 @@ export component Traccia inherits Rectangle {
         spacing: 1px;
         HorizontalLayout {
             spacing: 7px;
-            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.tinta; } }
-            Text { text: root.nome; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.attiva ? root.tinta : Tema.spento-testo; } }
+            Text { text: root.nome; color: root.attiva ? Tema.testo : Tema.spento-testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
             Text { horizontal-stretch: 1; text: root.scorciatoia; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
             TastoIcona {
                 width: 24px;
                 height: 22px;
                 lato-icona: 13px;
                 icona: root.muta ? @image-url("immagini/muto.svg") : @image-url("immagini/volume.svg");
+                attivo: root.attiva;
                 descrizione: (root.muta ? "Riattiva " : "Silenzia ") + root.nome;
                 fondo: root.muta ? Tema.pericolo-fondo : transparent;
                 orlo: root.muta ? Tema.pericolo-linea : transparent;
@@ -127,13 +129,29 @@ export component Traccia inherits Rectangle {
                 horizontal-stretch: 1;
                 descrizione: "Volume " + root.nome;
                 valore <=> root.volume;
-                attivo: !root.muta;
+                attivo: root.attiva && !root.muta;
                 pieno: root.tinta;
                 spessore: 4px;
                 pomello: 12px;
             }
             Text { width: 34px; text: root.muta ? "muto" : round(root.volume) + "%"; color: Tema.tenue; font-size: Tema.minuscolo; horizontal-alignment: right; vertical-alignment: center; }
         }
+    }
+}
+
+// Avviso accanto ai volumi. Occupa lo spazio libero anche quando non dice niente.
+export component AvvisoVolumi inherits HorizontalLayout {
+    in property <bool> cambiati;
+    in property <bool> si-perde;
+    callback rimetti();
+    horizontal-stretch: 1;
+    spacing: 6px;
+    Rectangle { horizontal-stretch: 1; min-width: 0px; }
+    if root.cambiati && root.si-perde: VerticalLayout { alignment: center; Image { width: 13px; height: 13px; source: @image-url("immagini/attenzione.svg"); colorize: Tema.preferita; } }
+    if root.cambiati && root.si-perde: Text { text: "I suoni di altri programmi non saranno nella clip"; min-width: 60px; color: Tema.attenzione-titolo; font-size: Tema.minuscolo; vertical-alignment: center; overflow: elide; }
+    if root.cambiati: VerticalLayout {
+        alignment: center;
+        TastoSecondario { height: 24px; corpo: Tema.minuscolo; testo: "Volumi al 100%"; descrizione: "Riporta tutti i volumi al 100%"; premuto => { root.rimetti(); } }
     }
 }
 

@@ -10,7 +10,7 @@ use clip_shared::{
     EditJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, Transition, TransitionKind,
 };
 
-use crate::export;
+use crate::{export, Volumi};
 
 /// The shortest piece that can be made. A person could not grab a shorter one.
 pub const SHORTEST: u64 = 300;
@@ -485,13 +485,13 @@ impl Edit {
     }
 
     /// `profile` as in `Taglio`.
-    pub fn job(&self, profile: i32, limit_mb: u32, volumes: (i32, i32), output: PathBuf, copy: bool) -> EditJob {
+    pub fn job(&self, profile: i32, limit_mb: u32, volumes: &Volumi, output: PathBuf, copy: bool) -> EditJob {
         let piece = |p: &Part| Piece {
             source: p.source.path.clone(),
             start_ms: p.start,
             // The end of the clip is known better by who reads it.
             end_ms: (p.end < p.source.length).then_some(p.end),
-            volumes: export::volumes(&p.source.tracks, volumes.0, volumes.1),
+            volumes: export::volumes(&p.source.tracks, volumes),
             transition: p.transition,
         };
         EditJob {
@@ -687,7 +687,7 @@ mod tests {
         m.add(source(2, 4000));
         m.change(Kind::Other, |e| e.shape = 1);
         assert!(!m.edit.is_plain());
-        let job = m.edit.job(0, 20, (100, 0), "b.mp4".into(), true);
+        let job = m.edit.job(0, 20, &Volumi { gioco: 100, microfono: 0, voci: 100 }, "b.mp4".into(), true);
         assert_eq!((job.pieces[0].end_ms, job.pieces[1].end_ms), (Some(5000), None));
         assert_eq!(job.pieces[1].volumes[1].percent, 0);
         assert_eq!(job.shape, Shape::Vertical(Framing { zoom: 0, position: 50 }));
