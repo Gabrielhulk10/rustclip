@@ -7,8 +7,8 @@ use crate::timeline::{Frame, SAMPLE_RATE};
 /// Frames in one AAC packet.
 pub const BLOCK: usize = 1024;
 
-/// How long a block waits for the slowest device: 80 ms.
-pub const LATENCY: i64 = SAMPLE_RATE * 80 / 1000;
+/// How long a block waits for the slowest device: 120 ms. The sound of single programs can come 30 ms after the rest.
+pub const LATENCY: i64 = SAMPLE_RATE * 120 / 1000;
 
 /// If the thread falls further behind than this (the PC was asleep), the missing time is skipped.
 const MAX_BEHIND: i64 = SAMPLE_RATE;

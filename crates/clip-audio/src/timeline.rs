@@ -20,6 +20,9 @@ const RESYNC_AFTER_LOSS: f64 = 0.005 * SAMPLE_RATE as f64;
 /// Without a timestamp from the device, the time of arrival is only good for noticing a pause.
 const RESYNC_ON_ARRIVAL: f64 = 0.100 * SAMPLE_RATE as f64;
 
+/// From this distance on, a change of delay moves the sound at once. Smaller ones are stretched away in 15 seconds.
+pub const JUMP: i64 = SAMPLE_RATE * 5 / 1000;
+
 /// The error is corrected over about this many frames. Slow, because single timestamps can be wrong by milliseconds.
 const CORRECTION_FRAMES: f64 = 5.0 * SAMPLE_RATE as f64;
 /// Share of the error taken from each packet, which is usually 10 ms.
@@ -115,6 +118,19 @@ impl Timeline {
         self.end = Some(end);
     }
 
+    /// The next sound comes with times this much earlier. It does not wait for them to say so, because each time alone
+    /// can be wrong by milliseconds.
+    pub fn move_earlier(&mut self, frames: i64) {
+        if frames.abs() >= JUMP {
+            self.end = self.end.map(|end| end - frames);
+        }
+    }
+
+    /// The first frame that has not arrived yet.
+    pub fn end(&self) -> Option<i64> {
+        self.end
+    }
+
     /// Adds the frames from `start` on to `out`.
     pub fn add_to(&self, start: i64, out: &mut [Frame]) {
         for (n, out) in (start..).zip(out) {
@@ -192,6 +208,26 @@ mod tests {
         let mut out = vec![[0.0; 2]; len];
         t.add_to(start, &mut out);
         out.iter().map(|f| f[0]).collect()
+    }
+
+    #[test]
+    fn a_new_delay_moves_the_sound_exactly_even_if_single_times_are_wrong() {
+        let mut t = ready();
+        for n in 0..20 {
+            let late = if n < 10 { 0 } else { 1392 };
+            if n == 10 {
+                t.move_earlier(late);
+            }
+            // Times are up to 4 ms wrong.
+            let wrong = [0.0, 190.0, -150.0][n % 3];
+            let time = 5_000 + n as i64 * 480;
+            let input = (time..time + 480).map(|k| [k as f32 / 20_000.0; 2]);
+            t.write(device((time - late) as f64 + wrong), input, 1.0, 0);
+        }
+        for (at, late) in [(8_000, 0), (12_000, 1392)] {
+            let heard = read(&t, at, 1)[0] * 20_000.0;
+            assert!((heard - (at + late) as f32).abs() < 2.0, "{at}: {heard}");
+        }
     }
 
     #[test]
