@@ -159,9 +159,12 @@ pub struct Tuning {
     pub no_driver_threads: bool,
     /// Desktop Duplication for a whole monitor, instead of Windows Graphics Capture.
     pub duplication: bool,
+    /// Pictures for the encoder that other programs could open too. Drivers may keep them differently.
+    pub shared_pictures: bool,
 }
 
-static TUNING: Mutex<Tuning> = Mutex::new(Tuning { no_driver_threads: false, duplication: false });
+static TUNING: Mutex<Tuning> =
+    Mutex::new(Tuning { no_driver_threads: false, duplication: false, shared_pictures: false });
 
 pub fn tune(tuning: Tuning) {
     if let Ok(mut t) = TUNING.lock() {

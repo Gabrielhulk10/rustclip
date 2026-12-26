@@ -15,6 +15,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 
 use super::encoder::{MAX_INSIDE, MAX_WAITING};
+use super::pipeline::tuning;
 use super::signal::{now, Done};
 use super::tonemap::ToneMapper;
 use super::{filled, WinResult};
@@ -169,6 +170,7 @@ impl Converter {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            MiscFlags: if tuning().shared_pictures { D3D11_RESOURCE_MISC_SHARED.0 as u32 } else { 0 },
             ..Default::default()
         };
         let mut texture = None;
