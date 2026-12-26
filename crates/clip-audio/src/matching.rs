@@ -28,8 +28,11 @@ pub struct Match {
     pub likeness: f32,
     /// Frames by which the program's own sound comes after the same sound in the output.
     pub late: i64,
-    /// No other place is nearly as good. Steady tones are alike in many places.
-    pub only_place: bool,
+    /// How good the best of the other places is, from 0 to 1, where 1 is as good as this one. Steady tones are alike in
+    /// many places, and so are sounds that repeat.
+    pub rival: f32,
+    /// The same for the place where the two are now.
+    pub here: f32,
 }
 
 /// The last sound of both, in one channel.
@@ -83,7 +86,9 @@ fn search(whole: &[f32], part: &[f32]) -> Option<Match> {
         |at: usize| (at.saturating_sub(1)..=at + 1).all(|near| coarse.get(near).is_none_or(|l| *l <= coarse[at]));
     let far = coarse.iter().copied().enumerate().filter(|(at, _)| at.abs_diff(best.0) > apart && is_top(*at));
     let elsewhere = highest(far);
-    let only_place = elsewhere.is_none_or(|(_, likeness)| likeness < 0.95 * best.1);
+    let compared = |likeness: f32| (likeness / best.1.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+    let rival = elsewhere.map_or(0.0, |(_, likeness)| compared(likeness));
+    let here = compared(coarse[REACH / COARSE]);
 
     let first = (best.0 * COARSE).saturating_sub(FINE);
     let last = (best.0 * COARSE + FINE).min(whole.len() - part.len());
@@ -91,7 +96,7 @@ fn search(whole: &[f32], part: &[f32]) -> Option<Match> {
     let (at, likeness) = highest(fine.into_iter().enumerate())?;
     let at = first + at;
     let share = product(&whole[at..][..part.len()], part) / energy;
-    Some(Match { share, likeness, late: REACH as i64 - at as i64, only_place })
+    Some(Match { share, likeness, late: REACH as i64 - at as i64, rival, here })
 }
 
 fn highest(all: impl Iterator<Item = (usize, f32)>) -> Option<(usize, f32)> {
@@ -165,7 +170,8 @@ pub mod tests {
             let found = matches(&output, &program);
             assert!(found.len() > 5);
             for m in found {
-                assert_eq!((m.late, m.only_place), (late, true));
+                assert_eq!(m.late, late);
+                assert!(m.rival < 0.5, "{m:?}");
                 assert!((m.share / 0.537 - 1.0).abs() < 0.1 && m.likeness > 0.6, "{m:?}");
             }
         }
@@ -183,14 +189,14 @@ pub mod tests {
             }
         }
         let found = matches(&all[6_392..], &all[5_000..28_608]);
-        assert!(!found.is_empty() && found.iter().all(|m| m.late == 1392 && m.only_place), "{found:?}");
+        assert!(!found.is_empty() && found.iter().all(|m| m.late == 1392 && m.rival < 0.95), "{found:?}");
     }
 
     #[test]
     fn a_steady_tone_has_no_single_place_and_silence_has_no_answer() {
         let tone: Vec<Frame> = (0..20_000).map(|n| [(n as f32 * 0.06).sin() * 0.1; 2]).collect();
         let found = matches(&tone, &tone);
-        assert!(!found.is_empty() && found.iter().all(|m| !m.only_place && m.likeness > 0.99));
+        assert!(!found.is_empty() && found.iter().all(|m| m.rival > 0.95 && m.likeness > 0.99));
         assert!(matches(&tone, &vec![[0.0; 2]; 20_000]).is_empty());
     }
 

@@ -38,6 +38,8 @@ use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
 const WAKE_EVERY: Duration = Duration::from_millis(20);
+/// What a sound needs to reach us beyond its delay: 40 ms.
+const MARGIN: i64 = SAMPLE_RATE * 40 / 1000;
 /// How often to look for new voice and music programs, and for a change of device.
 const LOOK_EVERY: Ticks = 2 * TICKS_PER_SEC;
 const LONGEST_RETRY: Ticks = 30 * TICKS_PER_SEC;
@@ -300,8 +302,10 @@ impl Session {
                 input.read(&self.clock, gain, self.late, &self.setup.outputs);
             }
             self.change_recipe();
-            let latency = if stopping { 0 } else { LATENCY };
+            // Sound that comes later is waited for a little longer. At the end nothing is.
+            let latency = if stopping { 0 } else { LATENCY.max(self.late + MARGIN) };
             while let Some(start) = self.clock.take_block(now(), latency) {
+                self.short += u32::from(!stopping && self.is_short(start));
                 self.send_block(start, &mut mix, &mut pcm)?;
             }
             if stopping {
@@ -321,9 +325,6 @@ impl Session {
     fn send_block(&mut self, start: i64, mix: &mut Vec<[f32; 2]>, pcm: &mut Vec<u8>) -> Result<()> {
         let time = self.clock.time_of(start);
         let game = self.inputs.iter().find(|i| i.source == Source::Game && matches!(i.target, Target::Process(_)));
-        if let Some(Input { state: State::Open(stream), .. }) = game {
-            self.short += u32::from(stream.timeline.end().is_some_and(|end| end < start + BLOCK as i64));
-        }
         let game = game.and_then(|i| i.block(start));
         let mut outputs = Vec::new();
         for input in &mut self.inputs {
@@ -389,6 +390,14 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Whether the sound of the game has not all arrived for the block at `start`.
+    fn is_short(&self, start: i64) -> bool {
+        self.inputs.iter().filter(|i| i.source == Source::Game).any(|i| match &i.state {
+            State::Open(stream) => stream.timeline.end().is_some_and(|end| end < start + BLOCK as i64),
+            _ => false,
+        })
     }
 
     fn describe(&self) {
