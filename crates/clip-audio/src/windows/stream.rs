@@ -9,6 +9,7 @@ use clip_core::Ticks;
 use windows::core::{implement, Error, Interface, Result, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient,
@@ -29,6 +30,7 @@ use super::now;
 use crate::mixer::Clock;
 use crate::speakers::{to_stereo, Speakers};
 use crate::timeline::{Frame, Timeline, Timing, SAMPLE_RATE};
+use crate::volume::Volume;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -77,6 +79,8 @@ pub struct Stream {
     pub timeline: Timeline,
     /// `None` for a process.
     pub device: Option<String>,
+    /// Only for an output.
+    volume: Option<IAudioEndpointVolume>,
     _event: Option<Event>,
 }
 
@@ -92,7 +96,9 @@ impl Stream {
             let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
             let (client, speakers) =
                 initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
-            Self::start(client, speakers, false, Some(device_id(&device)?), None)
+            let mut stream = Self::start(client, speakers, false, Some(device_id(&device)?), None)?;
+            stream.volume = device.Activate(CLSCTX_ALL, None).ok();
+            Ok(stream)
         }
     }
 
@@ -143,8 +149,18 @@ impl Stream {
             microphone,
             timeline: Timeline::new(),
             device,
+            volume: None,
             _event: event,
         })
+    }
+
+    /// The Windows volume of the output at this moment.
+    pub fn volume(&self) -> Option<Volume> {
+        let volume = self.volume.as_ref()?;
+        unsafe {
+            let decibels = volume.GetMasterVolumeLevel().ok()?;
+            Some(Volume { level: 10.0_f32.powf(decibels / 20.0), muted: volume.GetMute().ok()?.as_bool() })
+        }
     }
 
     /// Moves everything Windows has ready onto the timeline. An error means that the device is gone.
