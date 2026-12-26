@@ -42,6 +42,7 @@ enum Order {
     Seek(Ticks),
     Volumes(Vec<TrackVolume>),
     End(Option<Ticks>),
+    Size((u32, u32)),
     RestAfter(Duration),
 }
 
@@ -61,10 +62,10 @@ impl Player {
     /// Returns at once: errors arrive as [`PlayerEvent::Failed`]. Pictures fit in `max` (width and height).
     pub fn open(path: &Path, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let path = path.to_owned();
-        Self::start(event, move |inbox, kept, event| {
+        Self::start(max, event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
             // A variable, so that it goes away before the session.
-            let mut clip = Clip::open(&path, max)?;
+            let mut clip = Clip::open(&path, kept.max)?;
             run(&mut clip, inbox, kept, event)
         })
     }
@@ -73,15 +74,16 @@ impl Player {
     /// job: `set_volumes` does nothing. When the job changes, drop this player, open another and `seek`.
     pub fn open_edit(job: &EditJob, max: (u32, u32), event: Box<dyn FnMut(PlayerEvent) + Send>) -> Result<Self> {
         let job = job.clone();
-        Self::start(event, move |inbox, kept, event| {
+        Self::start(max, event, move |inbox, kept, event| {
             let _session = Session::start().map_err(explain("starting Media Foundation"))?;
-            let mut edited = Edited::open(&Montage::new(&job)?, max)?;
+            let mut edited = Edited::open(Montage::new(&job)?, kept.max)?;
             run(&mut edited, inbox, kept, event)
         })
     }
 
     /// `run` opens everything, and closes it when it returns.
     fn start(
+        max: (u32, u32),
         mut event: Box<dyn FnMut(PlayerEvent) + Send>,
         mut run: impl FnMut(&Receiver<Order>, &mut Kept, &mut dyn FnMut(PlayerEvent)) -> Result<Leave> + Send + 'static,
     ) -> Result<Self> {
@@ -89,7 +91,7 @@ impl Player {
         let resting = Arc::<AtomicBool>::default();
         let rests = resting.clone();
         let thread = thread::Builder::new().name("clip-player".into()).spawn(move || {
-            let mut kept = Kept { at: 0, end: None, volumes: None, rest: REST, wake: None };
+            let mut kept = Kept { max, at: 0, end: None, volumes: None, rest: REST, wake: None };
             loop {
                 match run(&inbox, &mut kept, &mut *event) {
                     Ok(Leave::Closed) => return,
@@ -139,6 +141,12 @@ impl Player {
         self.order(Order::End(end));
     }
 
+    /// Another size for the pictures, as `max` in [`Self::open`]: call it when the space for the video changes, as often
+    /// as you like. In a pause the picture arrives again at once.
+    pub fn set_size(&self, max: (u32, u32)) {
+        self.order(Order::Size(max));
+    }
+
     /// Changes how long a pause can be before the player rests: 30 seconds if nobody says otherwise.
     pub fn rest_after(&self, pause: Duration) {
         self.order(Order::RestAfter(pause));
@@ -169,6 +177,7 @@ enum Leave {
 
 /// What stays in memory while the player rests.
 struct Kept {
+    max: (u32, u32),
     at: Ticks,
     end: Option<Ticks>,
     volumes: Option<Vec<TrackVolume>>,
@@ -186,7 +195,13 @@ impl Kept {
                     self.wake = Some(order);
                     return true;
                 }
-                Order::Pause => {}
+                // The picture on the screen has the old size.
+                Order::Size(max) if max != self.max => {
+                    self.max = max;
+                    self.wake = Some(Order::Seek(self.at));
+                    return true;
+                }
+                Order::Pause | Order::Size(_) => {}
                 Order::Volumes(volumes) => self.volumes = Some(volumes),
                 Order::End(end) => self.end = end,
                 Order::RestAfter(pause) => self.rest = pause,
@@ -211,6 +226,8 @@ trait Film {
     fn rate(&self) -> Option<u32>;
     fn go_sound(&mut self, at: Ticks) -> Result<()>;
     fn read_sound(&mut self, out: &mut [Stereo]) -> Result<()>;
+    /// The pictures fit in `max` from now on.
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()>;
     /// True if the sound has to start again.
     fn set_volumes(&mut self, volumes: &[TrackVolume]) -> Result<bool>;
 }
@@ -276,9 +293,15 @@ impl Film for Clip {
         self.mixer = Some(Mixer::open(&self.path, &gains)?);
         Ok(true)
     }
+
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()> {
+        let (width, height) = self.video.source();
+        self.video.set_size(fit(width, height, max))
+    }
 }
 
 struct Edited<'a> {
+    montage: Montage<'a>,
     renderer: Renderer<'a>,
     sound: Sound<'a>,
     /// Number of the next picture, and how many there are in a second.
@@ -287,15 +310,19 @@ struct Edited<'a> {
 }
 
 impl<'a> Edited<'a> {
-    fn open(montage: &Montage<'a>, max: (u32, u32)) -> Result<Self> {
-        let full = montage.picture();
-        let size = fit(full.width, full.height, max);
+    fn open(montage: Montage<'a>, max: (u32, u32)) -> Result<Self> {
         Ok(Self {
-            renderer: montage::renderer(montage, size, gpu().ok().as_ref())?,
-            sound: montage::sound(montage)?,
+            renderer: Self::renderer(&montage, max)?,
+            sound: montage::sound(&montage)?,
             next: 0,
-            fps: full.fps.into(),
+            fps: montage.picture().fps.into(),
+            montage,
         })
+    }
+
+    fn renderer(montage: &Montage<'a>, max: (u32, u32)) -> Result<Renderer<'a>> {
+        let full = montage.picture();
+        montage::renderer(montage, fit(full.width, full.height, max), gpu().ok().as_ref())
     }
 }
 
@@ -337,6 +364,12 @@ impl Film for Edited<'_> {
 
     fn set_volumes(&mut self, _: &[TrackVolume]) -> Result<bool> {
         Ok(false)
+    }
+
+    /// Texts and pieces are prepared at one size, so they are all made again.
+    fn set_size(&mut self, max: (u32, u32)) -> Result<()> {
+        self.renderer = Self::renderer(&self.montage, max)?;
+        Ok(())
     }
 }
 
@@ -389,15 +422,23 @@ fn run<F: Film>(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return Ok(Leave::Closed),
         };
-        let mut seek = None;
+        let (mut seek, mut size) = (None, None);
         loop {
             match order {
+                Order::Size(max) => size = Some(max),
                 Order::Seek(at) => seek = Some(at),
                 other => p.obey(other, &mut seek)?,
             }
             match inbox.try_recv() {
                 Ok(next) => order = next,
                 Err(_) => break,
+            }
+        }
+        if let Some(max) = size.filter(|max| *max != p.kept.max) {
+            p.kept.max = max;
+            p.film.set_size(max)?;
+            if !p.playing {
+                seek = seek.or_else(|| Some(p.clock.now()));
             }
         }
         if let Some(at) = seek {
@@ -425,6 +466,8 @@ impl<F: Film> Playback<'_, F> {
                 }
             }
             Order::Seek(at) => *seek = Some(at),
+            // Only the last one counts: see `run`.
+            Order::Size(_) => {}
             Order::Volumes(volumes) => {
                 // Starts the sound again from here.
                 if self.film.set_volumes(&volumes)? && self.playing {

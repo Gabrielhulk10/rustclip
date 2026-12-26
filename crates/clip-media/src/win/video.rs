@@ -230,6 +230,24 @@ impl VideoDecoder {
         self.next
     }
 
+    /// Another size for the pictures from now on.
+    pub fn set_size(&mut self, size: (u32, u32)) -> Result<()> {
+        if size != self.scaler.size {
+            self.scaler.size = size;
+            if self.scaler.pending.is_none() {
+                // SAFETY: plain query on a live object.
+                let known = unsafe { self.scaler.transform.mft.GetInputCurrentType(0) };
+                self.scaler.pending = Some(known.map_err(explain("changing the size of the video"))?);
+            }
+        }
+        Ok(())
+    }
+
+    /// Size of the clip itself.
+    pub fn source(&self) -> (u32, u32) {
+        self.source
+    }
+
     /// Format of the scaled pictures.
     pub fn output_type(&self) -> WinResult<IMFMediaType> {
         // SAFETY: plain query on a live object.

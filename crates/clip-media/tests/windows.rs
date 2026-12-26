@@ -563,6 +563,62 @@ fn after_a_long_pause_the_player_goes_on_from_there() {
 }
 
 #[test]
+fn the_pictures_follow_the_size_of_the_window() {
+    let f = Folder::new(4);
+    let job = montage(&f, TransitionKind::Cut);
+    for edit in [false, true] {
+        let (send, events) = channel();
+        let event = Box::new(move |e| drop(send.send(e)));
+        let small = (320, 180);
+        let player = if edit { Player::open_edit(&job, small, event) } else { Player::open(&f.source(), small, event) };
+        let player = player.unwrap();
+        let frame = || match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => f,
+            PlayerEvent::Ended => panic!("ended"),
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        };
+        player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+        assert!(frame().height <= 180);
+        let at = SECOND + SECOND / 20;
+        player.seek(at);
+        assert!(frame().height <= 180);
+        // In a pause: the same moment, larger.
+        player.set_size((640, 352));
+        let large = frame();
+        assert_eq!((large.width, large.height, large.pts), (640, 352, at));
+        assert_eq!(large.bgra.len(), 640 * 352 * 4);
+        assert!(is_white(&large.bgra));
+        // The same size again is nothing new.
+        player.set_size((640, 352));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(events.try_recv().is_err());
+        // During a rest too, and it stays paused.
+        player.rest_after(Duration::ZERO);
+        wait_for_rest(&player);
+        player.rest_after(Duration::from_secs(30));
+        player.set_size(small);
+        let back = frame();
+        assert_eq!((back.height <= 180, back.pts), (true, at));
+        // While playing it goes on, without going back.
+        if !edit {
+            player.play();
+            let mut last = frame().pts;
+            player.set_size((640, 352));
+            let start = Instant::now();
+            loop {
+                let f = frame();
+                assert!(f.pts > last, "{} after {last}", f.pts);
+                last = f.pts;
+                if f.height == 352 {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(2), "it stays small");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_clip_deleted_during_the_rest_is_an_error() {
     let f = Folder::new(2);
     let (send, events) = channel();
