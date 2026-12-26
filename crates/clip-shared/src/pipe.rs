@@ -166,6 +166,11 @@ impl ServerProcess {
     pub fn quit(&self, limit: Duration) -> bool {
         self.0.exit_code(limit) == Some(0)
     }
+
+    /// True if the program is no longer running, even after a crash. Waits up to `limit` for its end.
+    pub fn ended(&self, limit: Duration) -> bool {
+        self.0.exit_code(limit).is_some()
+    }
 }
 
 impl<C, E> Drop for PipeClient<C, E> {

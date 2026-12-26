@@ -41,6 +41,33 @@ pub fn set_autostart(on: bool) -> Result<()> {
     delete(APPROVED, &name)
 }
 
+/// Before the app is removed. Leaves the entry alone when it starts another copy of the app.
+pub fn forget_autostart() -> Result<()> {
+    let mut command = [0u16; 1024];
+    let mut bytes = std::mem::size_of_val(&command) as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            &HSTRING::from(APP_NAME),
+            RRF_RT_REG_SZ,
+            None,
+            Some(command.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if read == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    check(read)?;
+    let command = String::from_utf16_lossy(&command[..bytes as usize / 2]);
+    let ours = format!("\"{}\"", std::env::current_exe()?.display());
+    if command.trim_end_matches('\0').eq_ignore_ascii_case(&ours) {
+        set_autostart(false)?;
+    }
+    Ok(())
+}
+
 /// False also when the person switched it off in Task Manager.
 pub fn autostart_enabled() -> bool {
     let name = HSTRING::from(APP_NAME);

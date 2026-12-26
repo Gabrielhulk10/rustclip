@@ -36,7 +36,7 @@ use std::sync::Arc;
 use clip_core::Ticks;
 
 #[cfg(windows)]
-pub use autostart::{autostart_enabled, set_autostart};
+pub use autostart::{autostart_enabled, forget_autostart, set_autostart};
 #[cfg(windows)]
 pub use clipboard::copy_file;
 #[cfg(windows)]
