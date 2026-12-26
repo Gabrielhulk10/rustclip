@@ -12,9 +12,12 @@ mod bitstream;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod geometry;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod need;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod pacing;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod quality;
+mod slice_qp;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod stats;
 #[cfg(windows)]
@@ -38,6 +41,15 @@ pub fn pipeline() -> Box<dyn clip_core::VideoPipeline> {
 pub fn diagnostics() -> String {
     win::diagnostics()
 }
+
+/// For the programs that check the encoder and the clips.
+#[doc(hidden)]
+pub use slice_qp::QpReader;
+
+/// For the program that compares the settings of the encoder. Not used while recording.
+#[doc(hidden)]
+#[cfg(windows)]
+pub use win::{encoder_trial, Outcome};
 
 /// For the program that measures memory, `misura-ram`. Not used while recording.
 #[doc(hidden)]

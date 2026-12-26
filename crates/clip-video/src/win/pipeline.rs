@@ -24,6 +24,7 @@ use super::explain;
 use super::signal::{now, Signal, Timer};
 use crate::geometry::{is_usable, output_size};
 use crate::pacing::Pacer;
+use crate::quality::{Effort, VENDOR_INTEL};
 use crate::stats::{Missing, Stats, Step};
 
 const MODULE: &str = "video";
@@ -187,6 +188,7 @@ struct Session<'a> {
     encoder: Encoder,
     out: (u32, u32),
     gpu: String,
+    priority: &'static str,
     hdr: bool,
     /// Shown again while nothing moves.
     last: Option<Rc<Surface>>,
@@ -227,6 +229,8 @@ impl<'a> Session<'a> {
         signal: &'a Arc<Signal>,
     ) -> Result<Self> {
         let (device, context) = open_device(adapter)?;
+        // OBS leaves Intel out too: there the graphics card is part of the processor.
+        let priority = if adapter.vendor == VENDOR_INTEL { "normal" } else { device::go_first(&device, true) };
         let capture = Capture::open(&device, adapter, &config.target, monitor, config.show_cursor)?;
         let source = capture.size();
         if !is_usable(source) {
@@ -235,12 +239,14 @@ impl<'a> Session<'a> {
         // The shape of the monitor, not of the window: the window may change size at any moment, and a replay cannot
         // go on with another size.
         let out = output_size(monitor.desktop_size(), config.height);
-        let encoder = Encoder::open(&device, adapter, config, out, track, signal)?;
+        let effort = Effort::new(out, config.fps);
+        let encoder = Encoder::open(&device, adapter, config, out, effort, track, signal)?;
         let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
         let converter = Converter::new(&device, &context, out, config.fps, white)
             .map_err(explain("preparing the video converter"))?;
         let session = Self {
             gpu: adapter.name.clone(),
+            priority,
             hdr: adapter.hdr,
             config,
             events,
@@ -262,11 +268,12 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}{}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
+                self.priority,
                 self.capture.trouble(),
                 self.stats
             );
@@ -310,13 +317,17 @@ impl<'a> Session<'a> {
                 }
                 sink.push(packet);
             }
-            timer.wait(self.signal, pacer.due()).map_err(explain("waiting for the next frame"))?;
+            timer
+                .wait(self.signal, self.encoder.unfinished(), pacer.due())
+                .map_err(explain("waiting for the next frame"))?;
         }
         Ok(true)
     }
 
     /// Returns false if the window is gone.
     fn tick(&mut self, pts: Ticks, duration: Ticks, running: Ticks) -> Result<bool> {
+        self.stats.in_front = self.capture.in_front();
+        self.stats.behind += u64::from(!self.stats.in_front);
         if !self.encoder.has_room() {
             // Nothing is lost in the pictures already encoded, so no keyframe is needed.
             self.stats.miss(Missing::EncoderFull, 1);
@@ -360,6 +371,11 @@ impl<'a> Session<'a> {
 
         let surface = match (&self.last, look) {
             (Some(s), Look::Picture) => Some(s.clone()),
+            // The last picture simply stays longer. Repeating it would take the place of a new one.
+            (Some(_), _) if self.encoder.is_behind() => {
+                self.stats.spared += 1;
+                return Ok(true);
+            }
             (Some(s), _) => {
                 self.stats.repeated += 1;
                 self.converter.duplicate(s).map_err(explain("repeating a frame"))?
