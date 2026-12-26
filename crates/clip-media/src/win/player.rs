@@ -475,12 +475,9 @@ impl<F: Film> Playback<'_, F> {
     fn step(&mut self) -> Result<Duration> {
         self.sound()?;
         let now = self.clock.now();
-        if now >= self.end {
-            self.playing = false;
-            self.clock.set(self.end);
-            (self.event)(PlayerEvent::Ended);
-            return Ok(Duration::ZERO);
-        }
+        let over = now >= self.end;
+        // A picture that starts at the end is already outside.
+        let now = now.min(self.end - 1);
         // Decodes up to the present. If it is late, only the last picture is worth showing.
         let mut due = None;
         loop {
@@ -498,6 +495,13 @@ impl<F: Film> Playback<'_, F> {
         if let Some(p) = due {
             let frame = self.film.frame(p)?;
             (self.event)(PlayerEvent::Frame(frame));
+        }
+        // Only now: if it was late, the last picture had not been shown yet.
+        if over {
+            self.playing = false;
+            self.clock.set(self.end);
+            (self.event)(PlayerEvent::Ended);
+            return Ok(Duration::ZERO);
         }
         // Wakes up often enough to keep the sound going.
         let wait = self.waiting.as_ref().map_or(TICKS_PER_SEC / 50, |(pts, _)| pts - self.clock.now());
