@@ -69,13 +69,7 @@ mod windows_only {
         player.pause();
         sleep(Duration::from_millis(500));
         memory("paused");
-        let start = Instant::now();
-        while !player.is_resting() {
-            if start.elapsed() > pause + Duration::from_secs(10) {
-                return Err("the player does not rest".into());
-            }
-            sleep(Duration::from_millis(50));
-        }
+        wait_for_rest(&player, pause)?;
         sleep(Duration::from_secs(1));
         memory("resting");
         events.try_iter().for_each(drop);
@@ -87,9 +81,43 @@ mod windows_only {
         }
         sleep(Duration::from_millis(500));
         memory("open again");
+        // Where the peak after a rest comes from: from opening, from going through many pictures, or from playing.
+        for (what, at, play) in [("at 0 s", 0, false), ("at 1.9 s", 19 * TICKS_PER_SEC / 10, false), ("play", 0, true)]
+        {
+            player.pause();
+            player.seek(at);
+            player.rest_after(Duration::from_millis(500));
+            wait_for_rest(&player, Duration::from_millis(500))?;
+            sleep(Duration::from_millis(500));
+            events.try_iter().for_each(drop);
+            player.rest_after(Duration::from_secs(60));
+            if play {
+                player.play();
+            } else {
+                player.seek(at);
+            }
+            let start = Instant::now();
+            let mut found = vec![];
+            while start.elapsed() < Duration::from_millis(3000) {
+                found.push(private());
+                sleep(Duration::from_millis(100));
+            }
+            println!("  private MB every 100 ms after the rest, {what}: {found:.0?}");
+        }
         drop(player);
         sleep(Duration::from_millis(500));
         memory("closed");
+        Ok(())
+    }
+
+    fn wait_for_rest(player: &Player, pause: Duration) -> Result<(), String> {
+        let start = Instant::now();
+        while !player.is_resting() {
+            if start.elapsed() > pause + Duration::from_secs(10) {
+                return Err("the player does not rest".into());
+            }
+            sleep(Duration::from_millis(50));
+        }
         Ok(())
     }
 
@@ -124,14 +152,14 @@ mod windows_only {
 
     fn decoder(path: &Path, low_latency: bool) -> Option<DecoderPictures> {
         let name = if low_latency { "decoder, low latency" } else { "decoder" };
-        match decoder_pictures(path, PICTURES, low_latency, || memory(name)) {
+        match decoder_pictures(path, PICTURES, low_latency, |step| memory(&format!("{name}: {step}"))) {
             Ok(p) => {
                 let place = if p.on_gpu { "GPU" } else { "processor" };
                 println!(
                     "  {name}: {place}, {}x{}, room for {:?} pictures, {} used, first after {} packets, {} read, {} out \
-                     of order, 8 jumps in {} ms, GPU still held by {}",
+                     of order, 8 jumps in {} ms, GPU held by {} at once and by {} after {} ms",
                     p.size.0, p.size.1, p.rooms, p.used, p.before_first, p.count, p.out_of_order,
-                    p.jumping.as_millis(), p.left
+                    p.jumping.as_millis(), p.left_at_once, p.left, p.leaving.as_millis()
                 );
                 Some(p)
             }
@@ -155,6 +183,13 @@ mod windows_only {
         }
     }
 
+    fn private() -> f64 {
+        let mut own = PROCESS_MEMORY_COUNTERS_EX::default();
+        // SAFETY: writes to a local variable of the given size.
+        let _ = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut own).cast(), size_of_val(&own) as u32) };
+        own.PrivateUsage as f64 / 1048576.0
+    }
+
     /// Of this process, and promised by Windows to the whole system: what a driver moves elsewhere still counts there.
     fn memory(when: &str) {
         let mut own = PROCESS_MEMORY_COUNTERS_EX::default();
@@ -169,7 +204,7 @@ mod windows_only {
         }
         let mb = |bytes: usize| bytes as f64 / 1048576.0;
         println!(
-            "  {when:<22} private {:6.1} MB, physical {:6.1} MB, whole system {:8.1} MB",
+            "  {when:<36} private {:6.1} MB, physical {:6.1} MB, whole system {:8.1} MB",
             mb(own.PrivateUsage),
             mb(own.WorkingSetSize),
             mb(all.CommitTotal * all.PageSize)

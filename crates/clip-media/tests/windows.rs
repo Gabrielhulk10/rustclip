@@ -216,6 +216,30 @@ fn uneven_pictures_play_to_the_end() {
 }
 
 #[test]
+fn a_slow_window_still_gets_the_last_picture() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let event = move |e| {
+        if matches!(e, PlayerEvent::Frame(_)) {
+            std::thread::sleep(Duration::from_millis(350));
+        }
+        drop(send.send(e));
+    };
+    let player = Player::open(&f.source(), (320, 320), Box::new(event)).unwrap();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    player.play();
+    let mut last = 0;
+    loop {
+        match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((2 * SECOND - SECOND / 30..2 * SECOND).contains(&last), "{last}");
+}
+
+#[test]
 fn volumes_change_the_mix_and_not_the_picture() {
     let f = Folder::new(6);
     let loudest = |path: &Path| peaks(path, 0, 1).unwrap()[0];
@@ -589,7 +613,7 @@ fn low_latency_gives_the_same_pictures() {
     // Pictures of a test pattern stored in another order. Our own clips never are.
     let reordered = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
     for path in [f.source(), exported, reordered] {
-        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, || ()).unwrap());
+        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, |_| ()).unwrap());
         for p in [&normal, &fast] {
             let (rooms, used, first) = (&p.rooms, p.used, p.before_first);
             println!("GPU {}, room for {rooms:?}, {used} used, first after {first} packets", p.on_gpu);
