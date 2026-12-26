@@ -20,7 +20,7 @@ use crate::{export, format, montage_page, windows_api, Anteprima, Clip, Finestra
 
 /// Set by `dal-vivo.ps1`: sample clips, no files, no engine.
 const SAMPLES: &str = "CIAK_ESEMPI";
-/// Enough for the editor to be drawn once.
+/// Enough for the editor to be drawn once. On a busy PC it can take longer.
 const LAYOUT: Duration = Duration::from_millis(50);
 /// A little more than the pause after which the player rests.
 const RESTING: Duration = Duration::from_secs(31);
@@ -82,11 +82,14 @@ pub struct App {
     export: RefCell<Option<Export>>,
     /// The clip open in the editor.
     pub preview: RefCell<Option<Preview>>,
+    /// The clip to show as soon as the editor has a size, with its number.
+    to_show: Cell<Option<(i32, u32)>>,
     /// Grows with every clip opened: what was meant for the ones before is thrown away.
     pub preview_number: Cell<u32>,
     /// Audio tracks of the clip in the editor.
     tracks: RefCell<Vec<AudioTrack>>,
     volumes_waiting: Timer,
+    resizing: Timer,
     /// Starts again at every picture.
     resting: Timer,
     pub montage: montage_page::Page,
@@ -138,9 +141,11 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
         in_view: Cell::new((0, 12)),
         export: RefCell::default(),
         preview: RefCell::default(),
+        to_show: Cell::default(),
         preview_number: Cell::default(),
         tracks: RefCell::default(),
         volumes_waiting: Timer::default(),
+        resizing: Timer::default(),
         resting: Timer::default(),
         montage: Default::default(),
         questions: RefCell::default(),
@@ -292,6 +297,17 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
         };
     }
     editor!(on_apri, |app, id| app.open_preview(id));
+    editor!(on_palco_cambiato, |app| {
+        app.show_waiting();
+        // A montage prepares everything again at each size: wait until the window stays still.
+        app.resizing.start(TimerMode::SingleShot, Duration::from_millis(200), || {
+            on_window(|app| {
+                if let Some(size) = app.window().and_then(|w| App::preview_size(&w)) {
+                    app.with_player(|p| p.set_size(size));
+                }
+            });
+        });
+    });
     editor!(on_chiudi, |app| app.close_preview());
     editor!(on_riproduci, |app, on| app.with_player(|p| if on { p.play() } else { p.pause() }));
     editor!(on_vai, |app, at| app.with_player(|p| p.seek(preview::ticks(at))));
@@ -561,19 +577,35 @@ impl App {
         self.with_path(id, |path| self.show_bookmarks(id, path));
         // The editor is not laid out yet, and only then the size of the picture is known.
         let number = self.preview_number.get();
-        slint::Timer::single_shot(LAYOUT, move || on_window(move |app| app.start_preview(id, number)));
+        slint::Timer::single_shot(LAYOUT, move || {
+            on_window(move |app| {
+                app.to_show.set(Some((id, number)));
+                app.show_waiting();
+            });
+        });
+    }
+
+    /// Without the size of the editor the picture would be small, and coarse once enlarged.
+    fn show_waiting(&self) {
+        let Some(w) = self.window() else { return };
+        let Some(size) = Self::preview_size(&w) else { return };
+        if let Some((id, number)) = self.to_show.take() {
+            self.start_preview(id, number, size);
+        }
     }
 
     /// As many pixels as the screen shows: fewer look coarse when enlarged, more only cost time and memory.
-    pub fn preview_size(w: &Finestra) -> (u32, u32) {
+    /// `None` while the editor is not laid out yet.
+    pub fn preview_size(w: &Finestra) -> Option<(u32, u32)> {
         let page = w.global::<Anteprima>();
-        let pixels = |length: f32| (length * w.window().scale_factor()).round() as u32;
-        (pixels(page.get_palco_largo()).clamp(640, 2560), pixels(page.get_palco_alto()).clamp(360, 1440))
+        let pixels = |length: f32| Some((length * w.window().scale_factor()).round() as u32).filter(|n| *n > 0);
+        Some((pixels(page.get_palco_largo())?.clamp(640, 2560), pixels(page.get_palco_alto())?.clamp(360, 1440)))
     }
 
-    fn start_preview(&self, id: i32, number: u32) {
-        let Some(w) = self.window().filter(|_| self.preview_number.get() == number) else { return };
-        let size = Self::preview_size(&w);
+    fn start_preview(&self, id: i32, number: u32, size: (u32, u32)) {
+        if self.preview_number.get() != number {
+            return;
+        }
         self.with_path(id, |path| {
             let part = move |part| on_window(move |app| app.preview_part(number, part));
             *self.preview.borrow_mut() = Some(Preview::open(path, size, part));

@@ -44,6 +44,8 @@ pub struct VolumeCorrection {
     matcher: Matcher,
     searches: u32,
     last: Option<Match>,
+    /// The last changes of delay, for the log: when, to what, and the comparison behind it.
+    moves: Vec<(i64, i64, Match)>,
     /// When the volume changed, and to what.
     changes: Vec<(i64, Volume)>,
     output: Option<f32>,
@@ -70,6 +72,13 @@ impl VolumeCorrection {
     const AGREEING: u32 = 4;
     /// And on a later one, when comparisons are rare.
     const AGREEING_LATER: u32 = 3;
+    /// Another place this good leaves the first delay open.
+    const RIVAL: f32 = 0.95;
+    /// And this good a large change of a delay already known. Sounds that repeat can look moved when others cover them.
+    const RIVAL_LATER: f32 = 0.8;
+    /// Longer delays are not believed, and blocks could not wait for them: 100 ms.
+    const LONGEST: i64 = SAMPLE_RATE / 10;
+    const MOVES_KEPT: usize = 8;
     /// Comparisons without an answer after which they become rare. The game may play on another output.
     const PATIENCE: u32 = 400;
     /// Blocks between two rare comparisons: 2 seconds.
@@ -94,6 +103,7 @@ impl VolumeCorrection {
             matcher,
             searches: 0,
             last: None,
+            moves: Vec::new(),
             changes: Vec::new(),
             output: None,
             game: 0.0,
@@ -126,7 +136,7 @@ impl VolumeCorrection {
         let steady = near().count() == 1 && !muted;
 
         if let Some(game) = game {
-            self.compare(steady.then_some(level), output, game);
+            self.compare(start, steady.then_some(level), output, game);
         }
         let silent =
             (muted && output.iter().all(|f| *f == [0.0; 2])) || (self.known.lowered && level < Self::NEARLY_SILENT);
@@ -140,14 +150,14 @@ impl VolumeCorrection {
     }
 
     /// Learns from the same sound in the output and in the game. `level` is `None` while the volume is unsteady.
-    fn compare(&mut self, level: Option<f32>, output: &[Frame], game: &[Frame]) {
+    fn compare(&mut self, start: i64, level: Option<f32>, output: &[Frame], game: &[Frame]) {
         self.stretching = self.stretching.saturating_sub(1);
         let Some(level) = level else { return self.matcher.restart(0) };
         let Some(found) = self.matcher.hear(output, game) else { return };
         self.last = Some(found);
         self.searches += 1;
         self.judge_volume(level, &found);
-        self.judge_delay(&found);
+        self.judge_delay(start, &found);
         let decided = self.known.lowered || self.signs.1 >= Self::DISPROOF || level >= Self::NEARLY_FULL;
         if (decided && self.known.late.is_some()) || self.searches > Self::PATIENCE {
             self.matcher.restart(Self::REST);
@@ -175,8 +185,14 @@ impl VolumeCorrection {
         }
     }
 
-    fn judge_delay(&mut self, found: &Match) {
-        if found.likeness < 0.9 || !found.only_place || self.stretching > 0 {
+    fn judge_delay(&mut self, start: i64, found: &Match) {
+        let is_sure = if self.known.late.is_some() && found.late.abs() >= JUMP {
+            found.rival < Self::RIVAL_LATER && found.here < Self::RIVAL_LATER
+        } else {
+            found.rival < Self::RIVAL
+        };
+        let is_possible = (self.applied + found.late).abs() <= Self::LONGEST;
+        if found.likeness < 0.9 || !is_sure || !is_possible || self.stretching > 0 {
             return;
         }
         let (late, times) = self.delays;
@@ -188,6 +204,10 @@ impl VolumeCorrection {
         if self.delays.0.abs() > Self::SAME || self.known.late.is_none() {
             self.applied += self.delays.0;
             self.known.late = Some(self.applied);
+            if self.moves.len() == Self::MOVES_KEPT {
+                self.moves.remove(0);
+            }
+            self.moves.push((start, self.applied, *found));
             if self.delays.0.abs() < JUMP {
                 self.stretching = Self::STRETCHING;
             } else {
@@ -209,8 +229,17 @@ impl std::fmt::Display for VolumeCorrection {
             None => write!(f, ", programs not moved")?,
         }
         write!(f, ", {} comparisons", self.searches)?;
-        if let Some(Match { share, likeness, late, .. }) = self.last {
-            write!(f, ", last: share {share:.3}, likeness {likeness:.2}, {:.1} ms late", ms(late))?;
+        let write_match = |f: &mut std::fmt::Formatter, m: &Match| {
+            write!(f, "share {:.3}, likeness {:.2}, rival {:.2}, here {:.2}", m.share, m.likeness, m.rival, m.here)
+        };
+        if let Some(last) = &self.last {
+            write!(f, ", last: {:.1} ms late, ", ms(last.late))?;
+            write_match(f, last)?;
+        }
+        for (at, late, found) in &self.moves {
+            write!(f, "; at {} s to {:.1} ms (", at / SAMPLE_RATE, ms(*late))?;
+            write_match(f, found)?;
+            write!(f, ")")?;
         }
         Ok(())
     }
@@ -347,6 +376,28 @@ mod tests {
             assert!((applied - late).abs() <= 1, "{late}: {applied}");
             assert!(proven_at < 0.35, "{late}: {proven_at}");
             assert!(correction.last.unwrap().late.abs() <= 1, "{correction}");
+        }
+    }
+
+    #[test]
+    fn a_large_change_of_a_known_delay_needs_a_clear_place() {
+        let clear = Match { share: 0.5, likeness: 0.95, late: 3360, rival: 0.3, here: 0.2 };
+        for (found, late) in [
+            (clear, 4500),
+            // The same sound again and again.
+            (Match { rival: 0.9, ..clear }, 1140),
+            (Match { here: 0.9, ..clear }, 1140),
+            // Longer than blocks could wait.
+            (Match { late: 3800, ..clear }, 1140),
+        ] {
+            let mut correction = VolumeCorrection::new(Known { lowered: true, late: Some(1140) }, 1140);
+            for _ in 0..20 {
+                correction.judge_delay(0, &found);
+                if correction.known.late != Some(1140) {
+                    break;
+                }
+            }
+            assert_eq!(correction.known.late, Some(late), "{found:?}");
         }
     }
 

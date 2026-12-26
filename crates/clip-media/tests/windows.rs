@@ -216,6 +216,30 @@ fn uneven_pictures_play_to_the_end() {
 }
 
 #[test]
+fn a_slow_window_still_gets_the_last_picture() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let event = move |e| {
+        if matches!(e, PlayerEvent::Frame(_)) {
+            std::thread::sleep(Duration::from_millis(350));
+        }
+        drop(send.send(e));
+    };
+    let player = Player::open(&f.source(), (320, 320), Box::new(event)).unwrap();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    player.play();
+    let mut last = 0;
+    loop {
+        match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((2 * SECOND - SECOND / 30..2 * SECOND).contains(&last), "{last}");
+}
+
+#[test]
 fn volumes_change_the_mix_and_not_the_picture() {
     let f = Folder::new(6);
     let loudest = |path: &Path| peaks(path, 0, 1).unwrap()[0];
@@ -539,6 +563,62 @@ fn after_a_long_pause_the_player_goes_on_from_there() {
 }
 
 #[test]
+fn the_pictures_follow_the_size_of_the_window() {
+    let f = Folder::new(4);
+    let job = montage(&f, TransitionKind::Cut);
+    for edit in [false, true] {
+        let (send, events) = channel();
+        let event = Box::new(move |e| drop(send.send(e)));
+        let small = (320, 180);
+        let player = if edit { Player::open_edit(&job, small, event) } else { Player::open(&f.source(), small, event) };
+        let player = player.unwrap();
+        let frame = || match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => f,
+            PlayerEvent::Ended => panic!("ended"),
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        };
+        player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+        assert!(frame().height <= 180);
+        let at = SECOND + SECOND / 20;
+        player.seek(at);
+        assert!(frame().height <= 180);
+        // In a pause: the same moment, larger.
+        player.set_size((640, 352));
+        let large = frame();
+        assert_eq!((large.width, large.height, large.pts), (640, 352, at));
+        assert_eq!(large.bgra.len(), 640 * 352 * 4);
+        assert!(is_white(&large.bgra));
+        // The same size again is nothing new.
+        player.set_size((640, 352));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(events.try_recv().is_err());
+        // During a rest too, and it stays paused.
+        player.rest_after(Duration::ZERO);
+        wait_for_rest(&player);
+        player.rest_after(Duration::from_secs(30));
+        player.set_size(small);
+        let back = frame();
+        assert_eq!((back.height <= 180, back.pts), (true, at));
+        // While playing it goes on, without going back.
+        if !edit {
+            player.play();
+            let mut last = frame().pts;
+            player.set_size((640, 352));
+            let start = Instant::now();
+            loop {
+                let f = frame();
+                assert!(f.pts > last, "{} after {last}", f.pts);
+                last = f.pts;
+                if f.height == 352 {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(2), "it stays small");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_clip_deleted_during_the_rest_is_an_error() {
     let f = Folder::new(2);
     let (send, events) = channel();
@@ -589,7 +669,7 @@ fn low_latency_gives_the_same_pictures() {
     // Pictures of a test pattern stored in another order. Our own clips never are.
     let reordered = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
     for path in [f.source(), exported, reordered] {
-        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, || ()).unwrap());
+        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, |_| ()).unwrap());
         for p in [&normal, &fast] {
             let (rooms, used, first) = (&p.rooms, p.used, p.before_first);
             println!("GPU {}, room for {rooms:?}, {used} used, first after {first} packets", p.on_gpu);

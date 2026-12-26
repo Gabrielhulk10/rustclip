@@ -14,6 +14,8 @@ use windows::Win32::Media::MediaFoundation::{IMFDXGIBuffer, IMFDXGIDeviceManager
 use super::video::{fit_clip, Picture, VideoDecoder};
 use super::{explain, gpu, Session, WinResult};
 
+const PATIENCE: Duration = Duration::from_secs(3);
+
 /// What the decoder did with the first pictures of a clip.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DecoderPictures {
@@ -36,8 +38,12 @@ pub struct DecoderPictures {
     /// Time of the picture found after each jump, and how long all the jumps took.
     pub jumps: Vec<Ticks>,
     pub jumping: Duration,
-    /// Who still holds the GPU after everything is closed: 0 if nothing was forgotten.
+    /// Who still held the GPU just after everything was closed, and after waiting at most [`PATIENCE`] for the threads of
+    /// Windows and of the driver to finish: then 0 if nothing was forgotten.
+    pub left_at_once: u32,
     pub left: u32,
+    /// How long it took to get there.
+    pub leaving: Duration,
 }
 
 impl DecoderPictures {
@@ -49,18 +55,40 @@ impl DecoderPictures {
     }
 }
 
-/// Decodes up to `count` pictures. `at_work` is called while everything is still open, to read the memory.
+/// Decodes up to `count` pictures. `step` is called with the name of each step just after it, to read the memory.
 pub fn decoder_pictures(
     path: &Path,
     count: usize,
     low_latency: bool,
-    at_work: impl FnOnce(),
+    step: impl FnMut(&str),
 ) -> Result<DecoderPictures> {
+    // All that `decode` opened is closed when it returns, in the same order as in the player.
+    let (mut found, device) = decode(path, count, low_latency, step)?;
+    let Some(device) = device else { return Ok(found) };
+    let start = Instant::now();
+    found.left_at_once = holders(&device) - 1;
+    found.left = found.left_at_once;
+    while found.left > 0 && start.elapsed() < PATIENCE {
+        std::thread::sleep(Duration::from_millis(5));
+        found.left = holders(&device) - 1;
+    }
+    found.leaving = start.elapsed();
+    Ok(found)
+}
+
+fn decode(
+    path: &Path,
+    count: usize,
+    low_latency: bool,
+    mut step: impl FnMut(&str),
+) -> Result<(DecoderPictures, Option<ID3D11Device>)> {
     let _session = Session::start().map_err(explain("starting Media Foundation"))?;
     let gpu = gpu().ok();
+    step("GPU open");
     let clip = Mp4Reader::open(path)?;
     let size = fit_clip(&clip, (320, 320));
     let mut video = VideoDecoder::open_with(clip, gpu.as_ref(), MFVideoFormat_RGB32, size, low_latency)?;
+    step("decoder open");
     let mut found = DecoderPictures::default();
     let (mut textures, mut places) = (Vec::new(), BTreeSet::new());
     while found.count < count {
@@ -88,9 +116,12 @@ pub fn decoder_pictures(
             });
             places.insert((number, place));
         }
+        if found.count == 1 {
+            step("first picture");
+        }
     }
     found.used = places.len();
-    at_work();
+    step("many pictures");
     let start = Instant::now();
     // Forwards and backwards, never on a round time.
     for part in [7, 2, 9, 4, 1, 8, 3, 6] {
@@ -103,9 +134,7 @@ pub fn decoder_pictures(
     }
     found.jumping = start.elapsed();
     let device = gpu.as_ref().and_then(|gpu| device(gpu).ok());
-    drop((textures, video, gpu));
-    found.left = device.map_or(0, |d| holders(&d) - 1);
-    Ok(found)
+    Ok((found, device))
 }
 
 fn device(gpu: &IMFDXGIDeviceManager) -> WinResult<ID3D11Device> {
