@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use clip_core::{
     AudioTrack, ClipWriter, Codec, Error, Packet, PacketKind, StreamInfo, Ticks, TrackInfo, TICKS_PER_SEC,
@@ -520,10 +521,18 @@ fn crash(name: &str, secs: i64, busy_blocks: usize) -> (TempDir, PathBuf, Vec<Pa
     let sent: Vec<Packet> = seconds(signal, secs).collect();
     let mut w = mp4_writer(&path, &synthetic::stream(&[AudioTrack::Mix, AudioTrack::Microphone])).unwrap();
     write(&mut w, sent.clone());
-    // Time for the disk to confirm.
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The index of each two seconds is written after the disk has confirmed them, which can take a while.
     let part = path.with_extension("mp4.part");
-    let left = fs::read(&part).unwrap();
+    let expected = (secs as usize - 1) / 2;
+    let start = Instant::now();
+    let left = loop {
+        let data = fs::read(&part).unwrap();
+        if data.windows(4).filter(|w| w == b"moof").count() >= expected {
+            break data;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "the disk confirms nothing");
+        std::thread::sleep(Duration::from_millis(100));
+    };
     drop(w);
     fs::write(&part, left).unwrap();
     (dir, part, sent)
