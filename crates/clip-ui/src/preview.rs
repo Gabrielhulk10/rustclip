@@ -102,7 +102,12 @@ impl Drop for Preview {
         self.closed.store(true, Ordering::Relaxed);
         // It waits for the end of the player's thread, which may be opening the file: not on the window's thread.
         let player = self.player.take();
-        std::thread::spawn(move || drop(player));
+        std::thread::spawn(move || {
+            drop(player);
+            // By then the window has let go of the last pictures too.
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            crate::windows_api::give_back();
+        });
     }
 }
 

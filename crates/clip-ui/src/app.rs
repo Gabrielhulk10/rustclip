@@ -10,7 +10,7 @@ use std::time::Duration;
 use clip_core::{AudioTrack, Command, Event, OpenTarget, SaveOrigin};
 use clip_shared::{paths, Client, ExportProgress, Library, NewClip, Settings, APP_NAME};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 
 use crate::list::{select, Query};
 use crate::preferences::{self, Choices};
@@ -529,7 +529,7 @@ impl App {
             self.no_picture.borrow_mut().insert(id);
             return;
         };
-        let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&p.rgba, p.width, p.height));
+        let image = Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(&p.rgb, p.width, p.height));
         self.edit(id, |c| c.anteprima = image.clone());
         let Some(shown) = self.window().map(|w| w.get_elenco()) else { return };
         if let Some((i, mut clip)) = shown.iter().enumerate().find(|(_, c)| c.id == id) {

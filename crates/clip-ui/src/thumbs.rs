@@ -12,7 +12,7 @@ const HEIGHT: i32 = 270;
 pub struct Picture {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgb: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ impl Loader {
                 let (id, path) = wanted.remove(0);
                 drop(wanted);
                 let picture = windows_api::thumbnail(&path, WIDTH, HEIGHT);
-                on_loaded(id, picture.map(|(width, height, rgba)| Picture { width, height, rgba }));
+                on_loaded(id, picture.map(|(width, height, rgb)| Picture { width, height, rgb }));
             }
         });
         Self(queue)
