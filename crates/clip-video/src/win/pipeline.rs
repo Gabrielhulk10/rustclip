@@ -7,8 +7,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use clip_core::{
-    EngineEvents, Error, Event, PacketSink, Result, Ticks, TrackId, TrackInfo, VideoConfig, VideoPipeline,
-    TICKS_PER_SEC,
+    CaptureTarget, EngineEvents, Error, Event, PacketSink, Result, Ticks, TrackId, TrackInfo, VideoConfig,
+    VideoPipeline, TICKS_PER_SEC,
 };
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
 use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
@@ -24,12 +24,13 @@ use super::explain;
 use super::signal::{now, Signal, Timer};
 use crate::geometry::{is_usable, output_size};
 use crate::pacing::Pacer;
+use crate::quality::{Effort, VENDOR_INTEL};
 use crate::stats::{Missing, Stats, Step};
 
 const MODULE: &str = "video";
 /// Starting an encoder normally takes well under a second, but drivers wake slowly from sleep.
 const START_LIMIT: Duration = Duration::from_secs(10);
-/// How long a window must keep its new size before a new session is worth it.
+/// How long a monitor must keep its new size before a new session is worth it.
 const SETTLE: Ticks = TICKS_PER_SEC;
 
 #[derive(Default)]
@@ -187,11 +188,14 @@ struct Session<'a> {
     encoder: Encoder,
     out: (u32, u32),
     gpu: String,
+    priority: &'static str,
     hdr: bool,
     /// Shown again while nothing moves.
     last: Option<Rc<Surface>>,
     opened: Ticks,
     stats: Stats,
+    /// A whole monitor is recorded, not a window.
+    follows_monitor: bool,
     resize: Resize,
 }
 
@@ -225,18 +229,24 @@ impl<'a> Session<'a> {
         signal: &'a Arc<Signal>,
     ) -> Result<Self> {
         let (device, context) = open_device(adapter)?;
+        // OBS leaves Intel out too: there the graphics card is part of the processor.
+        let priority = if adapter.vendor == VENDOR_INTEL { "normal" } else { device::go_first(&device, true) };
         let capture = Capture::open(&device, adapter, &config.target, monitor, config.show_cursor)?;
         let source = capture.size();
         if !is_usable(source) {
             return Err(Error::Other("the window is minimised or too small to record".into()));
         }
-        let out = output_size(source, config.height);
-        let encoder = Encoder::open(&device, adapter, config, out, track, signal)?;
+        // The shape of the monitor, not of the window: the window may change size at any moment, and a replay cannot
+        // go on with another size.
+        let out = output_size(monitor.desktop_size(), config.height);
+        let effort = Effort::new(out, config.fps);
+        let encoder = Encoder::open(&device, adapter, config, out, effort, track, signal)?;
         let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
         let converter = Converter::new(&device, &context, out, config.fps, white)
             .map_err(explain("preparing the video converter"))?;
         let session = Self {
             gpu: adapter.name.clone(),
+            priority,
             hdr: adapter.hdr,
             config,
             events,
@@ -248,6 +258,7 @@ impl<'a> Session<'a> {
             last: None,
             opened: now(),
             stats: Stats::default(),
+            follows_monitor: matches!(config.target, CaptureTarget::Monitor(_)),
             resize: Resize::default(),
         };
         session.describe();
@@ -257,11 +268,13 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
+                self.priority,
+                self.capture.trouble(),
                 self.stats
             );
         }
@@ -304,13 +317,17 @@ impl<'a> Session<'a> {
                 }
                 sink.push(packet);
             }
-            timer.wait(self.signal, pacer.due()).map_err(explain("waiting for the next frame"))?;
+            timer
+                .wait(self.signal, self.encoder.unfinished(), pacer.due())
+                .map_err(explain("waiting for the next frame"))?;
         }
         Ok(true)
     }
 
     /// Returns false if the window is gone.
     fn tick(&mut self, pts: Ticks, duration: Ticks, running: Ticks) -> Result<bool> {
+        self.stats.in_front = self.capture.in_front();
+        self.stats.behind += u64::from(!self.stats.in_front);
         if !self.encoder.has_room() {
             // Nothing is lost in the pictures already encoded, so no keyframe is needed.
             self.stats.miss(Missing::EncoderFull, 1);
@@ -321,9 +338,14 @@ impl<'a> Session<'a> {
         let begin = now();
         let look = self.capture.look(|texture, crop| {
             resize.see((crop.w, crop.h), pts);
-            match converter.convert(texture, crop)? {
-                Some(surface) => *last = Some(surface),
-                None => full = true,
+            match converter.convert(texture, crop) {
+                Ok(Some(surface)) => *last = Some(surface),
+                Ok(None) => full = true,
+                Err(e) => {
+                    // The next picture starts from a clean state.
+                    converter.reset();
+                    return Err(e);
+                }
             }
             Ok(())
         })?;
@@ -335,9 +357,10 @@ impl<'a> Session<'a> {
             self.converter.forget_inputs();
             self.describe();
         }
-        if let Some(size) = self.resize.settled(pts) {
-            let wanted = output_size(size, self.config.height);
-            if wanted != self.out && self.resize.announce(wanted) {
+        // A window always fits in the video, whatever its size. Only a new desktop resolution needs a new session.
+        if self.follows_monitor && self.resize.settled(pts) {
+            let wanted = Monitor::of(&self.config.target).map(|m| output_size(m.desktop_size(), self.config.height));
+            if wanted.is_ok_and(|w| w != self.out) {
                 self.events.emit(Event::FormatChanged);
             }
         }
@@ -348,6 +371,11 @@ impl<'a> Session<'a> {
 
         let surface = match (&self.last, look) {
             (Some(s), Look::Picture) => Some(s.clone()),
+            // The last picture simply stays longer. Repeating it would take the place of a new one.
+            (Some(_), _) if self.encoder.is_behind() => {
+                self.stats.spared += 1;
+                return Ok(true);
+            }
             (Some(s), _) => {
                 self.stats.repeated += 1;
                 self.converter.duplicate(s).map_err(explain("repeating a frame"))?
@@ -371,28 +399,25 @@ impl<'a> Session<'a> {
     }
 }
 
-/// Follows the size of the source. Games change it several times while they load.
+/// Follows the size of the source, which can change several times in a moment.
 #[derive(Default)]
 struct Resize {
     size: Option<(u32, u32)>,
     since: Ticks,
-    announced: Option<(u32, u32)>,
+    reported: bool,
 }
 
 impl Resize {
     fn see(&mut self, size: (u32, u32), t: Ticks) {
         if self.size != Some(size) {
-            self.size = Some(size);
-            self.since = t;
+            *self = Self { size: Some(size), since: t, reported: false };
         }
     }
 
-    fn settled(&self, t: Ticks) -> Option<(u32, u32)> {
-        self.size.filter(|_| t - self.since >= SETTLE)
-    }
-
-    /// True the first time a size is announced.
-    fn announce(&mut self, size: (u32, u32)) -> bool {
-        self.announced.replace(size) != Some(size)
+    /// True once for each new size, when it has lasted long enough.
+    fn settled(&mut self, t: Ticks) -> bool {
+        let settled = !self.reported && self.size.is_some() && t - self.since >= SETTLE;
+        self.reported |= settled;
+        settled
     }
 }

@@ -295,7 +295,7 @@ fn a_key_press_saves_a_clip_and_a_second_key_copies_it() {
 fn nothing_is_recorded_without_a_game() {
     let b = Bench::new("idle", |_| {});
     b.send(SAVE);
-    assert!(b.save_failed().contains("niente"));
+    assert!(b.save_failed().contains("Nessun gioco riconosciuto"));
     b.send(Command::ToggleRecording);
     assert!(b.save_failed().contains("nessun gioco"));
     b.send(Command::CopyLastClip);

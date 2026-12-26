@@ -18,21 +18,23 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use super::convert::Surface;
 use super::device::Adapter;
 use super::events::{self, Requests};
-use super::signal::{now, Signal};
+use super::signal::{now, Done, Signal};
 use super::{explain, filled, WinResult};
 use crate::bitstream;
-use crate::quality::{level_for_qp, qp_for_level, Ceiling};
+use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, VENDOR_NVIDIA};
+use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
-/// Frames that may wait for the encoder. Enough for a tenth of a second at 60 fps, while the graphics card wakes up;
-/// beyond this it is not keeping up, and new frames are skipped.
-const MAX_WAITING: usize = 6;
+/// Frames that may wait for the graphics card and the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
+/// frames are skipped: a longer queue only costs memory.
+pub const MAX_WAITING: usize = 4;
+/// How long to believe that a picture is not finished.
+const LATE: Ticks = TICKS_PER_SEC / 5;
+/// Frames the encoder may hold, even if it asks for more, unless it needs more to give its first packet.
+pub const MAX_INSIDE: usize = 3;
 
 /// `CODECAPI_AVEncVideoEnableSpatialAdaptiveQuantization`, which the `windows` crate does not have yet.
 const SPATIAL_AQ: GUID = GUID::from_u128(0x659cb943_15ca_448d_b99a_875619db4de4);
-
-const VENDOR_NVIDIA: u32 = 0x10DE;
-const VENDOR_INTEL: u32 = 0x8086;
 
 pub struct Encoder {
     transform: IMFTransform,
@@ -50,8 +52,12 @@ pub struct Encoder {
     track: TrackId,
     gop: Ticks,
     ceiling: Option<Ceiling>,
+    /// Reads what the encoder really did, for the log.
+    used: QpReader,
     waiting: VecDeque<Job>,
     inside: VecDeque<Job>,
+    /// How many frames may be in `inside`. No limit until the first packet.
+    limit: usize,
     /// Encoders get times from zero: some lose precision with the large values of the system clock.
     origin: Option<Ticks>,
     last_keyframe: Option<Ticks>,
@@ -61,7 +67,15 @@ struct Job {
     surface: Rc<Surface>,
     pts: Ticks,
     duration: Ticks,
+    queued: Ticks,
     fed: Ticks,
+}
+
+impl Job {
+    /// The picture is finished, or its event is so late that it may never come.
+    fn is_ready(&self) -> bool {
+        self.surface.done.is_set() || now() - self.queued > LATE
+    }
 }
 
 fn subtype(codec: Codec) -> GUID {
@@ -91,6 +105,7 @@ impl Encoder {
         adapter: &Adapter,
         config: &VideoConfig,
         size: (u32, u32),
+        effort: Effort,
         track: TrackId,
         signal: &Arc<Signal>,
     ) -> Result<Self> {
@@ -99,8 +114,9 @@ impl Encoder {
             let candidates = candidates(adapter, codec).map_err(explain("listing the encoders"))?;
             for activate in candidates {
                 // Some drivers refuse the optional settings, so the second try goes without them.
-                for tuned in [true, false] {
-                    let opened = Self::configure(device, adapter, &activate, config, codec, size, track, tuned, signal);
+                for effort in [Some(effort), None] {
+                    let opened =
+                        Self::configure(device, adapter, &activate, config, codec, size, track, effort, signal);
                     match opened {
                         Ok(encoder) => return Ok(encoder),
                         Err(e) => {
@@ -130,15 +146,16 @@ impl Encoder {
         codec: Codec,
         size: (u32, u32),
         track: TrackId,
-        tuned: bool,
+        effort: Option<Effort>,
         signal: &Arc<Signal>,
     ) -> WinResult<Self> {
+        let tuned = effort.is_some();
         // SAFETY: plain calls on live objects, in the order Media Foundation asks for.
         unsafe {
             let transform: IMFTransform = activate.ActivateObject()?;
             let attributes = transform.GetAttributes()?;
             attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
-            if tuned {
+            if effort.is_some_and(|e| e.low_latency) {
                 let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
             }
 
@@ -151,7 +168,7 @@ impl Encoder {
             let settings = transform.cast::<ICodecAPI>().ok();
             // Some encoders read the settings before the format is chosen, others only after.
             let apply =
-                || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, size, adapter.vendor, tuned));
+                || settings.as_ref().is_some_and(|s| apply_settings(s, codec, config, size, adapter.vendor, effort));
             apply();
             transform.SetOutputType(0, &output_type(codec, config, size, tuned)?, 0)?;
             transform.SetInputType(0, &input_type(config, size, tuned)?, 0)?;
@@ -164,6 +181,8 @@ impl Encoder {
                 _ => None,
             };
             let header = declared_header(&transform, codec);
+            let mut used = QpReader::default();
+            used.frame(&header);
             let requests = Arc::new(Requests::new(signal.clone()));
             let encoder = Self {
                 context: device.GetImmediateContext()?,
@@ -178,8 +197,10 @@ impl Encoder {
                 track,
                 gop: Ticks::from(config.keyframe_secs.max(1)) * TICKS_PER_SEC,
                 ceiling,
+                used,
                 waiting: VecDeque::new(),
                 inside: VecDeque::new(),
+                limit: usize::MAX,
                 origin: None,
                 last_keyframe: None,
                 transform,
@@ -197,8 +218,18 @@ impl Encoder {
         self.waiting.len() < MAX_WAITING
     }
 
+    /// True when frames pile up. One may wait: the graphics card is still making it.
+    pub fn is_behind(&self) -> bool {
+        self.waiting.len() > 1
+    }
+
+    /// The picture to wait for, when nothing else keeps the encoder from taking it.
+    pub fn unfinished(&self) -> Option<&Done> {
+        self.waiting.front().map(|j| &j.surface.done).filter(|d| !d.is_set())
+    }
+
     pub fn submit(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) {
-        self.waiting.push_back(Job { surface, pts, duration, fed: 0 });
+        self.waiting.push_back(Job { surface, pts, duration, queued: now(), fed: 0 });
     }
 
     /// Takes the packets that are ready and gives the encoder the frames that wait. Never blocks.
@@ -221,9 +252,15 @@ impl Encoder {
                 on_packet(packet);
             }
         }
-        while !self.waiting.is_empty() && self.requests.take_input() {
+        // A picture that the graphics card is still making would keep the encoder busy just waiting, while the game has
+        // the card. Outside, several can be made while the encoder works on another.
+        while self.inside.len() < self.limit
+            && self.waiting.front().is_some_and(Job::is_ready)
+            && self.requests.take_input()
+        {
             if let Some(mut job) = self.waiting.pop_front() {
                 job.fed = now();
+                stats.time(Step::Wait, job.fed - job.queued);
                 let begin = job.fed;
                 self.feed(job)?;
                 stats.time(Step::Submit, now() - begin);
@@ -311,6 +348,9 @@ impl Encoder {
             return Ok(None);
         }
 
+        if self.limit == usize::MAX {
+            self.limit = MAX_INSIDE.max(self.inside.len());
+        }
         let origin = self.origin.unwrap_or(0);
         // SAFETY: plain query on a live object.
         let time = unsafe { sample.GetSampleTime() }.ok().map(|t| t + origin);
@@ -320,6 +360,11 @@ impl Encoder {
             return Ok(None);
         };
         stats.time(Step::Encode, now() - job.fed);
+        if self.codec == Codec::H264 {
+            if let Some(qp) = self.used.frame(&data) {
+                stats.quantiser(qp);
+            }
+        }
         // Some encoders skip a frame without saying so. Its surface must not stay taken forever.
         self.inside.retain(|j| j.pts > job.pts - 8 * job.duration);
         if info.keyframe {
@@ -483,7 +528,7 @@ fn apply_settings(
     config: &VideoConfig,
     size: (u32, u32),
     vendor: u32,
-    tuned: bool,
+    effort: Option<Effort>,
 ) -> bool {
     let number = |key: &GUID, value: u32| set(settings, key, VARIANT::from(value));
     let mode = |m: eAVEncCommonRateControlMode| number(&CODECAPI_AVEncCommonRateControlMode, m.0 as u32);
@@ -494,7 +539,7 @@ fn apply_settings(
             mode(eAVEncCommonRateControlMode_CBR);
             number(&CODECAPI_AVEncCommonMeanBitRate, bps(kbps));
             number(&CODECAPI_AVEncCommonMaxBitRate, bps(kbps));
-            if tuned {
+            if effort.is_some() {
                 // One second, in bits.
                 number(&CODECAPI_AVEncCommonBufferSize, bps(kbps));
             }
@@ -515,12 +560,11 @@ fn apply_settings(
     number(&CODECAPI_AVEncMPVGOPSize, gop);
     // B-frames delay the picture and hold more surfaces, for a small gain at these bitrates.
     number(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-    if tuned {
+    if let Some(effort) = effort {
         // Documented as a boolean in one place and as a number in another.
-        let _ = set(settings, &CODECAPI_AVLowLatencyMode, VARIANT::from(true)) || number(&CODECAPI_AVLowLatencyMode, 1);
-        // From 100 fps up, speed matters more.
-        let quality_over_speed = if config.fps >= 100 { 10 } else { 75 };
-        number(&CODECAPI_AVEncCommonQualityVsSpeed, quality_over_speed);
+        let _ = set(settings, &CODECAPI_AVLowLatencyMode, VARIANT::from(effort.low_latency))
+            || number(&CODECAPI_AVLowLatencyMode, effort.low_latency.into());
+        number(&CODECAPI_AVEncCommonQualityVsSpeed, effort.quality_over_speed);
         if codec == Codec::H264 {
             set(settings, &CODECAPI_AVEncH264CABACEnable, VARIANT::from(true));
         }

@@ -27,6 +27,8 @@ pub enum Step {
     Collect,
     /// From handing a frame over to its packet.
     Encode,
+    /// From asking for a picture to handing it over: the graphics card making it, and the queue.
+    Wait,
 }
 
 /// The encoder and the graphics card are slow to wake up, which would hide everything that comes later.
@@ -39,11 +41,22 @@ const MAX_LISTED: usize = 30;
 pub struct Stats {
     pub frames: u64,
     pub repeated: u64,
+    /// Repeats left out because the encoder was behind. Nothing is lost: the picture before lasts longer.
+    pub spared: u64,
+    /// Frames due while the recorded window was not in front.
+    pub behind: u64,
     missing: [u64; 4],
     /// The slowest of each step and the most frames in the encoder: first at the start, then in the rest.
-    worst: [([Ticks; 4], usize); 2],
+    worst: [([Ticks; 5], usize); 2],
     /// Second of the session and frames dropped in it, by cause.
     by_second: Vec<(i64, [u64; 4])>,
+    /// The recorded window is in front. Averages count only that time: behind other windows a game leaves the card idle.
+    pub in_front: bool,
+    /// Sum and count of the times from a frame to its packet, and of the wait before.
+    encode: (Ticks, u64),
+    wait: (Ticks, u64),
+    /// Frames for each quantiser found in the stream.
+    qp: Vec<u32>,
     elapsed: Ticks,
     reported: u64,
     reported_at: Option<Ticks>,
@@ -73,8 +86,46 @@ impl Stats {
     }
 
     pub fn time(&mut self, step: Step, took: Ticks) {
+        let sum = match step {
+            Step::Encode => Some(&mut self.encode),
+            Step::Wait => Some(&mut self.wait),
+            _ => None,
+        };
+        if let Some(sum) = sum.filter(|_| self.in_front) {
+            *sum = (sum.0 + took, sum.1 + 1);
+        }
         let worst = &mut self.phase().0[step as usize];
         *worst = took.max(*worst);
+    }
+
+    /// Average time from a frame to its packet, in milliseconds.
+    pub fn mean_encode(&self) -> f64 {
+        mean(self.encode)
+    }
+
+    /// Average wait before the encoder takes a frame, in milliseconds.
+    pub fn mean_wait(&self) -> f64 {
+        mean(self.wait)
+    }
+
+    /// Counts the quantiser of a frame.
+    pub fn quantiser(&mut self, qp: u32) {
+        let at = qp as usize;
+        if self.qp.len() <= at {
+            self.qp.resize(at + 1, 0);
+        }
+        self.qp[at] += 1;
+    }
+
+    /// Lowest, middle and highest quantiser so far.
+    pub fn quantisers(&self) -> Option<(usize, usize, usize)> {
+        let half = self.qp.iter().sum::<u32>().div_ceil(2);
+        let mut seen = 0;
+        let middle = self.qp.iter().position(|n| {
+            seen += n;
+            seen >= half
+        })?;
+        Some((self.qp.iter().position(|n| *n > 0)?, middle, self.qp.iter().rposition(|n| *n > 0)?))
     }
 
     pub fn inside(&mut self, frames: usize) {
@@ -82,7 +133,7 @@ impl Stats {
         *most = frames.max(*most);
     }
 
-    fn phase(&mut self) -> &mut ([Ticks; 4], usize) {
+    fn phase(&mut self) -> &mut ([Ticks; 5], usize) {
         &mut self.worst[usize::from(self.elapsed >= STARTUP)]
     }
 
@@ -103,25 +154,35 @@ impl Stats {
     }
 }
 
+fn mean((sum, count): (Ticks, u64)) -> f64 {
+    sum as f64 / 1e4 / count.max(1) as f64
+}
+
 impl fmt::Display for Stats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [late, full, surface, repeat] = self.missing;
         write!(
             f,
-            "{:.1} s, {} frames, {} repeated, {} dropped ({late} late, {full} encoder full, {surface} no surface, \
+            "{:.1} s, {} frames, {} repeated, {} repeats spared, {} not in front, {} dropped ({late} late, {full} encoder full, {surface} no surface, \
              {repeat} no surface to repeat)",
             self.elapsed as f64 / TICKS_PER_SEC as f64,
             self.frames,
             self.repeated,
+            self.spared,
+            self.behind,
             self.dropped()
         )?;
         for (when, (steps, inside)) in ["first 3 s", "later"].iter().zip(self.worst) {
-            let [picture, submit, collect, encode] = steps.map(|t| t as f64 / 1e4);
+            let [picture, submit, collect, encode, wait] = steps.map(|t| t as f64 / 1e4);
             write!(
                 f,
                 "; slowest {when}: picture {picture:.1} ms, submit {submit:.1}, collect {collect:.1}, encode \
-                 {encode:.1}, {inside} in encoder"
+                 {encode:.1}, wait {wait:.1}, {inside} in encoder"
             )?;
+        }
+        write!(f, "; average in front: wait {:.1} ms, encode {:.1} ms", self.mean_wait(), self.mean_encode())?;
+        if let Some((low, middle, high)) = self.quantisers() {
+            write!(f, "; QP {low}/{middle}/{high}")?;
         }
         if !self.by_second.is_empty() {
             write!(f, "; second:late/full/surface/repeat")?;
@@ -136,6 +197,17 @@ impl fmt::Display for Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quantisers_are_summed_up() {
+        let mut s = Stats::default();
+        assert_eq!(s.quantisers(), None);
+        for qp in [24, 24, 24, 20, 40] {
+            s.quantiser(qp);
+        }
+        assert_eq!(s.quantisers(), Some((20, 24, 40)));
+        assert!(s.to_string().contains("; QP 20/24/40"));
+    }
 
     #[test]
     fn causes_and_seconds_are_kept_apart() {

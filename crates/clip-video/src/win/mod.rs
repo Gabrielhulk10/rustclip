@@ -7,9 +7,11 @@ mod measure;
 mod pipeline;
 mod signal;
 mod tonemap;
+mod trial;
 
 pub use measure::memory_steps;
 pub use pipeline::{diagnostics, tune, GpuVideoPipeline, Tuning};
+pub use trial::{encoder_trial, Outcome};
 
 use clip_core::Error;
 use windows::Win32::Foundation::E_POINTER;

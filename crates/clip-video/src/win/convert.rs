@@ -14,18 +14,22 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 
+use super::encoder::{MAX_INSIDE, MAX_WAITING};
+use super::signal::{now, Done};
 use super::tonemap::ToneMapper;
 use super::{filled, WinResult};
 use crate::geometry::{fit, Rect};
+use crate::need::Need;
 
 /// One being filled, one to repeat while nothing moves, and the rest waiting for the encoder or inside it. They are
-/// only created when a slow moment needs them.
-const MAX_SURFACES: usize = 12;
+/// only created when a slow moment needs them, and freed a while after it: each takes 4 MB at 2580x1080.
+const MAX_SURFACES: usize = 2 + MAX_WAITING + MAX_INSIDE;
 
 /// An NV12 picture on the GPU.
 pub struct Surface {
     pub texture: ID3D11Texture2D,
-    view: ID3D11VideoProcessorOutputView,
+    /// The graphics card has finished writing it.
+    pub done: Done,
 }
 
 pub struct Converter {
@@ -37,6 +41,9 @@ pub struct Converter {
     fps: u32,
     sdr_white: f32,
     tone_mapper: Option<ToneMapper>,
+    /// All of the size of the video, so they outlive a change of the source.
+    surfaces: Vec<Rc<Surface>>,
+    need: Need,
     setup: Option<Setup>,
 }
 
@@ -46,7 +53,7 @@ struct Setup {
     crop: Rect,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    surfaces: Vec<Rc<Surface>>,
+    outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
     /// The capture reuses few textures. Holding each one keeps its address from being given to another.
     inputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
 }
@@ -68,6 +75,8 @@ impl Converter {
             fps,
             sdr_white,
             tone_mapper: None,
+            surfaces: Vec::new(),
+            need: Need::default(),
             setup: None,
         })
     }
@@ -95,8 +104,7 @@ impl Converter {
             self.blt(source, &surface)?;
         }
         // The capture takes its texture back as soon as we return, so the work must already be on its way.
-        // SAFETY: plain call on a live object.
-        unsafe { self.context.Flush() };
+        self.send(&surface);
         Ok(Some(surface))
     }
 
@@ -105,13 +113,24 @@ impl Converter {
         let copy = self.free_surface()?;
         if let Some(copy) = &copy {
             // SAFETY: both textures have the same size and format, fixed for the life of the converter.
-            unsafe {
-                self.context.CopyResource(&copy.texture, &from.texture);
-                // Otherwise the copy could sit in a queue until the next new picture, with the encoder waiting for it.
-                self.context.Flush();
-            }
+            unsafe { self.context.CopyResource(&copy.texture, &from.texture) };
+            // Otherwise the copy could sit in a queue until the next new picture, with the encoder waiting for it.
+            self.send(copy);
         }
         Ok(copy)
+    }
+
+    /// Sends the work to the graphics card, which says when `surface` is ready.
+    fn send(&self, surface: &Surface) {
+        // SAFETY: plain calls on live objects. The event stays open until its work is over: `keep_surfaces` checks, and at the
+        // end of the session Windows holds the event by itself.
+        unsafe {
+            match self.context.cast::<ID3D11DeviceContext3>() {
+                Ok(context) => context.Flush1(D3D11_CONTEXT_TYPE_ALL, surface.done.restart()),
+                // Without it the surface counts as ready at once, and the encoder waits instead.
+                Err(_) => self.context.Flush(),
+            }
+        }
     }
 
     /// A black picture, for when there is nothing to show yet.
@@ -125,6 +144,12 @@ impl Converter {
         }
         let (w, h) = self.out;
         self.convert(&texture, Rect { x: 0, y: 0, w, h })
+    }
+
+    /// Forgets everything that depends on the source, after an error.
+    pub fn reset(&mut self) {
+        self.setup = None;
+        self.tone_mapper = None;
     }
 
     /// Forgets the textures of a capture that has been closed.
@@ -153,28 +178,62 @@ impl Converter {
     }
 
     fn free_surface(&mut self) -> WinResult<Option<Rc<Surface>>> {
-        let setup = filled(self.setup.as_ref())?;
-        if let Some(free) = setup.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
+        let taken = self.surfaces.iter().filter(|s| Rc::strong_count(s) > 1).count();
+        if let Some(enough) = self.need.see(taken + 1, now()) {
+            self.keep_surfaces(enough);
+        }
+        if let Some(free) = self.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
             return Ok(Some(free.clone()));
         }
-        if setup.surfaces.len() >= MAX_SURFACES {
+        if self.surfaces.len() >= MAX_SURFACES {
             return Ok(None);
         }
-        let texture = self.texture(self.out, DXGI_FORMAT_NV12)?;
+        let surface = Rc::new(Surface { texture: self.texture(self.out, DXGI_FORMAT_NV12)?, done: Done::new()? });
+        self.surfaces.push(surface.clone());
+        Ok(Some(surface))
+    }
+
+    /// Frees the surfaces beyond `enough`, except those in use.
+    fn keep_surfaces(&mut self, enough: usize) {
+        let mut extra = self.surfaces.len().saturating_sub(enough);
+        let outputs = self.setup.as_mut().map(|s| &mut s.outputs);
+        let mut freed = Vec::new();
+        self.surfaces.retain(|s| {
+            let free = extra > 0 && Rc::strong_count(s) == 1 && s.done.is_set();
+            if free {
+                extra -= 1;
+                freed.push(s.texture.clone());
+            }
+            !free
+        });
+        if let Some(outputs) = outputs {
+            outputs.retain(|(t, _)| !freed.contains(t));
+        }
+    }
+
+    /// How the current setup writes to a surface. Made once for each.
+    fn output(&mut self, target: &Surface) -> WinResult<ID3D11VideoProcessorOutputView> {
+        let setup = filled(self.setup.as_mut())?;
+        if let Some((_, view)) = setup.outputs.iter().find(|(t, _)| *t == target.texture) {
+            return Ok(view.clone());
+        }
         let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
             ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
             Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
         };
         let mut view = None;
-        // SAFETY: as above.
+        // SAFETY: the description is complete and the out pointer is a local variable.
         unsafe {
-            self.video_device.CreateVideoProcessorOutputView(&texture, &setup.enumerator, &desc, Some(&mut view))?;
+            self.video_device.CreateVideoProcessorOutputView(
+                &target.texture,
+                &setup.enumerator,
+                &desc,
+                Some(&mut view),
+            )?;
         }
-        let surface = Rc::new(Surface { texture, view: filled(view)? });
-        if let Some(s) = &mut self.setup {
-            s.surfaces.push(surface.clone());
-        }
-        Ok(Some(surface))
+        let view = filled(view)?;
+        setup.outputs.push((target.texture.clone(), view.clone()));
+        Ok(view)
     }
 
     fn prepare(&mut self, size: (u32, u32), crop: Rect) -> WinResult<()> {
@@ -228,11 +287,12 @@ impl Converter {
             vc.VideoProcessorSetOutputColorSpace(&processor, &output);
             // Keeps the driver from "improving" the picture.
             vc.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-            Ok(Setup { size, crop: Rect::default(), enumerator, processor, surfaces: Vec::new(), inputs: Vec::new() })
+            Ok(Setup { size, crop: Rect::default(), enumerator, processor, outputs: Vec::new(), inputs: Vec::new() })
         }
     }
 
     fn blt(&mut self, source: &ID3D11Texture2D, target: &Surface) -> WinResult<()> {
+        let output = self.output(target)?;
         let setup = filled(self.setup.as_mut())?;
         let known = setup.inputs.iter().find(|(t, _)| t == source);
         let view = if let Some((_, view)) = known {
@@ -263,7 +323,7 @@ impl Converter {
         // SAFETY: `stream` holds its own reference to the view, released right after the call.
         unsafe {
             let result =
-                self.video_context.VideoProcessorBlt(&setup.processor, &target.view, 0, std::slice::from_ref(&stream));
+                self.video_context.VideoProcessorBlt(&setup.processor, &output, 0, std::slice::from_ref(&stream));
             ManuallyDrop::drop(&mut stream.pInputSurface);
             result
         }
