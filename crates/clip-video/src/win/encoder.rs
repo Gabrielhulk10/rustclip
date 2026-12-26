@@ -25,7 +25,7 @@ use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, 
 use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
-/// Frames that may wait for the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
+/// Frames that may wait for the graphics card and the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
 /// frames are skipped: a longer queue only costs memory.
 pub const MAX_WAITING: usize = 4;
 /// How long to believe that a picture is not finished.
@@ -218,9 +218,9 @@ impl Encoder {
         self.waiting.len() < MAX_WAITING
     }
 
-    /// True when a frame would have to wait.
+    /// True when frames pile up. One may wait: the graphics card is still making it.
     pub fn is_behind(&self) -> bool {
-        !self.waiting.is_empty()
+        self.waiting.len() > 1
     }
 
     /// The picture to wait for, when nothing else keeps the encoder from taking it.
