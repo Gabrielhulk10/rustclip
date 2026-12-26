@@ -42,8 +42,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [CustomMessages]
-en.NoMedia=Windows is missing its media components, and {#AppName} cannot record without them.%n%nIf you have an "N" edition of Windows, add "Media Feature Pack" in Settings, Optional features, and restart the PC.%n%nInstall anyway?
-it.NoMedia=In questo Windows mancano i componenti multimediali, e senza {#AppName} non può registrare.%n%nSe hai un'edizione "N" di Windows, aggiungi "Media Feature Pack" da Impostazioni, Funzionalità facoltative, e riavvia il PC.%n%nInstallare comunque?
+en.NoMedia=Windows is missing its media components, and {#AppName} cannot record without them.%n%nIf you have an "N" edition of Windows, add "Media Feature Pack" in Settings, Optional features, restart the PC, then open this file again.
+it.NoMedia=In questo Windows mancano i componenti multimediali, e senza {#AppName} non può registrare.%n%nSe hai un'edizione "N" di Windows, aggiungi "Media Feature Pack" da Impostazioni, Funzionalità facoltative, riavvia il PC, poi riapri questo file.
 en.EngineOpen={#AppName} is still running. Close it with "Esci" in its menu, near the clock, then try again.
 it.EngineOpen={#AppName} è ancora in funzione. Chiudilo con "Esci" dal suo menu, vicino all'orologio, poi riprova.
 en.WindowOpen=The window of {#AppName} is still open. Close it, then choose Retry.
@@ -121,8 +121,10 @@ end;
 
 function InitializeSetup: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{sys}\mfplat.dll'))
-    or (SuppressibleMsgBox(CustomMessage('NoMedia'), mbConfirmation, MB_YESNO, IDYES) = IDYES);
+  { The programs do not even start without it. }
+  Result := FileExists(ExpandConstant('{sys}\mfplat.dll'));
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('NoMedia'), mbError, MB_OK, IDOK);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
