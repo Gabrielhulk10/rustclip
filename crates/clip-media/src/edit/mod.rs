@@ -25,7 +25,7 @@ pub use timeline::Placement;
 pub use timeline::{ticks, Timeline};
 
 use crate::export::{clip_info, export_cut, refuse_existing, ClipInfo, Voice};
-use crate::plan::Picture;
+use crate::plan::{best_kbps, Picture};
 
 /// More would not make a better video, only a larger one.
 const MAX_FPS: u32 = 60;
@@ -79,6 +79,12 @@ impl<'a> Montage<'a> {
     }
 }
 
+/// Rate of the picture in the best quality, for a first piece of this size.
+pub fn montage_kbps(shape: Shape, first: (u32, u32), fps: u32) -> u32 {
+    let (width, height) = timeline::full_size(shape, first);
+    best_kbps(Picture { width, height, fps: fps.clamp(1, MAX_FPS) })
+}
+
 /// Does the job and returns the size of the file. `progress` gets the percentage. Copying to the clipboard is left to
 /// the caller.
 pub fn export_edit(job: &EditJob, progress: &mut dyn FnMut(u8)) -> Result<u64> {
@@ -109,7 +115,7 @@ fn encode(montage: &Montage, size: ExportSize, progress: &mut dyn FnMut(u8)) -> 
 
     use crate::export::{lower, size_of_file, too_long, TempFile, AUDIO_KBPS, SMALL_AUDIO_KBPS, TRIES};
     use crate::mux::Mux;
-    use crate::plan::{best_kbps, picture_any_way_up, video_kbps};
+    use crate::plan::{picture_any_way_up, video_kbps};
 
     let length = montage.timeline.length;
     let full = montage.picture();

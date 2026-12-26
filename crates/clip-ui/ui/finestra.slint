@@ -4,13 +4,14 @@ import { Preferenze, Formato, GiocoAutomatico } from "preferenze.slint";
 import { Clip, Taglio } from "scheda.slint";
 import { Libreria } from "libreria.slint";
 import { Editor } from "editor.slint";
+import { Montaggio, Pezzo, SchermataMontaggio } from "montaggio.slint";
 import { Impostazioni } from "impostazioni.slint";
 import { Esempi } from "esempi.slint";
 import { Anteprima, Segnalibro } from "anteprima.slint";
 
-export { Tema, Clip, Taglio, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro }
+export { Tema, Clip, Taglio, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro, Montaggio, Pezzo }
 
-enum Vista { libreria, editor, impostazioni }
+enum Vista { libreria, editor, montaggio, impostazioni }
 
 export component Finestra inherits Window {
     in-out property <[Clip]> elenco: Esempi.clip;
@@ -68,8 +69,8 @@ export component Finestra inherits Window {
     callback nessuna-risposta();
 
     property <Vista> vista: Vista.libreria;
-    changed vista => { if (root.vista != Vista.editor) { Anteprima.chiudi(); } }
-    out property <bool> editor-aperto: root.vista == Vista.editor;
+    changed vista => { if (!root.editor-aperto) { Anteprima.chiudi(); } }
+    out property <bool> editor-aperto: root.vista == Vista.editor || root.vista == Vista.montaggio;
     // Posizione nell'elenco della clip aperta nell'editor.
     in-out property <int> aperta;
     // Titolo della clip appena eliminata, finché si può annullare.
@@ -208,6 +209,13 @@ export component Finestra inherits Window {
                 occupato: root.esportazione >= 0;
                 guarda => { root.guarda(root.elenco[root.aperta].id); }
                 esporta(t) => { root.esporta(t); }
+                monta => { root.vista = Vista.montaggio; }
+            }
+            if root.vista == Vista.montaggio: SchermataMontaggio {
+                dati: root.elenco[root.aperta];
+                anteprima-finta: root.esempi;
+                occupato: root.esportazione >= 0;
+                indietro => { root.vista = Vista.editor; }
             }
         }
     }

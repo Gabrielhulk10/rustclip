@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod montage_page;
 mod export;
 mod format;
 mod list;
+mod montage;
 mod preferences;
 mod preview;
 mod shortcut;

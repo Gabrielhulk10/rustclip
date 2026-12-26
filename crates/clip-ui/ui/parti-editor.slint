@@ -1,0 +1,317 @@
+import { Tema } from "tema.slint";
+import { TastoIcona, TastoPrimario, TastoSecondario, Cursore } from "componenti.slint";
+import { Preferenze, Formato } from "preferenze.slint";
+import { Anteprima } from "anteprima.slint";
+
+// Le parti in comune tra l'editor e il montaggio.
+
+export component Etichetta inherits Rectangle {
+    in property <string> nome;
+    in property <string> valore;
+    in property <bool> in-vista;
+    height: 26px;
+    border-radius: Tema.raggio-etichetta;
+    border-width: 1px;
+    border-color: root.in-vista ? Tema.accento-linea : Tema.linea;
+    background: root.in-vista ? Tema.accento-fondo : Tema.pannello;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 6px;
+        Text { text: root.nome; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; vertical-alignment: center; }
+        Text { text: root.valore; color: root.in-vista ? Tema.accento-testo : Tema.testo; font-size: Tema.minuscolo; font-weight: 700; vertical-alignment: center; }
+    }
+}
+
+export component Profilo inherits Rectangle {
+    in property <string> nome;
+    in property <string> nota;
+    in property <string> peso;
+    in property <bool> scelto;
+    in property <bool> basso;
+    callback premuto();
+    height: root.basso ? 38px : 50px;
+    border-radius: Tema.raggio;
+    border-width: tasti.has-focus ? 2px : 1px;
+    border-color: tasti.has-focus ? Tema.fuoco : root.scelto ? Tema.accento-linea : tocco.has-hover ? Tema.linea-forte : Tema.linea;
+    background: root.scelto ? Tema.accento-fondo : tocco.has-hover ? Tema.scheda-sopra : Tema.scheda;
+    animate background { duration: Tema.passaggio; }
+    accessible-role: radio-button;
+    accessible-label: root.nome + ", " + root.peso;
+    accessible-checkable: true;
+    accessible-checked: root.scelto;
+    accessible-action-default => { root.premuto(); }
+    tasti := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.premuto();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: root.scelto ? 4px : 1px;
+                border-color: root.scelto ? Tema.accento : Tema.linea-forte;
+                background: root.scelto ? Tema.su-accento : transparent;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.nome; color: Tema.testo; font-size: Tema.corpo; font-weight: 700; }
+            if !root.basso: Text { text: root.nota; color: Tema.tenue; font-size: Tema.minuscolo; }
+        }
+        Text { text: root.peso; color: root.scelto ? Tema.accento-testo : Tema.tenue; font-size: Tema.piccolo; font-weight: 700; vertical-alignment: center; }
+    }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
+}
+
+// Forma d'onda a barre.
+export component Onda inherits Rectangle {
+    in property <[int]> picchi;
+    in property <color> tinta;
+    in property <float> forza: 1;
+    property <length> passo: root.width / root.picchi.length;
+    for p[i] in root.picchi: Rectangle {
+        x: i * root.passo;
+        width: max(1px, root.passo * 0.62);
+        height: max(2px, (root.height - 12px) * p / 100 * root.forza);
+        background: root.tinta;
+    }
+}
+
+export component Traccia inherits Rectangle {
+    in property <string> nome;
+    in property <string> scorciatoia;
+    in property <color> tinta;
+    in-out property <float> volume;
+    in-out property <bool> muta;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        alignment: center;
+        spacing: 1px;
+        HorizontalLayout {
+            spacing: 7px;
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.tinta; } }
+            Text { text: root.nome; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+            Text { horizontal-stretch: 1; text: root.scorciatoia; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
+            TastoIcona {
+                width: 24px;
+                height: 22px;
+                lato-icona: 13px;
+                icona: root.muta ? @image-url("immagini/muto.svg") : @image-url("immagini/volume.svg");
+                descrizione: (root.muta ? "Riattiva " : "Silenzia ") + root.nome;
+                fondo: root.muta ? Tema.pericolo-fondo : transparent;
+                orlo: root.muta ? Tema.pericolo-linea : transparent;
+                inchiostro: root.muta ? Tema.pericolo-testo : Tema.tenue;
+                premuto => { root.muta = !root.muta; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Cursore {
+                horizontal-stretch: 1;
+                descrizione: "Volume " + root.nome;
+                valore <=> root.volume;
+                attivo: !root.muta;
+                pieno: root.tinta;
+                spessore: 4px;
+                pomello: 12px;
+            }
+            Text { width: 34px; text: root.muta ? "muto" : round(root.volume) + "%"; color: Tema.tenue; font-size: Tema.minuscolo; horizontal-alignment: right; vertical-alignment: center; }
+        }
+    }
+}
+
+// Maniglia verde del taglio: si trascina o si sposta con le frecce.
+export component Maniglia inherits Rectangle {
+    in property <string> descrizione;
+    in property <float> secondi;
+    callback trascinata(length);
+    callback spostata(float);
+    width: 12px;
+    border-radius: 3px;
+    border-width: tasti.has-focus ? 2px : 0px;
+    border-color: Tema.testo;
+    background: tocco.pressed || tocco.has-hover ? Tema.accento-sopra : Tema.accento;
+    accessible-role: slider;
+    accessible-label: root.descrizione;
+    accessible-value: root.secondi;
+    accessible-action-set-value(v) => { if (v.is-float()) { root.spostata(v.to-float() - root.secondi); } }
+    accessible-action-increment => { root.spostata(0.5); }
+    accessible-action-decrement => { root.spostata(-0.5); }
+    tasti := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) {
+                root.spostata(-0.5);
+                return accept;
+            }
+            if (e.text == Key.RightArrow) {
+                root.spostata(0.5);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Rectangle { width: 2px; height: 18px; border-radius: 1px; background: Tema.su-accento; }
+    tocco := TouchArea {
+        mouse-cursor: ew-resize;
+        moved => { root.trascinata(self.mouse-x - self.pressed-x); }
+    }
+}
+
+// Il video, con i comandi per riprodurlo.
+export component Palco inherits Rectangle {
+    in property <image> riserva;
+    in property <float> durata;
+    in property <string> suggerimento;
+    callback riproduci();
+    callback torna();
+    horizontal-stretch: 1;
+    border-radius: Tema.raggio-scheda;
+    border-width: 1px;
+    border-color: Tema.linea;
+    background: Tema.pannello;
+    clip: true;
+    palco := Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 48px;
+        background: Tema.palco;
+        changed width => { Anteprima.palco-largo = self.width; }
+        changed height => { Anteprima.palco-alto = self.height; }
+        init => {
+            Anteprima.palco-largo = self.width;
+            Anteprima.palco-alto = self.height;
+        }
+        quadro := Rectangle {
+            // La forma del video, che non è sempre 16:9.
+            property <float> forma: Anteprima.attiva ? Anteprima.fotogramma.width / max(1, Anteprima.fotogramma.height) : 16 / 9;
+            width: min(parent.width, parent.height * self.forma);
+            height: self.width / self.forma;
+            clip: true;
+            Image { width: 100%; height: 100%; source: Anteprima.attiva ? Anteprima.fotogramma : root.riserva; image-fit: cover; }
+            @children
+            Rectangle {
+                x: parent.width - self.width - 12px;
+                y: parent.height - self.height - 12px;
+                width: ora.preferred-width + 16px;
+                height: 24px;
+                border-radius: Tema.raggio-etichetta;
+                border-width: 1px;
+                border-color: Tema.durata-linea;
+                background: Tema.durata-fondo;
+                ora := Text { text: Formato.tempo-decimi(Anteprima.testa); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+            }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.riproduci(); } }
+    }
+    Rectangle {
+        y: parent.height - 47px;
+        height: 1px;
+        background: Tema.linea;
+    }
+    HorizontalLayout {
+        x: 0;
+        y: parent.height - 46px;
+        width: parent.width;
+        height: 46px;
+        padding: 7px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        TastoPrimario {
+            width: 104px;
+            testo: Anteprima.in-corso ? "Pausa" : "Riproduci";
+            icona: Anteprima.in-corso ? @image-url("immagini/pausa.svg") : @image-url("immagini/riproduci.svg");
+            lato-icona: 13px;
+            premuto => { root.riproduci(); }
+        }
+        TastoIcona {
+            icona: @image-url("immagini/inizio.svg");
+            descrizione: "Torna all'inizio";
+            premuto => { root.torna(); }
+        }
+        Text { text: Formato.tempo-decimi(Anteprima.testa); color: Tema.testo; font-weight: 700; vertical-alignment: center; }
+        Text { text: "/ " + Formato.tempo-decimi(root.durata); color: Tema.tenue; vertical-alignment: center; }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.suggerimento;
+            color: Tema.tenue;
+            font-size: Tema.minuscolo;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Il limite di Discord, con quanto ne occupa il file.
+export component LimiteDiscord inherits Rectangle {
+    in property <float> stima;
+    in property <bool> bassa;
+    property <bool> oltre: root.stima > Preferenze.limite-discord;
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: root.oltre ? Tema.pericolo-linea : Tema.linea;
+    background: root.oltre ? Tema.pericolo-fondo : Tema.scheda;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { horizontal-stretch: 1; text: root.bassa && root.oltre ? "Oltre il limite" : "Limite Discord"; color: root.oltre ? Tema.pericolo-testo : Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+            TastoSecondario {
+                width: 26px;
+                height: 26px;
+                margine: 0px;
+                testo: "−";
+                descrizione: "Riduci limite";
+                premuto => { Preferenze.limite-discord = max(5, Preferenze.limite-discord - 5); }
+            }
+            Text { width: 54px; text: Preferenze.limite-discord + " MB"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            TastoSecondario {
+                width: 26px;
+                height: 26px;
+                margine: 0px;
+                testo: "+";
+                descrizione: "Aumenta limite";
+                premuto => { Preferenze.limite-discord = min(500, Preferenze.limite-discord + 5); }
+            }
+        }
+        Rectangle {
+            height: 5px;
+            border-radius: 2.5px;
+            background: Tema.controllo-sopra;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.stima / Preferenze.limite-discord, 0, 1);
+                border-radius: 2.5px;
+                background: root.oltre ? Tema.pericolo : Tema.accento;
+            }
+        }
+        if !root.bassa: Text {
+            text: root.oltre ? "Supera il limite di " + Formato.mb(root.stima - Preferenze.limite-discord) : "Entro il limite di " + Preferenze.limite-discord + " MB";
+            color: root.oltre ? Tema.pericolo-testo : Tema.tenue;
+            font-size: Tema.minuscolo;
+            font-weight: 600;
+        }
+    }
+}

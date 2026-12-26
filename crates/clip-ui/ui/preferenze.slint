@@ -96,6 +96,9 @@ export global Formato {
     pure public function mb(v: float) -> string {
         return v >= 1024 ? self.decimale(v / 1024) + " GB" : self.decimale(v) + " MB";
     }
+    pure public function secondi(s: float) -> string {
+        return self.decimale(s) + " s";
+    }
     pure function due(v: float) -> string {
         return v < 10 ? "0" + v : v;
     }

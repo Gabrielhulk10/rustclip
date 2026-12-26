@@ -7,19 +7,23 @@ use std::process::{Child, Command, Stdio};
 
 use clip_core::AudioTrack;
 use clip_shared::{ExportJob, ExportProgress, ExportSize, TrackVolume};
+use serde::Serialize;
 
 use crate::preview::position;
 use crate::Taglio;
 
+/// Weight of the light file, against the original.
+pub const LIGHT: f32 = 0.307;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Starts the job. `on_progress` runs on another thread; `None` means that the program ended.
 pub fn start(
     program: &Path,
-    job: &ExportJob,
+    job: &impl Serialize,
+    output: &Path,
     on_progress: impl Fn(Option<ExportProgress>) + Send + 'static,
 ) -> std::io::Result<Child> {
-    if let Some(dir) = job.output.parent() {
+    if let Some(dir) = output.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut child = Command::new(program)
@@ -78,7 +82,7 @@ pub fn job(
             0 => ExportSize::MaxBytes(u64::from(limit_mb) * 1_000_000),
             1 => ExportSize::Original,
             // The share of the original that the editor shows as its size.
-            _ => ExportSize::Kbps(((mb * 8.0 * 1048.576 / seconds.max(1.0)) * 0.307).max(1000.0) as u32),
+            _ => ExportSize::Kbps(((mb * 8.0 * 1048.576 / seconds.max(1.0)) * LIGHT).max(1000.0) as u32),
         },
         volumes: volumes(tracks, cut.volume_gioco, cut.volume_microfono),
         output,
