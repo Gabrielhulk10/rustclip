@@ -95,10 +95,6 @@ const
   { From clip-engine: the one that was running did not end in time. }
   STILL_RUNNING = 3;
 
-const
-  { From clip-engine: it did not end in time. }
-  STILL_RUNNING = 3;
-
 { Asks the engine that is running to close, and waits. "Engine" may be another copy of the same program.
   Answers 0 when none is running, 3 when it did not end in time, anything else when "Engine" itself does not work. }
 function QuitEngine(Engine: String): Integer;
