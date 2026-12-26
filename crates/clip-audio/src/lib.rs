@@ -6,6 +6,7 @@
 //!
 //! - `Mix` is all the sound of the PC (default output device) plus the microphone.
 //!   The Windows volume and mute of that output are undone when the game track shows that they reached the sound.
+//!   The chat programs in it follow `voice_volume`, whatever output they play on.
 //! - `Game` is only the process tree of `game_pid`. Without a pid it is all the sound of the PC.
 //! - `Voice` and `Music` are the process trees of the listed programs.
 //! - `Microphone` is the microphone alone.
@@ -24,6 +25,7 @@ mod mixer;
 mod processes;
 mod speakers;
 mod timeline;
+mod voices;
 mod volume;
 mod writer;
 

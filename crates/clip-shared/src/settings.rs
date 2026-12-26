@@ -92,6 +92,9 @@ impl Default for AutoClips {
 }
 
 /// The settings file. The window writes it, then sends `Command::ReloadConfig` to the engine.
+/// Discord and its test versions.
+const VOICE_APPS: [&str; 3] = ["discord", "discordptb", "discordcanary"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -107,6 +110,10 @@ pub struct Settings {
     /// Endpoint id of the device (`IMMDevice::GetId`); `None` is the Windows default device.
     pub microphone: Option<String>,
     pub microphone_volume: u8,
+    /// The voices of the friends on Discord are in the clips.
+    pub voice_on: bool,
+    /// From 0 to 100.
+    pub voice_volume: u8,
     pub separate_tracks: bool,
     pub start_with_windows: bool,
     pub notify: bool,
@@ -134,6 +141,8 @@ impl Default for Settings {
             microphone_on: true,
             microphone: None,
             microphone_volume: 100,
+            voice_on: true,
+            voice_volume: 100,
             separate_tracks: true,
             start_with_windows: false,
             notify: true,
@@ -188,6 +197,7 @@ impl Settings {
         }
         self.discord_limit_mb = self.discord_limit_mb.clamp(1, 10_000);
         self.microphone_volume = self.microphone_volume.min(100);
+        self.voice_volume = self.voice_volume.min(100);
         self
     }
 
@@ -255,7 +265,8 @@ impl Settings {
         AudioConfig {
             tracks: self.audio_tracks(),
             game_pid: game.map(|g| g.pid),
-            voice_apps: Vec::new(),
+            voice_apps: VOICE_APPS.map(String::from).to_vec(),
+            voice_volume: if self.voice_on { self.voice_volume } else { 0 },
             music_apps: Vec::new(),
             microphone: self.microphone.clone(),
             microphone_volume: if self.microphone_on { self.microphone_volume } else { 0 },
@@ -344,6 +355,17 @@ mod tests {
             // The mix has the microphone in it, unless its volume is 0.
             assert_eq!((off.tracks, off.microphone_volume), (vec![AudioTrack::Mix], 0));
         }
+    }
+
+    #[test]
+    fn the_voices_of_friends_can_be_lowered_and_turned_off() {
+        let volume = |s: &Settings| s.audio_config(None).voice_volume;
+        let s = Settings { voice_volume: 40, ..Settings::default() };
+        assert_eq!((volume(&Settings::default()), volume(&s)), (100, 40));
+        assert_eq!(volume(&Settings { voice_on: false, ..s.clone() }), 0);
+        // The programs stay in the list: switched off, their voices must be taken out of the rest.
+        assert!(!Settings { voice_on: false, ..s }.audio_config(None).voice_apps.is_empty());
+        assert_eq!(Settings { voice_volume: 200, ..Settings::default() }.clamped().voice_volume, 100);
     }
 
     #[test]
