@@ -365,10 +365,11 @@ fn a_vertical_montage_with_a_text_fits_in_a_limit() {
 #[test]
 fn music_alone_does_not_touch_the_picture() {
     let f = Folder::new(5);
-    // Any file with sound can be the music: here the clip itself, half a second later.
+    // Any file with sound can be the music: here the clip itself. Its beeps come a quarter of a second after those of
+    // the clip, never together: their waves would be exactly opposite, and the sum would be silence.
     let music = Music {
         path: f.source(),
-        from_ms: 500,
+        from_ms: 250,
         start_ms: 0,
         end_ms: None,
         percent: 100,
@@ -382,7 +383,7 @@ fn music_alone_does_not_touch_the_picture() {
     job.pieces[0].start_ms = 1500;
     job.pieces[0].end_ms = Some(4500);
     run_edit(&job);
-    assert_near(&beeps(&job.output, 0), &[500, 1500, 2500], 30);
+    assert_near(&beeps(&job.output, 0), &[500, 750, 1500, 1750, 2500, 2750], 30);
     // The same packets of the source, from the keyframe before the cut.
     let (mut a, mut b) = (Mp4Reader::open(&f.source()).unwrap(), Mp4Reader::open(&job.output).unwrap());
     assert_eq!(a.packet(0, 100).unwrap().data, b.packet(0, 100).unwrap().data);
