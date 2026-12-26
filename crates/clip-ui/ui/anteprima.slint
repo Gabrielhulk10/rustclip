@@ -20,6 +20,10 @@ export global Anteprima {
     // In ordine di tempo.
     in property <[Segnalibro]> segnalibri;
 
+    // Lo spazio che l'editor dà al video, per averlo già della misura giusta.
+    in-out property <length> palco-largo;
+    in-out property <length> palco-alto;
+
     callback apri(int);
     callback chiudi();
     callback riproduci(bool);

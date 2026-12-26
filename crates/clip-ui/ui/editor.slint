@@ -417,6 +417,12 @@ export component Editor inherits Rectangle {
                         width: parent.width - 2px;
                         height: parent.height - 48px;
                         background: Tema.palco;
+                        changed width => { Anteprima.palco-largo = self.width; }
+                        changed height => { Anteprima.palco-alto = self.height; }
+                        init => {
+                            Anteprima.palco-largo = self.width;
+                            Anteprima.palco-alto = self.height;
+                        }
                         quadro := Rectangle {
                             // La forma del video, che non è sempre 16:9.
                             property <float> forma: Anteprima.attiva ? Anteprima.fotogramma.width / max(1, Anteprima.fotogramma.height) : 16 / 9;
