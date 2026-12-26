@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clip_core::{AudioTrack, Command, Event, OpenTarget, SaveOrigin};
-use clip_shared::{paths, Client, ExportProgress, Library, NewClip, Settings, APP_NAME};
+use clip_shared::{paths, Client, ExportProgress, Library, NewClip, ServerProcess, Settings, APP_NAME};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 
@@ -22,6 +22,8 @@ use crate::{export, format, montage_page, windows_api, Anteprima, Clip, Finestra
 const SAMPLES: &str = "CIAK_ESEMPI";
 /// Enough for the editor to be drawn once.
 const LAYOUT: Duration = Duration::from_millis(50);
+/// A little more than the pause after which the player rests.
+const RESTING: Duration = Duration::from_secs(31);
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
@@ -68,6 +70,10 @@ pub struct App {
     choices: RefCell<Choices>,
     saving: Timer,
     client: RefCell<Option<Client>>,
+    /// The program behind `client`.
+    engine: RefCell<Option<ServerProcess>>,
+    /// The engine was closed while an export was running: the window follows it at the end.
+    leaving: Cell<bool>,
     connecting: Timer,
     loader: RefCell<Option<Loader>>,
     /// Files without a picture, so that they are not tried again.
@@ -81,6 +87,8 @@ pub struct App {
     /// Audio tracks of the clip in the editor.
     tracks: RefCell<Vec<AudioTrack>>,
     volumes_waiting: Timer,
+    /// Starts again at every picture.
+    resting: Timer,
     pub montage: montage_page::Page,
     /// The first one is on screen.
     questions: RefCell<VecDeque<Question>>,
@@ -122,6 +130,8 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
         choices: RefCell::default(),
         saving: Timer::default(),
         client: RefCell::default(),
+        engine: RefCell::default(),
+        leaving: Cell::default(),
         connecting: Timer::default(),
         loader: RefCell::default(),
         no_picture: RefCell::default(),
@@ -131,6 +141,7 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
         preview_number: Cell::default(),
         tracks: RefCell::default(),
         volumes_waiting: Timer::default(),
+        resting: Timer::default(),
         montage: Default::default(),
         questions: RefCell::default(),
         asked: RefCell::default(),
@@ -628,6 +639,22 @@ impl App {
         }
     }
 
+    /// The player closes itself during a long pause, but what it frees stays with the program until someone asks.
+    fn give_back_at_rest(&self) {
+        self.resting.start(TimerMode::SingleShot, RESTING, || {
+            on_window(|app| {
+                let mut rests = None;
+                app.with_player(|p| rests = Some(p.is_resting()));
+                match rests {
+                    Some(true) => windows_api::give_back(),
+                    // Something else was asked in the meantime, such as a volume.
+                    Some(false) => app.give_back_at_rest(),
+                    None => {}
+                }
+            });
+        });
+    }
+
     pub fn preview_part(&self, number: u32, part: Part) {
         let Some(w) = self.window().filter(|_| number == self.preview_number.get()) else { return };
         let page = w.global::<Anteprima>();
@@ -637,6 +664,7 @@ impl App {
                 let Some((at, pixels)) = picture else { return };
                 page.set_fotogramma(Image::from_rgb8(pixels));
                 page.set_attiva(true);
+                self.give_back_at_rest();
                 // When paused, the person is moving it and is ahead of the pictures.
                 if page.get_in_corso() {
                     page.set_testa(at);
@@ -860,6 +888,8 @@ impl App {
             w.set_motore_spento(client.is_none());
         }
         if let Some(client) = &client {
+            self.leaving.set(false);
+            *self.engine.borrow_mut() = client.server();
             let _ = client.send(&Command::GetStatus);
         }
         *self.client.borrow_mut() = client;
@@ -890,12 +920,41 @@ impl App {
         }
     }
 
+    /// "Esci" in the icon's menu closes Ciak, window included. After a crash the window stays, with its button to start
+    /// the engine again.
+    fn follow_engine(&self) {
+        let Some(engine) = self.engine.take() else { return };
+        // The pipe closes a little before the program ends.
+        std::thread::spawn(move || {
+            if engine.quit(Duration::from_secs(10)) {
+                on_window(App::leave);
+            }
+        });
+    }
+
+    fn leave(&self) {
+        // Started again in the meantime.
+        if self.client.borrow().is_some() {
+            return;
+        }
+        if self.export.borrow().as_ref().is_some_and(|e| !e.finished) {
+            self.leaving.set(true);
+            return self.say("Ciak è spento: la finestra si chiude quando l'esportazione è finita");
+        }
+        // What is open there is not saved anywhere.
+        if self.preview.borrow().is_some() || self.montage.is_open() {
+            return self.say("Ciak è spento: chiudi tu la finestra quando hai finito qui");
+        }
+        let _ = slint::quit_event_loop();
+    }
+
     fn event(&self, event: Option<Event>) {
         let Some(w) = self.window() else { return };
         match event {
             None => {
                 *self.client.borrow_mut() = None;
                 w.set_motore_spento(true);
+                self.follow_engine();
             }
             Some(Event::Status(status)) => {
                 w.set_replay_attivo(status.replay_on);
@@ -1073,16 +1132,21 @@ impl App {
             }
             Some(ExportProgress::Failed { reason }) => {
                 export.finished = true;
+                self.leaving.set(false);
                 self.say(&format!("Esportazione non riuscita: {reason}"));
             }
             None => {
                 if !export.finished {
+                    self.leaving.set(false);
                     self.say("Esportazione non riuscita: il programma si è chiuso");
                 }
                 if let Some(mut export) = current.take() {
                     let _ = export.child.wait();
                 }
                 w.set_esportazione(-1);
+                if self.leaving.get() {
+                    let _ = slint::quit_event_loop();
+                }
             }
         }
     }
