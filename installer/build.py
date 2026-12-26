@@ -29,29 +29,25 @@ def run(*command):
 
 
 def third_party():
-    """The licences ask that their text goes with the program."""
+    """The licences ask that their text goes with the programs."""
+    tree = ["cargo", "tree", "--locked", "--target", TARGET, "--edges", "normal,no-proc-macro", "--prefix", "none"]
+    used = {tuple(line.split()[:2]) for line in run(*tree, *(f"--package={p}" for p in PACKAGES)).splitlines() if line}
     metadata = json.loads(run("cargo", "metadata", "--format-version=1", "--locked", "--filter-platform", TARGET))
-    packages = {p["id"]: p for p in metadata["packages"]}
-    nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
-    todo = [i for i, p in packages.items() if p["name"] in PACKAGES]
-    seen = set()
-    while todo:
-        package = todo.pop()
-        if package not in seen:
-            seen.add(package)
-            # Only what ends up in the programs, not what builds or tests them.
-            todo += [d["pkg"] for d in nodes[package]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
-    out = ["Libraries inside this program, with their licences.\n"]
-    for package in sorted((packages[i] for i in seen if packages[i]["source"]), key=lambda p: (p["name"], p["version"])):
-        out.append("=" * 80)
-        out.append(f"{package['name']} {package['version']}\n{package['license'] or 'see below'}")
-        out.append(package["repository"] or f"https://crates.io/crates/{package['name']}")
-        folder = pathlib.Path(package["manifest_path"]).parent
-        for file in sorted(folder.iterdir()):
-            if file.is_file() and re.match(r"(licen[cs]e|copying|notice|copyright)", file.name, re.I):
-                out.append(f"\n--- {file.name}\n{file.read_text(encoding='utf-8', errors='replace').strip()}")
-        out.append("")
-    return "\n".join(out)
+    out = ["Libraries inside these programs, with their licences.\n"]
+    texts = {}
+    for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
+        name = f"{package['name']} {package['version']}"
+        if not package["source"] or (package["name"], "v" + package["version"]) not in used:
+            continue
+        address = package["repository"] or f"https://crates.io/crates/{package['name']}"
+        out.append(f"{name}: {package['license'] or 'see below'}, {address}")
+        for file in sorted(pathlib.Path(package["manifest_path"]).parent.iterdir()):
+            if file.is_file() and re.match(r"(un)?(licen[cs]e|copying|notice|copyright)", file.name, re.I):
+                text = file.read_text(encoding="utf-8", errors="replace").strip()
+                texts.setdefault(text, []).append(name)
+    for text, names in texts.items():
+        out.append(f"\n{'=' * 80}\n{', '.join(names)}\n{'-' * 80}\n{text}")
+    return "\n".join(out) + "\n"
 
 
 def compiler():
