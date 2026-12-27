@@ -14,12 +14,13 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 
-use super::encoder::{MAX_INSIDE, MAX_WAITING};
+use super::encoder::MAX_INSIDE;
 use super::signal::{now, Done};
 use super::tonemap::ToneMapper;
 use super::{filled, WinResult};
 use crate::geometry::{fit, Rect};
 use crate::need::Need;
+use crate::queue::MAX_WAITING;
 
 /// One being filled, one to repeat while nothing moves, and the rest waiting for the encoder or inside it. They are
 /// only created when a slow moment needs them, and freed a while after it: each takes 4 MB at 2580x1080.
@@ -30,6 +31,11 @@ pub struct Surface {
     pub texture: ID3D11Texture2D,
     /// The graphics card has finished writing it.
     pub done: Done,
+}
+
+/// Nobody holds it and the graphics card is not writing it: a repeat can leave the queue before it is made.
+fn is_free(surface: &Rc<Surface>) -> bool {
+    Rc::strong_count(surface) == 1 && surface.done.is_set()
 }
 
 pub struct Converter {
@@ -43,7 +49,7 @@ pub struct Converter {
     tone_mapper: Option<ToneMapper>,
     /// All of the size of the video, so they outlive a change of the source.
     surfaces: Vec<Rc<Surface>>,
-    need: Need,
+    pub need: Need,
     setup: Option<Setup>,
 }
 
@@ -178,18 +184,22 @@ impl Converter {
     }
 
     fn free_surface(&mut self) -> WinResult<Option<Rc<Surface>>> {
-        let taken = self.surfaces.iter().filter(|s| Rc::strong_count(s) > 1).count();
-        if let Some(enough) = self.need.see(taken + 1, now()) {
+        let taken = self.surfaces.iter().filter(|s| !is_free(s)).count();
+        if let Some(enough) = self.need.see(taken + 1, self.surfaces.len(), now()) {
             self.keep_surfaces(enough);
         }
-        if let Some(free) = self.surfaces.iter().find(|s| Rc::strong_count(s) == 1) {
+        if let Some(free) = self.surfaces.iter().find(|s| is_free(s)) {
             return Ok(Some(free.clone()));
         }
         if self.surfaces.len() >= MAX_SURFACES {
-            return Ok(None);
+            // Better one that the card is still writing than a lost picture: the card does its work in order.
+            return Ok(self.surfaces.iter().find(|s| Rc::strong_count(s) == 1).cloned());
         }
+        let begin = now();
         let surface = Rc::new(Surface { texture: self.texture(self.out, DXGI_FORMAT_NV12)?, done: Done::new()? });
         self.surfaces.push(surface.clone());
+        let end = now();
+        self.need.made(self.surfaces.len(), end - begin, end);
         Ok(Some(surface))
     }
 
@@ -199,7 +209,7 @@ impl Converter {
         let outputs = self.setup.as_mut().map(|s| &mut s.outputs);
         let mut freed = Vec::new();
         self.surfaces.retain(|s| {
-            let free = extra > 0 && Rc::strong_count(s) == 1 && s.done.is_set();
+            let free = extra > 0 && is_free(s);
             if free {
                 extra -= 1;
                 freed.push(s.texture.clone());
@@ -208,6 +218,9 @@ impl Converter {
         });
         if let Some(outputs) = outputs {
             outputs.retain(|(t, _)| !freed.contains(t));
+        }
+        if !freed.is_empty() {
+            self.need.freed(self.surfaces.len(), now());
         }
     }
 

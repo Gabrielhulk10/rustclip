@@ -21,6 +21,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod compress;
+mod drift;
 mod matching;
 mod mixer;
 mod processes;

@@ -65,6 +65,8 @@ foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'clip-upd
     Check "$file is there" (Test-Path "$app\$file")
 }
 foreach ($shortcut in $shortcuts) { Check "$shortcut is there" (Test-Path $shortcut) }
+$listed = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like "$name*")
+Check 'Windows lists it once, with its version' ($listed.Count -eq 1 -and $setup.BaseName -eq "$name-Setup-$($listed.DisplayVersion)")
 Check 'a silent installation starts nothing' (-not (Running 'clip-engine'))
 
 Start-Process $shortcuts[0]
