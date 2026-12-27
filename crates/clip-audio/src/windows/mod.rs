@@ -266,7 +266,7 @@ impl Session {
             looking: None,
             next: None,
             output: None,
-            delay: VoiceDelay::new(0),
+            delay: VoiceDelay::default(),
             gains: [1.0, 0.0, 0.0],
         };
         Ok(Self {
@@ -324,12 +324,13 @@ impl Session {
                 };
                 let late = match input.source {
                     Source::Voice => voices_late,
-                    Source::VoiceOutput => -self.voices.delay.output_slow(),
+                    Source::VoiceOutput => 0,
                     _ => self.late,
                 };
                 input.read(&self.clock, gain, late, &self.setup.outputs);
             }
             self.change_recipe();
+            self.follow_voice_output();
             self.renew_programs(time);
             // Sound that comes later is waited for a little longer. At the end nothing is.
             let latency = if stopping { 0 } else { LATENCY.max(self.late.max(self.voices_late()) + MARGIN) };
@@ -503,51 +504,34 @@ impl Session {
         if self.has(AudioTrack::Mix) {
             self.choose_recipe(&tree_roots(&processes, &config.voice_apps), playing);
         }
-        self.follow_voice_output(voice_output);
+        self.voices.output = voice_output.or(self.voices.output.take());
     }
 
-    /// Listens to the output where the voices play, to compare them. Nothing of it is recorded.
-    fn follow_voice_output(&mut self, found: Option<String>) {
-        // With two chat programs there would be two delays.
-        let one_voice = self.inputs.iter().filter(|i| i.source == Source::Voice).count() == 1;
-        self.voices.output = found.or(self.voices.output.take()).filter(|_| one_voice);
-        let is_mix = |i: &Input| match &i.state {
-            State::Open(stream) if i.target == Target::System => stream.device == self.voices.output,
-            _ => false,
-        };
-        // On the default output, the sound of the mix is good for this too.
-        let wanted = self.voices.output.clone().filter(|_| !self.inputs.iter().any(is_mix)).map(Target::Output);
+    /// Captures the output where the voices play while they are compared with it. Nothing of it is recorded.
+    fn follow_voice_output(&mut self) {
+        let wanted = self.voices.output.clone().filter(|_| self.voices.delay.wants_output()).map(Target::Output);
         self.inputs.retain(|i| i.source != Source::VoiceOutput || Some(&i.target) == wanted.as_ref());
         if let Some(target) = wanted.filter(|_| !self.inputs.iter().any(|i| i.source == Source::VoiceOutput)) {
-            self.voices.delay.output_opened_again();
             self.inputs.push(Input::new(Source::VoiceOutput, target));
         }
     }
 
     /// Finds the voices' own delay. Until it is known, that of the game is the best guess.
     fn compare_voices(&mut self, start: i64) {
-        let is_open = |i: &&Input| matches!(i.state, State::Open(_));
+        // With two chat programs there would be two delays.
         let mut voices = self.inputs.iter().filter(|i| i.source == Source::Voice);
-        let (Some(voice), None) = (voices.next(), voices.next()) else { return };
-        if !is_open(&voice) {
-            // The next capture has a delay of its own.
-            if self.voices.delay.known().is_some() {
-                self.voices.delay = VoiceDelay::new(self.late);
-            }
+        let (Some(voice), None) = (voices.next(), voices.next()) else {
+            self.voices.delay = VoiceDelay::default();
             return;
-        }
-        self.voices.delay.assume(self.late);
-        let output = self.inputs.iter().filter(is_open).find(|i| match i.source {
-            Source::VoiceOutput => true,
-            Source::System => i.target == Target::System && i.device() == self.voices.output.as_deref(),
-            _ => false,
-        });
-        let Some(Input { source, state: State::Open(stream), .. }) = output else { return };
-        // The sound of the mix stays where it is: nothing is known to be wrong with its times.
-        let growth = if *source == Source::VoiceOutput { stream.wait.growth() } else { 0 };
-        if let (Some(voice), Some(output)) = (voice.block(start), output.and_then(|o| o.block(start))) {
-            self.voices.delay.compare(start, &output, &voice, growth);
-        }
+        };
+        let Some(sound) = voice.block(start) else {
+            // The next capture has a delay of its own.
+            self.voices.delay = VoiceDelay::default();
+            return;
+        };
+        let output = self.inputs.iter().find(|i| i.source == Source::VoiceOutput).and_then(|i| i.block(start));
+        let signs = self.inputs.iter().filter(|i| i.source != Source::VoiceOutput).map(Input::signs).sum();
+        self.voices.delay.hear(start, &sound, output.as_deref(), self.late, signs);
     }
 
     fn voices_late(&self) -> i64 {
@@ -782,11 +766,10 @@ impl Input {
         }
     }
 
-    fn device(&self) -> Option<&str> {
-        match &self.state {
-            State::Open(stream) => stream.device.as_deref(),
-            _ => None,
-        }
+    /// Grows when its sound may have moved.
+    fn signs(&self) -> u32 {
+        let jumps = if let State::Open(stream) = &self.state { stream.timeline.jumps().0 } else { 0 };
+        jumps + self.correction.as_ref().map_or(0, VolumeCorrection::changes)
     }
 
     fn block(&self, start: i64) -> Option<Vec<Frame>> {
