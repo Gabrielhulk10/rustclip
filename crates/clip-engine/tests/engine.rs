@@ -151,6 +151,10 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str, change: impl FnOnce(&mut Settings)) -> Self {
+        Self::changing_game_after(Duration::from_secs(60), name, change)
+    }
+
+    fn changing_game_after(wait: Duration, name: &str, change: impl FnOnce(&mut Settings)) -> Self {
         let dir = std::env::temp_dir().join(format!("ciak-engine-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let files = Files {
@@ -192,7 +196,7 @@ impl Bench {
                     Ok(Box::new(TextWriter(p.to_owned(), String::new(), *full.lock().unwrap())))
                 }),
             };
-            Engine::new(modules, FakeOutside(etx), f, t).unwrap().run(&rx);
+            Engine::new(modules, FakeOutside(etx), f, t).unwrap().change_game_after(wait).run(&rx);
         });
         Self {
             dir,
@@ -215,6 +219,20 @@ impl Bench {
     fn game(&self, id: Option<isize>) {
         let g = id.map(|w| GameInfo { window: WindowId(w), pid: 1, exe: "g.exe".into(), name: format!("Game {w}") });
         self.tx.send(Message::Game(g)).unwrap();
+    }
+
+    /// Like `game`, but each one is a program of its own, as two games open together are.
+    fn program(&self, id: isize) {
+        let (window, name) = (WindowId(id), format!("Game {id}"));
+        self.tx.send(Message::Game(Some(GameInfo { window, pid: id as u32, exe: "g.exe".into(), name }))).unwrap();
+    }
+
+    /// Saves a clip and gives its folder and its frames.
+    fn clip(&self) -> (String, usize) {
+        self.send(SAVE);
+        let path = self.saved();
+        let game = path.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        (game, std::fs::read_to_string(&path).unwrap().len())
     }
 
     fn wait<T>(&self, mut pick: impl FnMut(&Event) -> Option<T>) -> T {
@@ -448,6 +466,62 @@ fn the_replay_can_be_saved_after_the_game_closed() {
     b.game(None);
     b.send(SAVE);
     assert!(b.saved().starts_with(b.dir.join("clips").join("Game 1")));
+}
+
+#[test]
+fn a_look_at_another_game_keeps_the_replay() {
+    let b = Bench::new("look", |_| {});
+    b.program(1);
+    b.fill(300);
+    b.program(2);
+    settle();
+    // Meanwhile it is still the replay of the first one.
+    let (game, frames) = b.clip();
+    assert!(game == "Game 1" && frames >= 300, "{game} {frames}");
+    b.program(1);
+    settle();
+    let (game, frames) = b.clip();
+    assert!(game == "Game 1" && frames >= 300, "{game} {frames}");
+    // The other one can also be closed instead.
+    b.program(2);
+    b.game(None);
+    settle();
+    let (game, frames) = b.clip();
+    assert!(game == "Game 1" && frames >= 300, "{game} {frames}");
+}
+
+#[test]
+fn another_game_is_recorded_if_it_stays() {
+    let b = Bench::changing_game_after(Duration::from_millis(300), "stay", |_| {});
+    b.program(1);
+    b.fill(100);
+    b.program(2);
+    b.wait(|e| matches!(e, Event::GameChanged(Some(g)) if g.name == "Game 2").then_some(()));
+    b.fill(100);
+    assert_eq!(b.clip().0, "Game 2");
+}
+
+#[test]
+fn another_game_is_recorded_at_once_if_the_first_closed_or_the_player_asks() {
+    let changed = |b: &Bench| b.wait(|e| matches!(e, Event::GameChanged(Some(g)) if g.name == "Game 2").then_some(()));
+    let b = Bench::new("closed-first", |_| {});
+    b.program(1);
+    b.fill(10);
+    b.program(2);
+    b.tx.send(Message::Module(1, Event::SourceClosed)).unwrap();
+    changed(&b);
+    b.fill(10);
+    assert_eq!(b.clip().0, "Game 2");
+
+    let b = Bench::new("asked", |_| {});
+    b.program(1);
+    b.fill(10);
+    b.program(2);
+    b.send(Command::ToggleRecording);
+    changed(&b);
+    settle();
+    b.send(Command::ToggleRecording);
+    assert!(b.saved().starts_with(b.dir.join("clips").join("Game 2")));
 }
 
 #[test]
