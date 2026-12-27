@@ -17,6 +17,8 @@ mod need;
 mod pacing;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod quality;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod queue;
 mod slice_qp;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod stats;

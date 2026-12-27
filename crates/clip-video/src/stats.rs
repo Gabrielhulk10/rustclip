@@ -165,6 +165,14 @@ impl Stats {
         }
     }
 
+    /// Repeats that had been counted as frames and left the queue to a new picture.
+    pub fn replaced(&mut self, repeats: usize) {
+        let repeats = repeats as u64;
+        self.frames -= repeats;
+        self.repeated -= repeats;
+        self.spared += repeats;
+    }
+
     pub fn time(&mut self, step: Step, took: Ticks) {
         if step.blocks() && self.longest.is_none_or(|(_, t)| took > t) {
             self.longest = Some((step, took));
@@ -353,6 +361,13 @@ mod tests {
         assert!(text.contains("window in front 263:125 in 2/repeat 1960 ms/ours 264:3 in 1//other;"), "{text}");
         assert!(text.contains("slowest encode at second 263;"), "{text}");
         assert_eq!(s.dropped(), 129);
+    }
+
+    #[test]
+    fn a_replaced_repeat_is_not_a_lost_frame() {
+        let mut s = Stats { frames: 10, repeated: 4, ..Stats::default() };
+        s.replaced(2);
+        assert_eq!((s.frames, s.repeated, s.spared, s.dropped()), (8, 2, 2, 0));
     }
 
     #[test]
