@@ -45,3 +45,16 @@ pub async fn connect(url: &str) -> Result<PgPool, String> {
     }
     Ok(pool)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_file_for_neon_holds_every_migration() {
+        let file = include_str!("../neon.sql");
+        for m in sqlx::migrate!().iter() {
+            let checksum: String = m.checksum.iter().map(|b| format!("{b:02x}")).collect();
+            assert!(file.contains(m.sql.as_str()), "{} is missing", m.version);
+            assert!(file.contains(&format!("({}, '{}', true, '\\x{checksum}'", m.version, m.description)));
+        }
+    }
+}

@@ -1,4 +1,4 @@
-//! The copies live in a private S3-compatible bucket (Tigris, Backblaze B2...).
+//! The copies live in a private S3-compatible bucket (Backblaze B2).
 //! Videos never pass through this server: it only signs short-lived links.
 
 use std::time::Duration;
@@ -88,10 +88,32 @@ impl Storage {
         if status.is_success() && !body.contains("<Error>") { Ok(()) } else { Err(failed(format!("copy {status}"))) }
     }
 
+    /// Backblaze keeps every version of a file, and a plain delete only hides them while they still
+    /// take up free space. So each one is removed by its number, until none is left.
     pub async fn delete(&self, key: &str) -> Result<()> {
-        let url = self.bucket.delete_object(Some(&self.credentials), key).sign(OWN_REQUEST);
-        let status = self.send(self.http.delete(url)).await?.status();
-        if status.is_success() || status == StatusCode::NOT_FOUND { Ok(()) } else { Err(failed(status)) }
+        for _ in 0..100 {
+            let head = self.bucket.head_object(Some(&self.credentials), key).sign(OWN_REQUEST);
+            let answer = self.send(self.http.request(Method::HEAD, head)).await?;
+            if answer.status() == StatusCode::NOT_FOUND {
+                return Ok(());
+            }
+            if !answer.status().is_success() {
+                return Err(failed(answer.status()));
+            }
+            let version = answer.headers().get("x-amz-version-id").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            let mut delete = self.bucket.delete_object(Some(&self.credentials), key);
+            if let Some(version) = &version {
+                delete.query_mut().insert("versionId", version.clone());
+            }
+            let status = self.send(self.http.delete(delete.sign(OWN_REQUEST))).await?.status();
+            if !status.is_success() && status != StatusCode::NOT_FOUND {
+                return Err(failed(status));
+            }
+            if version.is_none() {
+                return Ok(());
+            }
+        }
+        Err(failed("too many versions"))
     }
 
     /// Bytes `from..from + length`, which must be inside the file.
@@ -144,5 +166,51 @@ impl Storage {
             boxes += 1;
         }
         Ok(info.filter(|_| data))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use axum::extract::{Query, State};
+    use axum::{Router, routing::any};
+
+    use super::*;
+
+    type Versions = Arc<Mutex<Vec<&'static str>>>;
+
+    /// A store that keeps versions: only a delete that names one removes it.
+    async fn store(State(left): State<Versions>, method: Method, Query(q): Query<Vec<(String, String)>>) -> Answer {
+        let mut left = left.lock().unwrap();
+        if method == Method::DELETE {
+            let version = q.iter().find(|(k, _)| k == "versionId").expect("a version").1.clone();
+            left.retain(|v| *v != version);
+            return (StatusCode::NO_CONTENT, [("x-amz-version-id", version)]);
+        }
+        match left.last() {
+            Some(v) => (StatusCode::OK, [("x-amz-version-id", v.to_string())]),
+            None => (StatusCode::NOT_FOUND, [("x-amz-version-id", String::new())]),
+        }
+    }
+    type Answer = (StatusCode, [(&'static str, String); 1]);
+
+    #[tokio::test]
+    async fn every_version_is_removed() {
+        let left: Versions = Arc::new(Mutex::new(vec!["one", "two", "three"]));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let router = Router::new().route("/clips/{*key}", any(store)).with_state(left.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let config = StorageConfig {
+            endpoint,
+            bucket: "clips".into(),
+            region: "auto".into(),
+            key: "key".into(),
+            secret: "secret".into(),
+        };
+        let storage = Storage::new(&config, reqwest::Client::new()).unwrap();
+        storage.delete("a/b.mp4").await.unwrap();
+        assert!(left.lock().unwrap().is_empty());
     }
 }

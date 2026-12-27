@@ -132,7 +132,13 @@ pub fn router(app: App) -> Router {
         .with_state(app)
 }
 
-async fn health(State(app): State<App>) -> Result<&'static str> {
+async fn health(State(app): State<App>, headers: HeaderMap) -> Result<&'static str> {
+    // How many, never which: this is what PROXIES is measured with.
+    let forwarded = headers.get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok());
+    let entries = forwarded.flat_map(|v| v.split(',')).count();
+    if entries > 0 {
+        tracing::info!(entries, "x-forwarded-for");
+    }
     sqlx::query("SELECT 1").execute(&app.db).await?;
     Ok("ok")
 }
