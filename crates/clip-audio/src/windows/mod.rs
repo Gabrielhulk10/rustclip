@@ -29,6 +29,7 @@ use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMm
 use self::aac::{Encoder, CHANNELS, PACKET_TICKS};
 use self::stream::Stream;
 use crate::compress::{Compressor, Encode};
+use crate::drift::VoiceDelay;
 use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LATENCY};
 use crate::processes::{tree_roots, Process};
 use crate::timeline::{Frame, SAMPLE_RATE};
@@ -219,7 +220,7 @@ struct Voices {
     /// The id of the output where the voices play. The last one stays when they are quiet.
     output: Option<String>,
     /// Their own delay, found by comparing them with that output. Their volume is not looked at.
-    delay: VolumeCorrection,
+    delay: VoiceDelay,
     /// How loud the output, the game in its place and the voices were in the last block.
     gains: [f32; 3],
 }
@@ -265,7 +266,7 @@ impl Session {
             looking: None,
             next: None,
             output: None,
-            delay: VolumeCorrection::of_delay_only(0),
+            delay: VoiceDelay::new(0),
             gains: [1.0, 0.0, 0.0],
         };
         Ok(Self {
@@ -321,7 +322,11 @@ impl Session {
                     Source::Voice => voice_volume,
                     _ => 1.0,
                 };
-                let late = if input.source == Source::Voice { voices_late } else { self.late };
+                let late = match input.source {
+                    Source::Voice => voices_late,
+                    Source::VoiceOutput => -self.voices.delay.output_slow(),
+                    _ => self.late,
+                };
                 input.read(&self.clock, gain, late, &self.setup.outputs);
             }
             self.change_recipe();
@@ -434,7 +439,9 @@ impl Session {
             if let State::Open(stream) = &input.state {
                 let (count, last) = stream.timeline.jumps();
                 let last = last * 1000.0 / SAMPLE_RATE as f64;
+                let (wait, grown) = (stream.wait.last_ms(), stream.wait.growth() as f64 / 48.0);
                 text.push_str(&format!("; {:?} jumped {count} times, last {last:.1} ms", input.source));
+                text.push_str(&format!(", arrives {wait:.1} ms after its times, {grown:+.1} since the start"));
             }
         }
         if self.inputs.iter().any(|i| i.source == Source::Voice) {
@@ -512,6 +519,7 @@ impl Session {
         let wanted = self.voices.output.clone().filter(|_| !self.inputs.iter().any(is_mix)).map(Target::Output);
         self.inputs.retain(|i| i.source != Source::VoiceOutput || Some(&i.target) == wanted.as_ref());
         if let Some(target) = wanted.filter(|_| !self.inputs.iter().any(|i| i.source == Source::VoiceOutput)) {
+            self.voices.delay.output_opened_again();
             self.inputs.push(Input::new(Source::VoiceOutput, target));
         }
     }
@@ -523,8 +531,8 @@ impl Session {
         let (Some(voice), None) = (voices.next(), voices.next()) else { return };
         if !is_open(&voice) {
             // The next capture has a delay of its own.
-            if self.voices.delay.known().late.is_some() {
-                self.voices.delay = VolumeCorrection::of_delay_only(self.late);
+            if self.voices.delay.known().is_some() {
+                self.voices.delay = VoiceDelay::new(self.late);
             }
             return;
         }
@@ -534,13 +542,16 @@ impl Session {
             Source::System => i.target == Target::System && i.device() == self.voices.output.as_deref(),
             _ => false,
         });
+        let Some(Input { source, state: State::Open(stream), .. }) = output else { return };
+        // The sound of the mix stays where it is: nothing is known to be wrong with its times.
+        let growth = if *source == Source::VoiceOutput { stream.wait.growth() } else { 0 };
         if let (Some(voice), Some(output)) = (voice.block(start), output.and_then(|o| o.block(start))) {
-            self.voices.delay.block(start, &output, Some(&voice));
+            self.voices.delay.compare(start, &output, &voice, growth);
         }
     }
 
     fn voices_late(&self) -> i64 {
-        self.voices.delay.known().late.unwrap_or(self.late)
+        self.voices.delay.known().unwrap_or(self.late)
     }
 
     fn choose_recipe(&mut self, roots: &[u32], playing: Playing) {
@@ -756,7 +767,7 @@ impl Input {
             self.correction = None;
             return;
         };
-        let own_late = if matches!(self.target, Target::Process(_) | Target::AllBut(_)) { late } else { 0 };
+        let own_late = if !matches!(self.target, Target::System | Target::Microphone(_)) { late } else { 0 };
         if stream.read(clock, gain, own_late).is_err() {
             self.state = State::Closed { retry_at: 0 };
             return;
