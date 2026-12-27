@@ -35,8 +35,8 @@ pub enum Error {
     Local(std::io::Error),
 }
 
-/// Address of the server. Empty until it is online.
-pub const SERVER: &str = "";
+/// Address of the server.
+pub const SERVER: &str = "https://ciak-clip.onrender.com";
 
 impl Error {
     /// A short name for the window: `offline`, `signed_out`, `login_again`, `cancelled`,
