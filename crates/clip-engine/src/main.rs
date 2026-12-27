@@ -2,6 +2,8 @@
 //!
 //! - no argument: starts quietly, as with Windows. If it is already running, shows its window.
 //! - `--open`: the same, and always shows the window. For the shortcuts.
+//! - `--updated` and `--not-updated`: from the installer, after an automatic update that worked or did not. Starts, and
+//!   leaves alone an engine that is already running. `--open` can follow.
 //! - `--quit`: closes the engine that is running and waits for its end. For the installer.
 //! - `--uninstall`: undoes what the app changed outside its own folders. For the installer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -25,7 +27,7 @@ mod app {
     use std::time::{Duration, Instant};
 
     use clip_core::{Command, Event, HotkeySource, OpenTarget, Result, SaveOrigin, Status, Ticks};
-    use clip_engine::{log, Engine, ExportProgram, Files, Message, Modules, Outside, Windows};
+    use clip_engine::{log, Engine, ExportProgram, Files, Message, Modules, Outside, UpdateProgram, Updater, Windows};
     use clip_highlights::{Game, Options, Watch};
     use clip_shared::{paths, Client, NewClip, Received, Server, Settings, APP_NAME, AUDIO_KBPS};
     use clip_system::{Notice, SavedClip};
@@ -37,25 +39,41 @@ mod app {
     const STILL_RUNNING: i32 = 3;
 
     pub fn main() {
-        let argument = std::env::args().nth(1).unwrap_or_default();
-        if argument == "--quit" {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let is = |a: &str| arguments.iter().any(|x| x == a);
+        if is("--quit") {
             std::process::exit(if quit_running() { 0 } else { STILL_RUNNING });
         }
         log::open(&paths::data_dir().join("engine.log"));
-        if argument == "--uninstall" {
+        if is("--uninstall") {
             return uninstall();
         }
         log::write(&format!("start, version {}", env!("CARGO_PKG_VERSION")));
         clip_engine::keep_com();
+        let (open, updated) = (is("--open"), is("--updated"));
+        let by_installer = updated || is("--not-updated");
         // Started twice: show the window of the one that is running.
         if let Ok(running) = Client::connect(APP_NAME, |_| {}) {
-            let _ = running.send(&Command::OpenInterface(OpenTarget::Library));
+            if open || !by_installer {
+                let _ = running.send(&Command::OpenInterface(OpenTarget::Library));
+            }
             return;
         }
-        if let Err(e) = run(argument == "--open") {
+        // Now there is nothing to lose yet. With a monitor as the source this is the only such moment.
+        // Not after an update that failed, or the two would start each other again.
+        let waiting = paths::update_description(&paths::update_dir()).exists();
+        let allowed = waiting && !by_installer && Settings::load(&paths::settings_file()).auto_update;
+        if allowed && updater().install(open) {
+            return log::write("end, for an update");
+        }
+        if let Err(e) = run(open, updated) {
             log::write(&format!("could not start: {e}"));
         }
         log::write("end");
+    }
+
+    fn updater() -> UpdateProgram {
+        UpdateProgram::new(std::env::current_exe().unwrap_or_default().with_file_name("clip-update.exe"))
     }
 
     /// True when no engine is running any more, however it ended.
@@ -93,7 +111,7 @@ mod app {
         }
     }
 
-    fn run(open: bool) -> Result<()> {
+    fn run(open: bool, updated: bool) -> Result<()> {
         let (tx, rx) = channel();
         let commands = tx.clone();
         let windows = Windows::default();
@@ -130,6 +148,7 @@ mod app {
             }),
             copy_file: Arc::new(clip_system::copy_file),
             exporter: Arc::new(ExportProgram::new(std::env::current_exe()?.with_file_name("clip-export.exe"))),
+            updater: Arc::new(updater()),
             diagnostics: || format!("{}; audio: {}", clip_video::diagnostics(), clip_audio::diagnostics()),
             give_back: Box::new(clip_engine::give_back),
             needs_setup: |game| Game::of(game).filter(|g| g.needs_setup()).map(Game::id),
@@ -156,6 +175,9 @@ mod app {
             let _ = tx.send(Message::Command(Command::OpenInterface(OpenTarget::Library)));
         }
         drop(tx);
+        if updated && Settings::load(&paths::settings_file()).notify {
+            clip_system::notify(Notice::Updated { version: env!("CARGO_PKG_VERSION") });
+        }
         engine.run(&rx);
         watcher.stop();
         Ok(())
@@ -282,6 +304,10 @@ mod app {
             if let Err(e) = clip_system::set_autostart(settings.start_with_windows) {
                 log::write(&format!("autostart: {e}"));
             }
+        }
+
+        fn in_use(&self) -> bool {
+            self.windows.connected()
         }
 
         fn open_window(&mut self, target: &OpenTarget) -> Result<()> {

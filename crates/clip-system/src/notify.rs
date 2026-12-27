@@ -160,6 +160,10 @@ fn show(notice: Notice) {
             let detail = Some(format!("Apri {} per attivarle in {game}", crate::APP_NAME));
             (line(Icon::Bookmark, "Clip automatiche", detail), 5_000)
         }
+        Notice::Updated { version } => {
+            let detail = Some(format!("{} {version}", crate::APP_NAME));
+            (line(Icon::Check, "Aggiornamento installato", detail), 3_500)
+        }
         Notice::BookmarkFailed { reason } => (bad("Segnalibro non aggiunto", reason), 3_500),
     };
     with(|t| {

@@ -27,6 +27,21 @@ pub fn sharing_switch() -> PathBuf {
     data_dir().join("share").join("on")
 }
 
+/// A new version of the app, until it is installed.
+pub fn update_dir() -> PathBuf {
+    data_dir().join("update")
+}
+
+/// What the last searches for a new version ended with, when they failed.
+pub fn update_log() -> PathBuf {
+    data_dir().join("update.log")
+}
+
+/// While this file is in `update_dir`, the installer next to it is complete.
+pub fn update_description(update_dir: &Path) -> PathBuf {
+    update_dir.join("update.txt")
+}
+
 /// Smaller copies of clips, made for the clipboard.
 pub fn copies_dir() -> PathBuf {
     data_dir().join("copies")
