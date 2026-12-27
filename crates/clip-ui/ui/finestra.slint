@@ -8,10 +8,14 @@ import { Montaggio, Pezzo, Scritta, Brano, SchermataMontaggio } from "montaggio.
 import { Impostazioni } from "impostazioni.slint";
 import { Esempi } from "esempi.slint";
 import { Anteprima, Segnalibro } from "anteprima.slint";
+import { Social, ClipOnline, Persona, Commento, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso } from "sociale.slint";
+import { SchermataSocial } from "social.slint";
+import { Accesso, Condividi, Caricamenti } from "social-finestre.slint";
 
 export { Tema, Clip, Taglio, Volumi, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro, Montaggio, Pezzo, Scritta, Brano }
+export { Social, ClipOnline, Persona, Commento, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso }
 
-enum Vista { libreria, editor, montaggio, impostazioni }
+enum Vista { libreria, editor, montaggio, social, impostazioni }
 
 export component Finestra inherits Window {
     in-out property <[Clip]> elenco: Esempi.clip;
@@ -69,7 +73,10 @@ export component Finestra inherits Window {
     callback nessuna-risposta();
 
     property <Vista> vista: Vista.libreria;
-    changed vista => { if (!root.editor-aperto) { Anteprima.chiudi(); } }
+    changed vista => {
+        if (!root.editor-aperto) { Anteprima.chiudi(); }
+        if (root.vista != Vista.social) { Social.lascia(); }
+    }
     out property <bool> editor-aperto: root.vista == Vista.editor || root.vista == Vista.montaggio;
     // Posizione nell'elenco della clip aperta nell'editor.
     in-out property <int> aperta;
@@ -119,7 +126,8 @@ export component Finestra inherits Window {
                     spacing: 4px;
                     alignment: start;
                     horizontal-stretch: 100;
-                    Voce { testo: "Libreria"; scelta: root.vista != Vista.impostazioni; icona: @image-url("immagini/libreria.svg"); premuto => { root.vista = Vista.libreria; } }
+                    Voce { testo: "Libreria"; scelta: root.vista != Vista.impostazioni && root.vista != Vista.social; icona: @image-url("immagini/libreria.svg"); premuto => { root.vista = Vista.libreria; } }
+                    Voce { testo: "Social"; scelta: root.vista == Vista.social; icona: @image-url("immagini/amici.svg"); premuto => { root.vista = Vista.social; } }
                     Voce {
                         testo: "Impostazioni";
                         scelta: root.vista == Vista.impostazioni;
@@ -175,6 +183,7 @@ export component Finestra inherits Window {
                     root.vista = Vista.editor;
                 }
                 copia(id) => { root.copia(id); }
+                condividi(id) => { Social.condividi-clip(id); }
                 elimina(id, titolo) => {
                     root.avviso-aperto = false;
                     root.eliminata = "";
@@ -189,6 +198,7 @@ export component Finestra inherits Window {
                 apri-impostazioni => { root.vista = Vista.impostazioni; }
                 avvisa(t) => { root.avvisa(t); }
             }
+            if root.vista == Vista.social: SchermataSocial { }
             if root.vista == Vista.impostazioni: Impostazioni {
                 avvisa(t) => { root.avvisa(t); }
             }
@@ -319,6 +329,16 @@ export component Finestra inherits Window {
             overflow: elide;
         }
     }
+
+    if Social.caricamenti.length > 0: Caricamenti { x: 20px; y: parent.height - self.height - 20px; height: self.preferred-height; }
+
+    Timer {
+        interval: 1s;
+        running: Social.sveglio;
+        triggered => { Social.attesa += 1; }
+    }
+    if Social.condividi: Condividi { }
+    if Social.accesso != FaseAccesso.chiuso: Accesso { }
 
     // Domanda: copre la finestra finché non c'è una risposta
     if root.domanda != "": Rectangle {

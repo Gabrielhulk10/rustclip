@@ -61,6 +61,11 @@ impl Preview {
         preview
     }
 
+    /// Only to watch: without strip and waves.
+    pub fn watch(path: &Path, size: (u32, u32), on_part: impl Fn(Part) + Send + Clone + 'static) -> Self {
+        Self::play(on_part, |event| Player::open(path, size, event))
+    }
+
     /// The montage as it will be exported.
     pub fn open_edit(job: &EditJob, size: (u32, u32), on_part: impl Fn(Part) + Send + Clone + 'static) -> Self {
         Self::play(on_part, |event| Player::open_edit(job, size, event))

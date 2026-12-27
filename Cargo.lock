@@ -819,6 +819,7 @@ dependencies = [
  "clip-core",
  "clip-highlights",
  "clip-media",
+ "clip-online",
  "clip-shared",
  "raw-window-handle",
  "serde",

@@ -3,6 +3,7 @@
 //! `finto_motore <folder> <picture>...` fills `<folder>\Ciak\library.db` with one clip per picture, then answers the
 //! window and prints what it receives. Without pictures it uses the library that is already there.
 //! With `CHIEDI=1` it also asks for the permission for the automatic clips of Counter-Strike 2.
+//! With `GIOCO=<name>` it says that this game is running, so uploads wait.
 //! It ends after the number of seconds in `SECONDI` (60).
 //! Start both programs with LOCALAPPDATA set to `<folder>`, so that the real settings and library stay out of it.
 
@@ -38,7 +39,7 @@ fn main() {
     }
     let (tx, rx) = channel();
     let server = Server::start(APP_NAME, move |r| drop(tx.send(r))).expect("pipe");
-    let mut status = Status { replay_on: true, ..Status::default() };
+    let mut status = Status { replay_on: true, game: std::env::var("GIOCO").ok(), ..Status::default() };
     let seconds = std::env::var("SECONDI").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
     let end = Instant::now() + Duration::from_secs(seconds);
     println!("pronto");
@@ -46,6 +47,7 @@ fn main() {
         println!("{received:?}");
         let Received::Command(_, command) = received else { continue };
         match command {
+            Command::Listen => server.broadcast(&Event::Status(status.clone())),
             Command::GetStatus => {
                 server.broadcast(&Event::Status(status.clone()));
                 if std::env::var_os("CHIEDI").is_some() {

@@ -42,7 +42,7 @@ jobs:
             target
           key: installer-${{ hashFiles('Cargo.lock') }}
       - name: Build the programs
-        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media --bins
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-online --bins
       - name: Build the installer
         run: python installer/build.py
       - name: Try it

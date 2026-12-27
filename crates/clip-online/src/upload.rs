@@ -14,7 +14,7 @@ use std::time::Duration;
 use clip_shared::{ExportJob, ExportProgress, ExportSize, PipeClient};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, NewClip, Online, Result, Visibility};
+use crate::{Error, NewClip, Online, Result, Shared, SharedClips, Visibility};
 
 /// What the server accepts.
 pub const MAX_BYTES: u64 = 20_000_000;
@@ -27,7 +27,9 @@ pub struct Job {
     pub start_ms: u64,
     pub end_ms: Option<u64>,
     pub card: Card,
-    /// JPEG up to 256 KB, 1280 pixels a side.
+    /// [`crate::Account::id`]. The clip is noted among its [`SharedClips`].
+    pub account: String,
+    /// Deleted at the end if it is in [`Place::folder`], unless the job was cancelled. JPEG up to 256 KB, 1280 pixels a side.
     pub picture: Option<PathBuf>,
     /// The player asked not to wait for the end of the game.
     pub during_game: bool,
@@ -91,9 +93,14 @@ fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Starts `clip-upload.exe`. `on_progress` runs on another thread; `None` means that it ended.
-pub fn start(program: &Path, job: &Job, on_progress: impl Fn(Option<Progress>) + Send + 'static) -> io::Result<Upload> {
-    start_with(&mut Command::new(program), job, on_progress)
+/// Starts `clip-upload.exe` for the clips of `server`. `on_progress` runs on another thread; `None` means that it ended.
+pub fn start(
+    program: &Path,
+    server: &str,
+    job: &Job,
+    on_progress: impl Fn(Option<Progress>) + Send + 'static,
+) -> io::Result<Upload> {
+    start_with(Command::new(program).arg(server), job, on_progress)
 }
 
 fn start_with(
@@ -124,6 +131,8 @@ pub struct Place {
     pub exporter: PathBuf,
     /// For the light copy, until it is online.
     pub folder: PathBuf,
+    /// The app's folder, with the [`SharedClips`].
+    pub data: PathBuf,
     /// Name of the engine's pipe.
     pub engine: String,
 }
@@ -132,7 +141,7 @@ struct Work<'a> {
     online: &'a Online,
     place: &'a Place,
     job: &'a Job,
-    cancelled: &'a AtomicBool,
+    cancelled: &'a Arc<AtomicBool>,
     playing: Arc<AtomicBool>,
     tell: &'a (dyn Fn(Progress) + Sync),
 }
@@ -155,7 +164,7 @@ pub fn run(
     online: &Online,
     place: &Place,
     job: &Job,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
     tell: &(dyn Fn(Progress) + Sync),
 ) -> Result<Progress> {
     if !online.signed_in() {
@@ -163,22 +172,37 @@ pub fn run(
     }
     let playing = Arc::new(AtomicBool::new(false));
     // Alive to the end: it tells when a game starts.
-    let _engine = if job.during_game { None } else { follow_engine(&place.engine, playing.clone()) };
+    let _engine = follow_engine(&place.engine, playing.clone(), cancelled.clone(), job.during_game);
     std::fs::create_dir_all(&place.folder)?;
     let light = place.folder.join(format!("{}.mp4", std::process::id()));
     let work = Work { online, place, job, cancelled, playing, tell };
     let done = work.run(&light);
     let _ = std::fs::remove_file(&light);
+    // Cancelled: the window may start it again.
+    let again = matches!(done, Err(Error::Cancelled));
+    if let Some(picture) = job.picture.as_ref().filter(|p| !again && p.parent() == Some(&place.folder)) {
+        let _ = std::fs::remove_file(picture);
+    }
     done
 }
 
-/// Without an engine nothing says that a game is running, and the upload goes on.
-fn follow_engine(name: &str, playing: Arc<AtomicBool>) -> Option<PipeClient<clip_core::Command, clip_core::Event>> {
+/// Without an engine nothing says that a game is running, and the upload goes on. When the engine closes, so does the
+/// upload: "Esci" closes all of Ciak, and an installer has to replace this program too. Letting go of the client at the
+/// end sets `cancelled` as well.
+fn follow_engine(
+    name: &str,
+    playing: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
+    during_game: bool,
+) -> Option<PipeClient<clip_core::Command, clip_core::Event>> {
     let (tx, first) = std::sync::mpsc::channel();
     let on_event = move |event| {
         let now = match event {
-            Some(clip_core::Event::Status(s)) => s.game.is_some(),
-            None => false,
+            Some(clip_core::Event::Status(s)) => s.game.is_some() && !during_game,
+            None => {
+                cancelled.store(true, Ordering::Relaxed);
+                false
+            }
             Some(_) => return,
         };
         playing.store(now, Ordering::Relaxed);
@@ -222,6 +246,10 @@ impl Work<'_> {
         // A clip without its picture is better than no clip.
         if let Some(picture) = self.job.picture.as_ref().and_then(|p| std::fs::read(p).ok()) {
             let _ = self.online.set_picture(&clip, &picture);
+        }
+        if let Some(list) = SharedClips::open(&self.place.data, &self.job.account) {
+            // It is online all the same: the window finds it again among the person's clips.
+            let _ = list.put(&Shared::new(&self.job.source, &sent));
         }
         Ok(Progress::Done { clip, share_url: sent.share_url })
     }
@@ -334,6 +362,7 @@ mod tests {
             start_ms: 5,
             end_ms: None,
             card: Card::Again { clip: "x".into() },
+            account: "me".into(),
             picture: None,
             during_game: false,
         };

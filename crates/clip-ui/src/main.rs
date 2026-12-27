@@ -10,6 +10,7 @@ mod montage;
 mod preferences;
 mod preview;
 mod shortcut;
+mod social;
 mod thumbs;
 mod windows_api;
 

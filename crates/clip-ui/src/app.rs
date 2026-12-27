@@ -16,7 +16,7 @@ use crate::list::{select, Query};
 use crate::preferences::{self, Choices};
 use crate::preview::{self, Part, Preview};
 use crate::thumbs::{Loader, Picture};
-use crate::{export, format, montage_page, windows_api, Anteprima, Clip, Finestra, Preferenze, Segnalibro, Taglio};
+use crate::{export, format, montage_page, social, windows_api, Anteprima, Clip, Finestra, Preferenze, Segnalibro, Taglio};
 
 /// Set by `dal-vivo.ps1`: sample clips, no files, no engine.
 const SAMPLES: &str = "CIAK_ESEMPI";
@@ -48,13 +48,14 @@ struct Export {
     finished: bool,
 }
 
-enum Question {
+pub enum Question {
     /// Automatic clips in a game whose settings have to change.
     SetUp { id: String, name: String },
     /// These settings would delete `count` clips for good. They are not saved yet.
     DeleteOld { gb: u32, count: usize, bytes: u64 },
     /// Nothing to answer, only to read.
     Restart { name: String },
+    Social(social::Sure),
 }
 
 pub struct App {
@@ -93,6 +94,7 @@ pub struct App {
     /// Starts again at every picture.
     resting: Timer,
     pub montage: montage_page::Page,
+    pub social: social::Page,
     /// The first one is on screen.
     questions: RefCell<VecDeque<Question>>,
     /// Games already asked about since the window opened: the engine may repeat itself.
@@ -113,7 +115,7 @@ pub fn target(mut args: impl Iterator<Item = String>) -> OpenTarget {
     OpenTarget::Library
 }
 
-fn program(name: &str) -> Option<PathBuf> {
+pub fn program(name: &str) -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join(name)).filter(|p| p.is_file())
 }
 
@@ -148,12 +150,16 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
         resizing: Timer::default(),
         resting: Timer::default(),
         montage: Default::default(),
+        social: Default::default(),
         questions: RefCell::default(),
         asked: RefCell::default(),
     });
     APP.set(Some(app.clone()));
     connect_callbacks(window, &app, samples);
     montage_page::connect(window, &app);
+    if !samples {
+        social::connect(window, &app);
+    }
 
     window.set_esempi(samples);
     if samples {
@@ -165,6 +171,7 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
     window.set_replay_attivo(settings.replay_on);
     *app.choices.borrow_mut() = preferences::show(&settings, &windows_api::monitors(), &window.global::<Preferenze>());
     *app.settings.borrow_mut() = settings;
+    app.start_social();
     app.reload();
     app.show(open);
     if let Some(reason) = problem {
@@ -185,6 +192,7 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
 pub fn stop() {
     if let Some(app) = APP.take() {
         app.save_settings();
+        app.stop_social();
         app.cancel_export();
         app.close_preview();
     }
@@ -369,6 +377,7 @@ impl App {
                 (Some(then), Some(today), Some(yesterday)) => format::date(then, today, yesterday),
                 _ => String::new(),
             };
+            let (online, tone) = self.online_label(&c.path);
             clips.push(Clip {
                 id,
                 titolo: c.title.as_str().into(),
@@ -383,6 +392,8 @@ impl App {
                 automatica: c.origin == SaveOrigin::Auto,
                 segnalibri: c.bookmarks as i32,
                 anteprima: pictures.get(&id).cloned().unwrap_or_default(),
+                online,
+                online_tono: tone,
             });
             records.insert(id, c);
         }
@@ -510,6 +521,40 @@ impl App {
         }
     }
 
+    /// What is online changed: writes it on the cards again.
+    pub fn show_labels(&self) {
+        for clip in self.clips.borrow_mut().iter_mut() {
+            if let Some(record) = self.records.borrow().get(&clip.id) {
+                (clip.online, clip.online_tono) = self.online_label(&record.path);
+            }
+        }
+        let Some(shown) = self.window().map(|w| w.get_elenco()) else { return };
+        for (i, mut clip) in shown.iter().enumerate() {
+            let label = self.records.borrow().get(&clip.id).map(|r| self.online_label(&r.path));
+            if let Some(label) = label.filter(|l| (&l.0, l.1) != (&clip.online, clip.online_tono)) {
+                (clip.online, clip.online_tono) = label;
+                shown.set_row_data(i, clip);
+            }
+        }
+    }
+
+    /// A friend's clip, now in a file of its own.
+    pub fn add_kept(&self, clip: &NewClip, title: &str) {
+        if self.store(|l| l.add(clip).and_then(|id| l.rename(id, title))) {
+            self.new.borrow_mut().insert(clip.path.clone());
+            self.reload();
+            self.say("Clip salvata nella Libreria");
+        }
+    }
+
+    pub fn clips_dir(&self) -> PathBuf {
+        self.settings.borrow().clips_dir.clone()
+    }
+
+    pub fn has_engine(&self) -> bool {
+        self.client.borrow().is_some()
+    }
+
     // ---- Pictures
 
     /// Asks for the pictures in view and forgets the ones far from it.
@@ -612,6 +657,22 @@ impl App {
         });
     }
 
+    /// Plays a file that is not in the library.
+    pub fn play_file(&self, path: PathBuf) {
+        let number = self.preview_number.get();
+        // The page may not be laid out yet.
+        slint::Timer::single_shot(LAYOUT, move || {
+            on_window(move |app| {
+                let Some(w) = app.window().filter(|_| app.preview_number.get() == number) else { return };
+                let part = move |part| on_window(move |app| app.preview_part(number, part));
+                let size = Self::preview_size(&w).unwrap_or((1280, 720));
+                *app.preview.borrow_mut() = Some(Preview::watch(&path, size, part));
+                app.with_player(clip_media::Player::play);
+                w.global::<Anteprima>().set_in_corso(true);
+            });
+        });
+    }
+
     fn show_bookmarks(&self, id: i32, path: &Path) {
         let (Some(w), Some(library)) = (self.window(), &self.library) else { return };
         // Without them the editor works all the same.
@@ -707,6 +768,7 @@ impl App {
                 eprintln!("preview: {reason}");
                 page.set_in_corso(false);
                 page.set_attiva(false);
+                self.cannot_play();
                 if self.montage.is_open() {
                     self.say("L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora");
                 }
@@ -805,7 +867,7 @@ impl App {
 
     // ---- Questions
 
-    fn ask(&self, question: Question) {
+    pub fn ask(&self, question: Question) {
         let mut questions = self.questions.borrow_mut();
         // The limit can change again while the window asks about it: only the last one counts.
         if let (Some(old @ Question::DeleteOld { .. }), Question::DeleteOld { .. }) = (questions.front_mut(), &question) {
@@ -833,6 +895,10 @@ impl App {
                 "Ho capito",
                 "",
             ),
+            Some(Question::Social(sure)) => {
+                let (title, text, yes) = sure.words();
+                (title, text, yes, "Annulla")
+            }
             Some(Question::DeleteOld { gb, count, bytes }) => (
                 if *count == 1 {
                     format!("Eliminare per sempre 1 clip automatica ({})?", format::size(*bytes))
@@ -848,7 +914,8 @@ impl App {
                 "Annulla",
             ),
         };
-        w.set_domanda_grave(matches!(self.questions.borrow().front(), Some(Question::DeleteOld { .. })));
+        let serious = matches!(self.questions.borrow().front(), Some(Question::DeleteOld { .. } | Question::Social(_)));
+        w.set_domanda_grave(serious);
         w.set_domanda_testo(text.into());
         w.set_domanda_si(yes.into());
         w.set_domanda_no(no.into());
@@ -880,6 +947,11 @@ impl App {
                 }
             }
             Question::Restart { .. } => {}
+            Question::Social(sure) => {
+                if yes == Some(true) {
+                    self.social_sure(sure);
+                }
+            }
         }
         self.show_question();
     }

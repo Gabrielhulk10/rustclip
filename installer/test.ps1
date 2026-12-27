@@ -61,7 +61,7 @@ Check 'an engine that ends badly does not' $fake.HasExited
 Check 'nothing was running' (-not (Running 'clip-engine'))
 $p = Start-Process "$app\clip-engine.exe" '--quit' -PassThru -Wait
 Check 'the engine works with nothing to close' ($p.ExitCode -eq 0)
-foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
+foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'clip-upload.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
     Check "$file is there" (Test-Path "$app\$file")
 }
 foreach ($shortcut in $shortcuts) { Check "$shortcut is there" (Test-Path $shortcut) }

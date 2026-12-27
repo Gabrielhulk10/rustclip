@@ -1,5 +1,6 @@
 import { Tema } from "tema.slint";
 import { Tasto, TastoIcona } from "componenti.slint";
+import { Etichetta, Tono } from "parti-social.slint";
 
 export struct Clip {
     id: int,
@@ -15,6 +16,10 @@ export struct Clip {
     automatica: bool,
     segnalibri: int,
     anteprima: image,
+    // Dove si vede online: vuoto = da nessuna parte.
+    online: string,
+    // 1 = amici, 2 = con link, 3 = scade oggi, 4 = scaduta o privata
+    online-tono: int,
 }
 
 // Volumi delle tracce, 100 = com'erano.
@@ -58,6 +63,7 @@ export component Scheda inherits Rectangle {
     in property <Clip> dati;
     callback apri();
     callback copia();
+    callback condividi();
     callback preferita();
     callback elimina();
 
@@ -98,6 +104,18 @@ export component Scheda inherits Rectangle {
                     color: Tema.su-accento;
                     font-size: Tema.minuscolo;
                     font-weight: 700;
+                }
+            }
+            if root.dati.online != "": HorizontalLayout {
+                x: parent.width - self.width - 8px;
+                y: 8px;
+                width: self.preferred-width;
+                height: 21px;
+                Etichetta {
+                    testo: root.dati.online;
+                    con-icona: true;
+                    icona: root.dati.online-tono == 2 ? @image-url("immagini/collegamento.svg") : root.dati.online-tono == 1 ? @image-url("immagini/amici.svg") : root.dati.online-tono == 3 ? @image-url("immagini/orologio.svg") : @image-url("immagini/lucchetto.svg");
+                    tono: root.dati.online-tono == 1 ? Tono.amici : root.dati.online-tono == 2 ? Tono.link : root.dati.online-tono == 3 ? Tono.avviso : Tono.spento;
                 }
             }
             Rectangle {
@@ -174,6 +192,14 @@ export component Scheda inherits Rectangle {
                     icona: @image-url("immagini/apri.svg");
                     descrizione: "Apri " + root.dati.titolo;
                     premuto => { root.apri(); }
+                }
+                TastoIcona {
+                    icona: @image-url("immagini/amici.svg");
+                    descrizione: (root.dati.online != "" ? "Gestisci la condivisione di " : "Condividi ") + root.dati.titolo;
+                    fondo: root.dati.online != "" ? Tema.info-fondo : Tema.controllo;
+                    orlo: root.dati.online != "" ? Tema.info-linea : Tema.linea;
+                    inchiostro: root.dati.online != "" ? Tema.info : Tema.tenue;
+                    premuto => { root.condividi(); }
                 }
                 TastoIcona {
                     icona: root.dati.preferita ? @image-url("immagini/stella-piena.svg") : @image-url("immagini/stella.svg");
