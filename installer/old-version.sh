@@ -8,8 +8,14 @@ old=target/old
 rm -rf "$old"
 mkdir -p "$old"
 
+# Bash on Windows takes a key that starts with "/" for a path, and changes it for the programs it runs.
+export MSYS2_ENV_CONV_EXCL="CIAK_TEST_KEY;UPDATE_KEY"
 sign() { cargo run -q --release --locked --target "$target" -p clip-update --example sign -- "$@"; }
-CIAK_TEST_KEY=$(sign new "$old/secret")
+# One key in 64 is like that. This one always is, so that the test does not depend on luck.
+until [[ ${CIAK_TEST_KEY:-} == /* ]]; do
+    rm -f "$old/secret"
+    CIAK_TEST_KEY=$(sign new "$old/secret")
+done
 export CIAK_TEST_KEY CIAK_TEST_ADDRESS=http://127.0.0.1:8765 CIAK_TEST_VERSION=0.0.1
 cargo build --release --locked --target "$target" -p clip-update --bins
 cp "target/$target/release/clip-update.exe" "$old/"

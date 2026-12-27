@@ -47,13 +47,15 @@ jobs:
           test -s crates/clip-update/key.pub
       - uses: ./.github/actions/installer
       - name: Sign
-        shell: bash
+        # Not bash, which on Windows changes a key that starts with "/".
+        shell: pwsh
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: >
-          cargo run --release --locked --target x86_64-pc-windows-gnu -p clip-update --example sign --
-          target/installer/*-Setup-"$VERSION".exe "$VERSION" target/installer/update.txt
+        run: |
+          $setup = Get-Item "target/installer/*-Setup-$env:VERSION.exe"
+          cargo run --release --locked --target x86_64-pc-windows-gnu -p clip-update --example sign -- $setup.FullName $env:VERSION target/installer/update.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publish
         shell: bash
         env:
