@@ -41,6 +41,8 @@ pub struct VolumeCorrection {
     delays: (i64, u32),
     /// Blocks for which a new small delay is still being reached.
     stretching: u32,
+    /// The programs are later than blocks could wait for.
+    too_late: bool,
     matcher: Matcher,
     searches: u32,
     last: Option<Match>,
@@ -68,9 +70,9 @@ impl VolumeCorrection {
     const DISPROOF: u32 = 40;
     /// Delays closer than this are the same: 1 ms.
     const SAME: i64 = 48;
-    /// How many comparisons in a row must agree on the first delay. It is heard while it is wrong, so it is found soon.
+    /// How many comparisons in a row must agree on the first delay, or on a large change of it.
     const AGREEING: u32 = 4;
-    /// And on a later one, when comparisons are rare.
+    /// And on a small change, when comparisons are rare.
     const AGREEING_LATER: u32 = 3;
     /// Another place this good leaves the first delay open.
     const RIVAL: f32 = 0.95;
@@ -100,6 +102,7 @@ impl VolumeCorrection {
             signs: (0, 0),
             delays: (0, 0),
             stretching: 0,
+            too_late: false,
             matcher,
             searches: 0,
             last: None,
@@ -112,6 +115,22 @@ impl VolumeCorrection {
 
     pub fn known(&self) -> Known {
         self.known
+    }
+
+    /// Whether the programs were found too late to be moved, since the last call.
+    pub fn take_too_late(&mut self) -> bool {
+        std::mem::take(&mut self.too_late)
+    }
+
+    /// The game is captured anew, so its delay is another one. The old one stays until this is known.
+    pub fn game_opened_again(&mut self) {
+        self.known.late = None;
+        self.delays = (0, 0);
+        self.stretching = 0;
+        self.searches = 0;
+        // Without the rest that may be going on.
+        self.matcher = Matcher::default();
+        self.matcher.restart(Self::ON_ITS_WAY);
     }
 
     /// Call it often with the volume of this moment.
@@ -158,6 +177,10 @@ impl VolumeCorrection {
         self.searches += 1;
         self.judge_volume(level, &found);
         self.judge_delay(start, &found);
+        if self.known.late.is_some() && self.delays.1 > 0 && self.delays.0.abs() >= JUMP {
+            // It looks moved. The next comparisons, each with other sound, come at once.
+            return self.matcher.restart(0);
+        }
         let decided = self.known.lowered || self.signs.1 >= Self::DISPROOF || level >= Self::NEARLY_FULL;
         if (decided && self.known.late.is_some()) || self.searches > Self::PATIENCE {
             self.matcher.restart(Self::REST);
@@ -191,17 +214,18 @@ impl VolumeCorrection {
         } else {
             found.rival < Self::RIVAL
         };
-        let is_possible = (self.applied + found.late).abs() <= Self::LONGEST;
-        if found.likeness < 0.9 || !is_sure || !is_possible || self.stretching > 0 {
+        if found.likeness < 0.9 || !is_sure || self.stretching > 0 {
             return;
         }
         let (late, times) = self.delays;
         self.delays = if (found.late - late).abs() <= Self::SAME { (late, times + 1) } else { (found.late, 1) };
-        let needed = if self.known.late.is_some() { Self::AGREEING_LATER } else { Self::AGREEING };
-        if self.delays.1 < needed {
+        let is_new = self.known.late.is_none() || self.delays.0.abs() >= JUMP;
+        if self.delays.1 < if is_new { Self::AGREEING } else { Self::AGREEING_LATER } {
             return;
         }
-        if self.delays.0.abs() > Self::SAME || self.known.late.is_none() {
+        if (self.applied + self.delays.0).abs() > Self::LONGEST {
+            self.too_late = true;
+        } else if self.delays.0.abs() > Self::SAME || self.known.late.is_none() {
             self.applied += self.delays.0;
             self.known.late = Some(self.applied);
             if self.moves.len() == Self::MOVES_KEPT {
@@ -377,6 +401,35 @@ mod tests {
             assert!(proven_at < 0.35, "{late}: {proven_at}");
             assert!(correction.last.unwrap().late.abs() <= 1, "{correction}");
         }
+    }
+
+    #[test]
+    fn a_delay_that_grows_is_followed_in_a_few_seconds() {
+        // As seen on a real PC: from 32.7 to 61.8 ms while playing.
+        let changed = 5 * SAMPLE_RATE;
+        let late = |at: i64| if at < changed { 1570 } else { 2966 };
+        let (correction, applied, _) = learned(Known::default(), late, 10);
+        assert!((applied - 2966).abs() <= 1, "{correction}");
+        let after = (correction.moves[1].0 - changed) as f32 / SAMPLE_RATE as f32;
+        assert!(after < 4.0, "{after}");
+    }
+
+    #[test]
+    fn a_delay_too_long_asks_for_a_new_capture_and_then_is_found_again() {
+        let known = Known { lowered: true, late: Some(4500) };
+        let far = Match { share: 0.5, likeness: 0.99, late: 1400, rival: 0.3, here: 0.2 };
+        let mut correction = VolumeCorrection::new(known, 4500);
+        assert!(!correction.take_too_late());
+        for _ in 0..VolumeCorrection::AGREEING {
+            correction.judge_delay(0, &far);
+        }
+        assert!(correction.take_too_late() && !correction.take_too_late());
+        assert_eq!(correction.known.late, Some(4500));
+        correction.game_opened_again();
+        for _ in 0..VolumeCorrection::AGREEING {
+            correction.judge_delay(0, &Match { late: -3100, ..far });
+        }
+        assert_eq!(correction.known, Known { lowered: true, late: Some(1400) });
     }
 
     #[test]
