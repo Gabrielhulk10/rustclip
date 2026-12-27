@@ -31,20 +31,20 @@ Le chiamate sono in [API.md](API.md).
 |---|---|---|
 | [Render](https://render.com) | Il programma | Dopo 15 minuti senza visite si addormenta, e si risveglia in circa un minuto |
 | [Neon](https://neon.com) | Il database | Account, amici, commenti e anteprime |
-| [Tigris](https://www.tigrisdata.com/pricing/) | Le copie delle clip | 5 GB, 10.000 scritture e 100.000 letture al mese, download senza limite dichiarato |
+| [Backblaze B2](https://www.backblaze.com/cloud-storage) | Le copie delle clip | 10 GB, e 1 GB di download al giorno: circa 50 visioni delle copie più grandi |
 
-**Non aggiungere mai una carta** a questi servizi. I limiti vengono da ricerche sul web: vanno ricontrollati quando si creano gli account, insieme a cosa fa Tigris quando si superano.
+**Non aggiungere mai una carta** a questi servizi. I limiti vengono da ricerche sul web (27 dicembre 2026) e vanno ricontrollati quando si creano gli account. Render concede anche 5 GB di traffico al mese: i video non passano da lì.
 
-Perché Tigris e non [Backblaze B2](https://www.backblaze.com/pricing.md), che dà 10 GB: B2 limita anche i download gratuiti, circa 1 GB al giorno secondo le fonti trovate, cioè una cinquantina di visioni. Il servizio funziona con entrambi: si cambiano solo le variabili `S3_...` e `TOTAL_MB`.
+Perché non Tigris: la sua console chiede un metodo di pagamento «per evitare interruzioni». Perché non l'archivio di Neon: 5 GB di download al mese, in comune con il database.
 
 Il servizio si ferma da solo prima di quei limiti:
 
 | Variabile | Valore | Cosa limita |
 |---|---|---|
 | `COPY_MB`, `COPY_SECONDS`, `COPY_DAYS` | 20, 180, 7 | Una copia |
-| `USER_MB`, `TOTAL_MB` | 300, 4800 | Copie online di una persona e di tutti, circa 240 in totale |
-| `USER_UPLOADS_A_DAY`, `TOTAL_UPLOADS_A_DAY` | 10, 120 | Caricamenti al giorno |
-| `USER_VIEWS_A_DAY`, `LINK_VIEWS_A_DAY`, `TOTAL_VIEWS_A_DAY` | 80, 150, 400 | Visioni al giorno: una persona, tutti i link insieme, tutti |
+| `USER_MB`, `TOTAL_MB` | 300, 7000 | Copie online di una persona e di tutti, circa 350 in totale |
+| `USER_UPLOADS_A_DAY`, `TOTAL_UPLOADS_A_DAY` | 10, 80 | Caricamenti al giorno |
+| `USER_VIEWS_A_DAY`, `LINK_VIEWS_A_DAY`, `TOTAL_VIEWS_A_DAY` | 25, 25, 60 | Visioni al giorno: una persona, tutti i link insieme, tutti |
 
 Quando lo spazio è pieno spariscono le copie più vecchie, mai nelle prime 24 ore. Se non basta, il caricamento viene rifiutato.
 
@@ -80,14 +80,12 @@ Nessun sistema è impossibile da violare. Questo è costruito perché sia diffic
 
 ## Metterlo online
 
-1. **Neon:** crea un progetto. Nell'editor SQL, come proprietario, esegui `CREATE ROLE clip_app LOGIN PASSWORD '...'` con una password lunga e casuale.
-2. **Discord:** nel [portale sviluppatori](https://discord.com/developers/applications) crea un'app e in OAuth2 aggiungi `https://NOME.onrender.com/v1/login/discord/callback`. Steam non richiede chiavi.
-3. **Tabelle:** una volta, da un PC fidato: `DATABASE_OWNER_URL='...?sslmode=verify-full' clip-server migrate`. Questo indirizzo non va mai messo su Render.
-4. **Tigris:** crea un bucket privato e una chiave che possa leggere e scrivere solo lì.
-5. **Render:** crea un Web Service gratuito dal repository, con il `Dockerfile` di `clip-server` e queste variabili: `PUBLIC_URL`, `DATABASE_URL` (ruolo `clip_app`, con `?sslmode=verify-full`), `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `PROXIES`.
-6. **`PROXIES`** dice quanti passaggi di Render stanno davanti al server. Va misurato quando è online: se è sbagliato, i limiti per indirizzo contano male.
-
-7. Scrivi l'indirizzo del servizio in `clip_online::SERVER`.
+1. **Neon:** crea un progetto. Nell'SQL Editor, come proprietario, esegui [neon.sql](clip-server/neon.sql). Poi, da sola, la riga `SELECT clip_app_url('...')` con l'indirizzo che Neon mostra in Connect: risponde con il `DATABASE_URL` da mettere su Render. In alternativa, da un PC fidato: `DATABASE_OWNER_URL='...?sslmode=verify-full' clip-server migrate`. L'indirizzo del proprietario non va mai messo su Render.
+2. **Backblaze B2:** scegli la regione EU Central alla registrazione, poi crea un bucket privato che conservi solo l'ultima versione dei file, e una chiave che possa leggere e scrivere solo lì.
+3. **Discord:** nel [portale sviluppatori](https://discord.com/developers/applications) crea un'app e in OAuth2 aggiungi `https://NOME.onrender.com/v1/login/discord/callback`. Steam non richiede chiavi.
+4. **Render:** crea un Web Service gratuito dal ramo `main`, con Root Directory `server/clip-server`, linguaggio Docker, Health Check Path `/health` e queste variabili: `PUBLIC_URL`, `DATABASE_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `PROXIES`.
+5. **`PROXIES`** dice quanti passaggi di Render stanno davanti al server. Si parte da 3. Per misurarlo apri `/health` da un browser e leggi nel log la riga `x-forwarded-for entries=N`: N è il valore giusto. Se è sbagliato, i limiti per indirizzo contano male.
+6. Scrivi l'indirizzo del servizio in `clip_online::SERVER`.
 
 Moderazione, da un PC fidato con `DATABASE_URL`: `clip-server admin reports`.
 
