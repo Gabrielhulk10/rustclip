@@ -31,6 +31,7 @@ use super::now;
 use crate::mixer::Clock;
 use crate::speakers::{to_stereo, Speakers};
 use crate::timeline::{Frame, Timeline, Timing, SAMPLE_RATE};
+use crate::voices::Sound;
 use crate::volume::Volume;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
@@ -94,14 +95,24 @@ impl Stream {
     pub fn system(devices: &IMMDeviceEnumerator) -> Result<Self> {
         unsafe {
             let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
-            let (client, speakers) =
-                initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
-            let mut stream = Self::start(client, speakers, false, Some(device_id(&device)?), None)?;
+            let mut stream = Self::played_by(&device)?;
             stream.volume = device.Activate(CLSCTX_ALL, None).ok();
             Ok(stream)
         }
+    }
+
+    /// What the output with this id plays, without its volume.
+    pub fn output(devices: &IMMDeviceEnumerator, id: &str) -> Result<Self> {
+        let id: Vec<u16> = id.encode_utf16().chain([0]).collect();
+        unsafe { Self::played_by(&devices.GetDevice(PCWSTR(id.as_ptr()))?) }
+    }
+
+    unsafe fn played_by(device: &IMMDevice) -> Result<Self> {
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
+        let (client, speakers) =
+            initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
+        Self::start(client, speakers, false, Some(device_id(device)?), None)
     }
 
     /// See [`microphone_device`] for `wanted`.
@@ -289,20 +300,24 @@ pub fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
 
-/// Every process that is playing now, and whether it does so on the default output.
-pub fn sounds(devices: &IMMDeviceEnumerator) -> Result<Vec<(bool, u32)>> {
+/// Every process that is playing now, and where.
+pub fn sounds(devices: &IMMDeviceEnumerator) -> Result<Vec<Sound>> {
     let mut found = Vec::new();
     unsafe {
         let default = system_id(devices)?;
         let all = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
         for i in 0..all.GetCount()? {
             let device = all.Item(i)?;
-            let is_default = device_id(&device)? == default;
+            let output = device_id(&device)?;
             let sessions = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?.GetSessionEnumerator()?;
             for s in 0..sessions.GetCount()? {
                 let session = sessions.GetSession(s)?.cast::<IAudioSessionControl2>()?;
                 if session.GetState()? == AudioSessionStateActive && session.IsSystemSoundsSession() != S_OK {
-                    found.push((is_default, session.GetProcessId()?));
+                    found.push(Sound {
+                        on_default: output == default,
+                        pid: session.GetProcessId()?,
+                        output: output.clone(),
+                    });
                 }
             }
         }

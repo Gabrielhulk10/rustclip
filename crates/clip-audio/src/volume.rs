@@ -113,8 +113,24 @@ impl VolumeCorrection {
         }
     }
 
+    /// Only finds the delay, for sound whose volume does not matter.
+    pub fn of_delay_only(applied: i64) -> Self {
+        let full = Volume { level: 1.0, muted: false };
+        Self { changes: vec![(0, full)], ..Self::new(Known::default(), applied) }
+    }
+
     pub fn known(&self) -> Known {
         self.known
+    }
+
+    /// Tells the delay taken away from this program because of another one, until its own is known.
+    pub fn assume(&mut self, applied: i64) {
+        if self.known.late.is_none() && self.applied != applied {
+            self.applied = applied;
+            self.delays = (0, 0);
+            self.matcher = Matcher::default();
+            self.matcher.restart(Self::ON_ITS_WAY);
+        }
     }
 
     /// Whether the programs were found too late to be moved, since the last call.
@@ -122,8 +138,8 @@ impl VolumeCorrection {
         std::mem::take(&mut self.too_late)
     }
 
-    /// The game is captured anew, so its delay is another one. The old one stays until this is known.
-    pub fn game_opened_again(&mut self) {
+    /// The program is captured anew, so its delay is another one. The old one stays until this is known.
+    pub fn opened_again(&mut self) {
         self.known.late = None;
         self.delays = (0, 0);
         self.stretching = 0;
@@ -425,11 +441,24 @@ mod tests {
         }
         assert!(correction.take_too_late() && !correction.take_too_late());
         assert_eq!(correction.known.late, Some(4500));
-        correction.game_opened_again();
+        correction.opened_again();
         for _ in 0..VolumeCorrection::AGREEING {
             correction.judge_delay(0, &Match { late: -3100, ..far });
         }
         assert_eq!(correction.known, Known { lowered: true, late: Some(1400) });
+    }
+
+    #[test]
+    fn a_program_starts_from_the_delay_of_another_and_finds_its_own() {
+        let voice = crate::matching::tests::noise(150_000, 8, 0.05);
+        let mut delay = VolumeCorrection::of_delay_only(0);
+        for start in (10_000..100_000).step_by(BLOCK) {
+            delay.assume(1392);
+            let applied = delay.known().late.unwrap_or(1392) as usize;
+            let own = scaled(&voice[start - 2300 + applied..][..BLOCK], 0.4);
+            delay.block(start as i64, &voice[start..][..BLOCK], Some(&own));
+        }
+        assert_eq!(delay.known(), Known { lowered: false, late: Some(2300) });
     }
 
     #[test]

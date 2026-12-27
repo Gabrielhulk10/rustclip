@@ -57,8 +57,16 @@ pub fn recipe(volume: u8, playing: Playing, can_exclude: bool, has_game: bool) -
     output(false)
 }
 
-/// Sorts the sounds being played, each with "on the default output" and its process.
-pub fn playing(processes: &[Process], roots: &[u32], sounds: &[(bool, u32)]) -> Playing {
+/// A program that is playing on an output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    pub on_default: bool,
+    pub pid: u32,
+    /// Id of the output.
+    pub output: String,
+}
+
+fn tree(processes: &[Process], roots: &[u32]) -> HashSet<u32> {
     let mut tree: HashSet<u32> = roots.iter().copied().collect();
     loop {
         let children = processes.iter().filter(|p| tree.contains(&p.parent) && !tree.contains(&p.pid));
@@ -68,7 +76,21 @@ pub fn playing(processes: &[Process], roots: &[u32], sounds: &[(bool, u32)]) -> 
         }
         tree.extend(children);
     }
-    let any = |default: bool, voice: bool| sounds.iter().any(|(d, pid)| *d == default && tree.contains(pid) == voice);
+    tree
+}
+
+/// The output where the chat program plays. The default one comes last, because other programs are heard there too.
+pub fn output_of(processes: &[Process], roots: &[u32], sounds: &[Sound]) -> Option<String> {
+    let tree = tree(processes, roots);
+    let own = sounds.iter().filter(|s| tree.contains(&s.pid));
+    own.min_by_key(|s| s.on_default).map(|s| s.output.clone())
+}
+
+/// Sorts the sounds being played.
+pub fn playing(processes: &[Process], roots: &[u32], sounds: &[Sound]) -> Playing {
+    let tree = tree(processes, roots);
+    let any =
+        |default: bool, voice: bool| sounds.iter().any(|s| s.on_default == default && tree.contains(&s.pid) == voice);
     Playing {
         voices_on_default: any(true, true),
         voices_elsewhere: any(false, true),
@@ -118,12 +140,27 @@ mod tests {
         }
     }
 
+    fn sound(on_default: bool, pid: u32) -> Sound {
+        Sound { on_default, pid, output: if on_default { "default" } else { "other" }.into() }
+    }
+
+    #[test]
+    fn the_output_of_the_voices_is_the_one_with_fewer_other_sounds() {
+        let all = [Process { pid: 11, parent: 10, exe: String::new() }];
+        let output = |sounds: &[Sound]| output_of(&all, &[10], sounds);
+        assert_eq!(output(&[sound(true, 11), sound(false, 11)]).as_deref(), Some("other"));
+        assert_eq!(output(&[sound(false, 20), sound(true, 10)]).as_deref(), Some("default"));
+        assert_eq!(output(&[sound(false, 20)]), None);
+    }
+
     #[test]
     fn the_whole_tree_of_the_program_counts() {
         let process = |pid, parent| Process { pid, parent, exe: String::new() };
         // 30 and 31 are each other's parent: Windows reuses the numbers.
         let all = [process(12, 11), process(11, 10), process(10, 1), process(20, 1), process(30, 31), process(31, 30)];
-        assert_eq!(playing(&all, &[10], &[(false, 12), (true, 20)]), Playing { voices_elsewhere: true, ..NOWHERE });
-        assert_eq!(playing(&all, &[10], &[(true, 10), (false, 20)]), Playing { others_elsewhere: true, ..DEFAULT });
+        let playing = |sounds: &[Sound]| playing(&all, &[10], sounds);
+        let (split, together) = ([sound(false, 12), sound(true, 20)], [sound(true, 10), sound(false, 20)]);
+        assert_eq!(playing(&split), Playing { voices_elsewhere: true, ..NOWHERE });
+        assert_eq!(playing(&together), Playing { others_elsewhere: true, ..DEFAULT });
     }
 }
