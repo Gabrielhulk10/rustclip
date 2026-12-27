@@ -48,6 +48,7 @@ pub struct VolumeCorrection {
     last: Option<Match>,
     /// The last changes of delay, for the log: when, to what, and the comparison behind it.
     moves: Vec<(i64, i64, Match)>,
+    moved: u32,
     /// When the volume changed, and to what.
     changes: Vec<(i64, Volume)>,
     output: Option<f32>,
@@ -107,6 +108,7 @@ impl VolumeCorrection {
             searches: 0,
             last: None,
             moves: Vec::new(),
+            moved: 0,
             changes: Vec::new(),
             output: None,
             game: 0.0,
@@ -121,6 +123,16 @@ impl VolumeCorrection {
 
     pub fn known(&self) -> Known {
         self.known
+    }
+
+    /// How good another place was for the delay found last, from 0 to 1.
+    pub fn rival(&self) -> f32 {
+        self.moves.last().map_or(1.0, |(_, _, found)| found.rival)
+    }
+
+    /// How many times the delay has changed.
+    pub fn changes(&self) -> u32 {
+        self.moved
     }
 
     /// Tells the delay taken away from this program because of another one, until its own is known.
@@ -247,6 +259,7 @@ impl VolumeCorrection {
             if self.moves.len() == Self::MOVES_KEPT {
                 self.moves.remove(0);
             }
+            self.moved += 1;
             self.moves.push((start, self.applied, *found));
             if self.delays.0.abs() < JUMP {
                 self.stretching = Self::STRETCHING;
