@@ -96,6 +96,16 @@ pub fn start(program: &Path, job: &Job, on_progress: impl Fn(Option<Progress>) +
     start_with(&mut Command::new(program), job, on_progress)
 }
 
+/// The same with the address of another server, for development.
+pub fn start_at(
+    program: &Path,
+    server: &str,
+    job: &Job,
+    on_progress: impl Fn(Option<Progress>) + Send + 'static,
+) -> io::Result<Upload> {
+    start_with(Command::new(program).arg(server), job, on_progress)
+}
+
 fn start_with(
     command: &mut Command,
     job: &Job,
