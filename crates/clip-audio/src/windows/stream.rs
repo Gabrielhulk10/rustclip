@@ -5,21 +5,22 @@
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::time::Duration;
 
-use clip_core::Ticks;
+use clip_core::{Ticks, TICKS_PER_SEC};
 use windows::core::{implement, Error, Interface, Result, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eRender, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
-    IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient,
-    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY,
+    eCapture, eConsole, eRender, ActivateAudioInterfaceAsync, AudioSessionStateActive,
+    IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+    IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY,
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, DEVICE_STATE_ACTIVE,
-    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
+    PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoTaskMemFree, IAgileObject, IAgileObject_Impl, CLSCTX_ALL, STGM_READ,
@@ -27,9 +28,11 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::CreateEventW;
 
 use super::now;
+use crate::drift::Wait;
 use crate::mixer::Clock;
 use crate::speakers::{to_stereo, Speakers};
 use crate::timeline::{Frame, Timeline, Timing, SAMPLE_RATE};
+use crate::voices::Sound;
 use crate::volume::Volume;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
@@ -77,8 +80,11 @@ pub struct Stream {
     weights: Vec<Frame>,
     microphone: bool,
     pub timeline: Timeline,
+    /// Between the times that Windows gives and the arrival.
+    pub wait: Wait,
     /// `None` for a process.
     pub device: Option<String>,
+    late: i64,
     /// Only for an output.
     volume: Option<IAudioEndpointVolume>,
     _event: Option<Event>,
@@ -92,14 +98,24 @@ impl Stream {
     pub fn system(devices: &IMMDeviceEnumerator) -> Result<Self> {
         unsafe {
             let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
-            let (client, speakers) =
-                initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
-            let mut stream = Self::start(client, speakers, false, Some(device_id(&device)?), None)?;
+            let mut stream = Self::played_by(&device)?;
             stream.volume = device.Activate(CLSCTX_ALL, None).ok();
             Ok(stream)
         }
+    }
+
+    /// What the output with this id plays, without its volume.
+    pub fn output(devices: &IMMDeviceEnumerator, id: &str) -> Result<Self> {
+        let id: Vec<u16> = id.encode_utf16().chain([0]).collect();
+        unsafe { Self::played_by(&devices.GetDevice(PCWSTR(id.as_ptr()))?) }
+    }
+
+    unsafe fn played_by(device: &IMMDevice) -> Result<Self> {
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let own = own_speakers(&client).unwrap_or(Speakers::STEREO);
+        let (client, speakers) =
+            initialize_wide(client, own, AUDCLNT_STREAMFLAGS_LOOPBACK, || device.Activate(CLSCTX_ALL, None))?;
+        Self::start(client, speakers, false, Some(device_id(device)?), None)
     }
 
     /// See [`microphone_device`] for `wanted`.
@@ -119,13 +135,14 @@ impl Stream {
         }
     }
 
-    /// The process and all of its children. Needs Windows 10 version 2004 or later.
-    pub fn process(devices: &IMMDeviceEnumerator, pid: u32) -> Result<Self> {
+    /// The process and all of its children, or everything except them, on every output. Needs Windows 10 version 2004 or later.
+    pub fn process(devices: &IMMDeviceEnumerator, pid: u32, except: bool) -> Result<Self> {
         unsafe {
             // A program can play on any output, not only the default one, and this kind of stream does not say which.
             let own = widest_speakers(devices).unwrap_or(Speakers::STEREO);
             let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
-            let (client, speakers) = initialize_wide(activate_process(pid)?, own, flags, || activate_process(pid))?;
+            let (client, speakers) =
+                initialize_wide(activate_process(pid, except)?, own, flags, || activate_process(pid, except))?;
             // Windows requires the event for this kind of stream, but the thread has its own rhythm.
             let event = Event(CreateEventW(None, false, false, None)?);
             client.SetEventHandle(event.0)?;
@@ -148,7 +165,9 @@ impl Stream {
             weights: speakers.weights(),
             microphone,
             timeline: Timeline::new(),
+            wait: Wait::default(),
             device,
+            late: 0,
             volume: None,
             _event: event,
         })
@@ -164,7 +183,9 @@ impl Stream {
     }
 
     /// Moves everything Windows has ready onto the timeline. An error means that the device is gone.
-    pub fn read(&mut self, clock: &Clock, gain: f32) -> Result<()> {
+    /// `late` is how many frames this sound comes after its real time.
+    pub fn read(&mut self, clock: &Clock, gain: f32, late: i64) -> Result<()> {
+        self.timeline.move_earlier(late - std::mem::replace(&mut self.late, late));
         unsafe {
             while self.capture.GetNextPacketSize()? > 0 {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
@@ -177,12 +198,13 @@ impl Stream {
                 let time = time as Ticks;
                 let now = now();
                 let timing = if !has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) && (now - time).abs() < PLAUSIBLE_TICKS {
+                    self.wait.see(time + Ticks::from(frames) * TICKS_PER_SEC / SAMPLE_RATE, now);
                     Timing::Device {
-                        frame: clock.frame_at(time),
+                        frame: clock.frame_at(time) - late as f64,
                         after_loss: has(AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0),
                     }
                 } else {
-                    Timing::Arrival { frame: clock.frame_at(now) - frames as f64 }
+                    Timing::Arrival { frame: clock.frame_at(now) - frames as f64 - late as f64 }
                 };
                 let start = clock.next();
                 if has(AUDCLNT_BUFFERFLAGS_SILENT.0) || data.is_null() {
@@ -283,6 +305,31 @@ pub fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
 
+/// Every process that is playing now, and where.
+pub fn sounds(devices: &IMMDeviceEnumerator) -> Result<Vec<Sound>> {
+    let mut found = Vec::new();
+    unsafe {
+        let default = system_id(devices)?;
+        let all = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        for i in 0..all.GetCount()? {
+            let device = all.Item(i)?;
+            let output = device_id(&device)?;
+            let sessions = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?.GetSessionEnumerator()?;
+            for s in 0..sessions.GetCount()? {
+                let session = sessions.GetSession(s)?.cast::<IAudioSessionControl2>()?;
+                if session.GetState()? == AudioSessionStateActive && session.IsSystemSoundsSession() != S_OK {
+                    found.push(Sound {
+                        on_default: output == default,
+                        pid: session.GetProcessId()?,
+                        output: output.clone(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Id of the device that `Stream::system` would open now.
 pub fn system_id(devices: &IMMDeviceEnumerator) -> Result<String> {
     unsafe { device_id(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?) }
@@ -332,9 +379,9 @@ unsafe fn device_name(device: &IMMDevice) -> Result<String> {
     Ok(name.to_string())
 }
 
-fn activate_process(pid: u32) -> Result<IAudioClient> {
+fn activate_process(pid: u32, except: bool) -> Result<IAudioClient> {
     let (answer, answered) = sync_channel(1);
-    let request = Box::new(Request::new(pid));
+    let request = Box::new(Request::new(pid, except));
     let parameters: *const PROPVARIANT = (&raw const request.variant).cast();
     let handler: IActivateAudioInterfaceCompletionHandler = Handler { answer, _request: request }.into();
     let _operation = unsafe {
@@ -364,14 +411,18 @@ struct BlobVariant {
 }
 
 impl Request {
-    fn new(pid: u32) -> Self {
+    fn new(pid: u32, except: bool) -> Self {
         const VT_BLOB: u16 = 65;
         let parameters = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
             ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
             Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
                 ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                     TargetProcessId: pid,
-                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                    ProcessLoopbackMode: if except {
+                        PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+                    } else {
+                        PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+                    },
                 },
             },
         });

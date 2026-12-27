@@ -1,0 +1,29 @@
+name: Installer
+description: Builds the installer in target/installer and tries it, automatic updates included.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        rustup update stable --no-self-update
+        rustup default stable
+        rustup target add x86_64-pc-windows-gnu
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+        key: installer-${{ hashFiles('Cargo.lock') }}
+    - name: Build the programs
+      shell: bash
+      run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-update --bins
+    - name: Build the installer
+      shell: bash
+      run: python installer/build.py
+    - name: Build an old version to update, with a key of its own
+      shell: bash
+      run: installer/old-version.sh
+    - name: Try it
+      shell: pwsh
+      run: installer/test.ps1

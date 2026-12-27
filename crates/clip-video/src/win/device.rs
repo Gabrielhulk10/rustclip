@@ -3,7 +3,7 @@
 //! Adapted from Rewind, `src/capture.rs` and `src/game_detector.rs`.
 
 use clip_core::{CaptureTarget, Error, Result, WindowId};
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Wdk::Graphics::Direct3D::{
     D3DKMTSetProcessSchedulingPriorityClass, D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH, D3DKMT_SCHEDULINGPRIORITYCLASS_NORMAL,
 };
@@ -13,7 +13,7 @@ use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SDR_WHITE_LEVEL,
     DISPLAYCONFIG_SOURCE_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
 };
-use windows::Win32::Foundation::{BOOL, HMODULE, HWND, LPARAM, POINT, RECT, TRUE};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HMODULE, HWND, LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -31,11 +31,14 @@ use windows::Win32::Graphics::Gdi::{
     ENUM_REGISTRY_SETTINGS, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
     MONITOR_DEFAULTTOPRIMARY,
 };
-use windows::Win32::System::Threading::GetCurrentProcess;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsWindow};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindow};
 
 use super::{explain, filled, WinResult};
 use crate::geometry::is_usable;
+use crate::stats::Front;
 
 /// Reference white of an SDR picture on an HDR desktop when Windows does not say: 200 nits, where 1.0 is 80.
 const DEFAULT_SDR_WHITE: f32 = 2.5;
@@ -52,6 +55,33 @@ pub fn is_window(id: WindowId) -> bool {
 pub fn is_foreground(id: WindowId) -> bool {
     // SAFETY: no arguments.
     unsafe { GetForegroundWindow() == hwnd(id) }
+}
+
+/// Whose window the person is using. `game` is the one being recorded, if it is a window.
+pub fn front(game: Option<WindowId>) -> Front {
+    if game.is_none_or(is_foreground) {
+        return Front::Game;
+    }
+    let mut path = [0u16; 512];
+    let mut length = path.len() as u32;
+    // SAFETY: the buffer has the length passed with it, and the handle is closed once.
+    let found = unsafe {
+        let mut process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).is_ok_and(|handle| {
+            let read =
+                QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length).is_ok();
+            let _ = CloseHandle(handle);
+            read
+        })
+    };
+    // Only whether it is ours goes in the log, never which other program it is.
+    let ours = found && String::from_utf16_lossy(&path[..length as usize]).to_lowercase().ends_with("\\clip-ui.exe");
+    if ours {
+        Front::Ours
+    } else {
+        Front::Other
+    }
 }
 
 /// True for a game in fullscreen, exclusive or borderless.

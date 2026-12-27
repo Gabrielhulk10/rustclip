@@ -22,12 +22,10 @@ use super::signal::{now, Done, Signal};
 use super::{explain, filled, WinResult};
 use crate::bitstream;
 use crate::quality::{level_for_qp, qp_for_level, Ceiling, Effort, VENDOR_INTEL, VENDOR_NVIDIA};
+use crate::queue::Queue;
 use crate::slice_qp::QpReader;
 use crate::stats::{Stats, Step};
 
-/// Frames that may wait for the graphics card and the encoder, to get over a short slow moment. Beyond this it is not keeping up, and new
-/// frames are skipped: a longer queue only costs memory.
-pub const MAX_WAITING: usize = 4;
 /// How long to believe that a picture is not finished.
 const LATE: Ticks = TICKS_PER_SEC / 5;
 /// Frames the encoder may hold, even if it asks for more, unless it needs more to give its first packet.
@@ -54,7 +52,7 @@ pub struct Encoder {
     ceiling: Option<Ceiling>,
     /// Reads what the encoder really did, for the log.
     used: QpReader,
-    waiting: VecDeque<Job>,
+    waiting: Queue<Job>,
     inside: VecDeque<Job>,
     /// How many frames may be in `inside`. No limit until the first packet.
     limit: usize,
@@ -198,7 +196,7 @@ impl Encoder {
                 gop: Ticks::from(config.keyframe_secs.max(1)) * TICKS_PER_SEC,
                 ceiling,
                 used,
-                waiting: VecDeque::new(),
+                waiting: Queue::default(),
                 inside: VecDeque::new(),
                 limit: usize::MAX,
                 origin: None,
@@ -215,21 +213,27 @@ impl Encoder {
 
     /// False when the encoder is not keeping up and the next frame should be skipped.
     pub fn has_room(&self) -> bool {
-        self.waiting.len() < MAX_WAITING
+        self.waiting.has_room()
     }
 
     /// True when frames pile up. One may wait: the graphics card is still making it.
     pub fn is_behind(&self) -> bool {
-        self.waiting.len() > 1
+        self.waiting.is_behind()
     }
 
     /// The picture to wait for, when nothing else keeps the encoder from taking it.
     pub fn unfinished(&self) -> Option<&Done> {
-        self.waiting.front().map(|j| &j.surface.done).filter(|d| !d.is_set())
+        self.waiting.first().map(|j| &j.surface.done).filter(|d| !d.is_set())
     }
 
-    pub fn submit(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) {
-        self.waiting.push_back(Job { surface, pts, duration, queued: now(), fed: 0 });
+    /// Adds a new picture. Says how many waiting repeats left their place to it.
+    pub fn submit(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) -> usize {
+        self.waiting.picture(Job { surface, pts, duration, queued: now(), fed: 0 })
+    }
+
+    /// Adds a copy of the last picture.
+    pub fn repeat(&mut self, surface: Rc<Surface>, pts: Ticks, duration: Ticks) {
+        self.waiting.repeat(Job { surface, pts, duration, queued: now(), fed: 0 });
     }
 
     /// Takes the packets that are ready and gives the encoder the frames that wait. Never blocks.
@@ -255,10 +259,10 @@ impl Encoder {
         // A picture that the graphics card is still making would keep the encoder busy just waiting, while the game has
         // the card. Outside, several can be made while the encoder works on another.
         while self.inside.len() < self.limit
-            && self.waiting.front().is_some_and(Job::is_ready)
+            && self.waiting.first().is_some_and(Job::is_ready)
             && self.requests.take_input()
         {
-            if let Some(mut job) = self.waiting.pop_front() {
+            if let Some(mut job) = self.waiting.take() {
                 job.fed = now();
                 stats.time(Step::Wait, job.fed - job.queued);
                 let begin = job.fed;
@@ -359,7 +363,8 @@ impl Encoder {
         let Some(job) = self.inside.remove(nearest.unwrap_or(0)) else {
             return Ok(None);
         };
-        stats.time(Step::Encode, now() - job.fed);
+        // Not until now: if this thread was held up, that is not the encoder's time.
+        stats.time(Step::Encode, self.requests.output_at().max(job.fed) - job.fed);
         if self.codec == Codec::H264 {
             if let Some(qp) = self.used.frame(&data) {
                 stats.quantiser(qp);

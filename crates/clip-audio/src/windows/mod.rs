@@ -3,6 +3,7 @@
 mod aac;
 mod stream;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -28,29 +29,45 @@ use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMm
 use self::aac::{Encoder, CHANNELS, PACKET_TICKS};
 use self::stream::Stream;
 use crate::compress::{Compressor, Encode};
+use crate::drift::VoiceDelay;
 use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LATENCY};
 use crate::processes::{tree_roots, Process};
 use crate::timeline::{Frame, SAMPLE_RATE};
-use crate::volume::{self, VolumeCorrection};
+use crate::voices::{self, Playing, Recipe, Rest};
+use crate::volume::{self, Known, Ramp, VolumeCorrection};
 use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
 const WAKE_EVERY: Duration = Duration::from_millis(20);
+/// If a new capture did not help, another one soon would not either.
+const RENEW_EVERY: Ticks = 600 * TICKS_PER_SEC;
+/// What a sound needs to reach us beyond its delay: 40 ms.
+const MARGIN: i64 = SAMPLE_RATE * 40 / 1000;
 /// How often to look for new voice and music programs, and for a change of device.
 const LOOK_EVERY: Ticks = 2 * TICKS_PER_SEC;
 const LONGEST_RETRY: Ticks = 30 * TICKS_PER_SEC;
 /// Each program costs a stream, so a name that matches many programs cannot use up the PC.
 const MAX_PROGRAMS: usize = 6;
 
+static DESCRIPTION: Mutex<String> = Mutex::new(String::new());
+
+/// What the last session found out about the volume and the delays, for the log.
+pub fn diagnostics() -> String {
+    DESCRIPTION.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The audio module, ready to start.
 pub fn capture() -> Box<dyn AudioCapture> {
     Box::new(Capture::default())
 }
 
+/// What was found out about each output since the program started, by its id.
+type Outputs = Mutex<HashMap<String, Known>>;
+
 #[derive(Default)]
 struct Capture {
     muted: Arc<AtomicBool>,
-    lowered: Arc<Mutex<Vec<String>>>,
+    outputs: Arc<Outputs>,
     running: Option<Running>,
 }
 
@@ -79,7 +96,7 @@ impl AudioCapture for Capture {
             sink,
             events,
             muted: self.muted.clone(),
-            lowered: self.lowered.clone(),
+            outputs: self.outputs.clone(),
             stop: stop.clone(),
         };
         let thread = std::thread::Builder::new().name("audio".into()).spawn(move || session.run(&ready))?;
@@ -121,8 +138,7 @@ struct Setup {
     sink: Arc<dyn PacketSink>,
     events: Arc<dyn EngineEvents>,
     muted: Arc<AtomicBool>,
-    /// Outputs whose sound reaches us after their Windows volume, found out since the program started.
-    lowered: Arc<Mutex<Vec<String>>>,
+    outputs: Arc<Outputs>,
     stop: Arc<AtomicBool>,
 }
 
@@ -174,6 +190,39 @@ struct Session {
     tracks: Vec<Track>,
     inputs: Vec<Input>,
     look_at: Ticks,
+    voices: Voices,
+    /// Frames by which Windows gives the sound of single programs after that of the output.
+    late: i64,
+    /// Blocks sent before all the sound of the game had arrived.
+    short: u32,
+    /// The programs are not captured anew before this moment.
+    renew_at: Ticks,
+    /// How many times the game was captured anew.
+    renewed: u32,
+}
+
+struct Look {
+    processes: Vec<Process>,
+    playing: Playing,
+    /// The id of the output where the chat program plays.
+    voice_output: Option<String>,
+}
+
+/// The chat programs, for the mix.
+struct Voices {
+    recipe: Recipe,
+    /// Never forgotten during a session, so the source of the mix does not go back and forth.
+    can_exclude: bool,
+    others_elsewhere: bool,
+    looking: Option<mpsc::Receiver<Look>>,
+    /// The next recipe, and the sound it needs instead of the present one, which goes on until that is open.
+    next: Option<(Recipe, Target)>,
+    /// The id of the output where the voices play. The last one stays when they are quiet.
+    output: Option<String>,
+    /// Their own delay, found by comparing them with that output. Their volume is not looked at.
+    delay: VoiceDelay,
+    /// How loud the output, the game in its place and the voices were in the last block.
+    gains: [f32; 3],
 }
 
 impl Session {
@@ -201,7 +250,7 @@ impl Session {
         if uses(Source::System) {
             inputs.push(Input::new(Source::System, Target::System));
         }
-        if let Some(pid) = config.game_pid.filter(|_| uses(Source::Game)) {
+        if let Some(pid) = config.game_pid.filter(|_| uses(Source::Game) || uses(Source::System)) {
             inputs.push(Input::new(Source::Game, Target::Process(pid)));
         }
         if uses(Source::Microphone) && config.microphone_volume > 0 {
@@ -210,7 +259,31 @@ impl Session {
         }
         let devices =
             stream::enumerator().map_err(|e| Error::Unsupported(format!("Windows audio is not available: {e}")))?;
-        Ok(Self { devices, clock: Clock::new(now()), kbps, header, tracks, inputs, look_at: 0, setup })
+        let voices = Voices {
+            recipe: Recipe { rest: Rest::Output, add_voices: false },
+            can_exclude: true,
+            others_elsewhere: false,
+            looking: None,
+            next: None,
+            output: None,
+            delay: VoiceDelay::default(),
+            gains: [1.0, 0.0, 0.0],
+        };
+        Ok(Self {
+            devices,
+            clock: Clock::new(now()),
+            kbps,
+            header,
+            tracks,
+            inputs,
+            look_at: 0,
+            voices,
+            late: 0,
+            short: 0,
+            renew_at: 0,
+            renewed: 0,
+            setup,
+        })
     }
 
     fn info(&self) -> Vec<TrackInfo> {
@@ -227,30 +300,46 @@ impl Session {
 
     fn run(&mut self) -> Result<()> {
         let microphone_volume = self.setup.config.microphone_volume as f32 / 100.0;
+        let voice_volume = self.setup.config.voice_volume as f32 / 100.0;
         let (mut mix, mut pcm) = (Vec::new(), Vec::new());
         loop {
             let stopping = self.setup.stop.load(Ordering::Relaxed);
             let time = now();
             if time >= self.look_at {
                 self.look_at = time + LOOK_EVERY;
-                self.follow_programs();
+                self.look_for_programs();
                 self.follow_devices();
+                self.describe();
             }
+            self.follow_programs();
             let muted = self.setup.muted.load(Ordering::Relaxed);
+            let voices_late = self.voices_late();
             for input in &mut self.inputs {
                 input.open(&*self.setup.events);
                 let gain = match input.source {
                     Source::Microphone if muted => 0.0,
                     Source::Microphone => microphone_volume,
+                    Source::Voice => voice_volume,
                     _ => 1.0,
                 };
-                input.read(&self.clock, gain, &self.setup.lowered);
+                let late = match input.source {
+                    Source::Voice => voices_late,
+                    Source::VoiceOutput => 0,
+                    _ => self.late,
+                };
+                input.read(&self.clock, gain, late, &self.setup.outputs);
             }
-            let latency = if stopping { 0 } else { LATENCY };
+            self.change_recipe();
+            self.follow_voice_output();
+            self.renew_programs(time);
+            // Sound that comes later is waited for a little longer. At the end nothing is.
+            let latency = if stopping { 0 } else { LATENCY.max(self.late.max(self.voices_late()) + MARGIN) };
             while let Some(start) = self.clock.take_block(now(), latency) {
+                self.short += u32::from(!stopping && self.is_short(start));
                 self.send_block(start, &mut mix, &mut pcm)?;
             }
             if stopping {
+                self.describe();
                 break;
             }
             std::thread::park_timeout(WAKE_EVERY);
@@ -267,33 +356,57 @@ impl Session {
         let time = self.clock.time_of(start);
         let game = self.inputs.iter().find(|i| i.source == Source::Game && matches!(i.target, Target::Process(_)));
         let game = game.and_then(|i| i.block(start));
+        self.compare_voices(start);
         let mut outputs = Vec::new();
         for input in &mut self.inputs {
             if let (Some(correction), State::Open(stream)) = (&mut input.correction, &input.state) {
                 let mut sound = vec![[0.0; 2]; BLOCK];
                 stream.timeline.add_to(start, &mut sound);
-                let known = correction.proven();
+                let known = correction.known();
                 let (gain, game_gain) = correction.block(start, &sound, game.as_deref());
-                if let (false, true, Some(device)) = (known, correction.proven(), &stream.device) {
-                    self.setup.lowered.lock().unwrap_or_else(|e| e.into_inner()).push(device.clone());
+                if let (true, Some(device)) = (known != correction.known(), &stream.device) {
+                    let mut outputs = self.setup.outputs.lock().unwrap_or_else(|e| e.into_inner());
+                    outputs.insert(device.clone(), correction.known());
+                }
+                if input.source == Source::System {
+                    self.late = correction.known().late.unwrap_or(self.late);
                 }
                 outputs.push((input.source, sound, gain, game_gain));
             }
         }
+        let Recipe { rest, add_voices } = self.voices.recipe;
+        let on = |yes: bool| f32::from(u8::from(yes));
+        let gains = [on(rest != Rest::Game), on(rest == Rest::Game), on(add_voices)];
+        let before = std::mem::replace(&mut self.voices.gains, gains);
+        let [rest_ramp, game_ramp, voice_ramp]: [Ramp; 3] = std::array::from_fn(|i| [before[i], gains[i]]);
         for (id, track) in (self.setup.first_track..).zip(&mut self.tracks) {
+            let is_mix = track.kind == AudioTrack::Mix;
             mix.clear();
             mix.resize(BLOCK, [0.0; 2]);
             for input in &self.inputs {
                 let wanted = track.sources.contains(&input.source) && input.correction.is_none();
                 if let (true, State::Open(stream)) = (wanted, &input.state) {
-                    stream.timeline.add_to(start, mix);
+                    let ramp = match input.source {
+                        Source::System if is_mix => rest_ramp,
+                        Source::Voice if is_mix => voice_ramp,
+                        _ => [1.0, 1.0],
+                    };
+                    if ramp == [1.0, 1.0] {
+                        stream.timeline.add_to(start, mix);
+                    } else if ramp != [0.0, 0.0] {
+                        volume::add(&input.block(start).unwrap_or_default(), ramp, mix);
+                    }
                 }
             }
             for (_, sound, gain, game_gain) in outputs.iter().filter(|o| track.sources.contains(&o.0)) {
-                volume::add(sound, *gain, mix);
+                let scale = |gain: &Ramp| if is_mix { [gain[0] * rest_ramp[0], gain[1] * rest_ramp[1]] } else { *gain };
+                volume::add(sound, scale(gain), mix);
                 if let Some(game) = &game {
-                    volume::add(game, *game_gain, mix);
+                    volume::add(game, scale(game_gain), mix);
                 }
+            }
+            if let (true, Some(game)) = (is_mix, &game) {
+                volume::add(game, game_ramp, mix);
             }
             track.limiter.write_pcm(mix, pcm);
             let deliver = &mut |time, data: &[u8]| send(&*self.setup.sink, id, time, data);
@@ -310,19 +423,71 @@ impl Session {
         Ok(())
     }
 
-    /// Voice and music programs can be opened and closed while recording.
-    fn follow_programs(&mut self) {
+    /// Whether the sound of the game has not all arrived for the block at `start`.
+    fn is_short(&self, start: i64) -> bool {
+        self.inputs.iter().filter(|i| i.source == Source::Game).any(|i| match &i.state {
+            State::Open(stream) => stream.timeline.end().is_some_and(|end| end < start + BLOCK as i64),
+            _ => false,
+        })
+    }
+
+    fn describe(&self) {
+        let mut text = format!("{} blocks without all the sound of the game", self.short);
+        for correction in self.inputs.iter().filter_map(|i| i.correction.as_ref()) {
+            text.push_str(&format!("; output: {correction}"));
+        }
+        for input in &self.inputs {
+            if let State::Open(stream) = &input.state {
+                let (count, last) = stream.timeline.jumps();
+                let last = last * 1000.0 / SAMPLE_RATE as f64;
+                let (wait, grown) = (stream.wait.last_ms(), stream.wait.growth() as f64 / 48.0);
+                text.push_str(&format!("; {:?} jumped {count} times, last {last:.1} ms", input.source));
+                text.push_str(&format!(", arrives {wait:.1} ms after its times, {grown:+.1} since the start"));
+            }
+        }
+        if self.inputs.iter().any(|i| i.source == Source::Voice) {
+            text.push_str(&format!(
+                "; voices {:.1} ms earlier: {}",
+                self.voices_late() as f64 / 48.0,
+                self.voices.delay
+            ));
+        }
+        if self.renewed > 0 {
+            text.push_str(&format!("; programs captured anew {} times", self.renewed));
+        }
+        *DESCRIPTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
+    }
+
+    fn has(&self, kind: AudioTrack) -> bool {
+        self.tracks.iter().any(|t| t.kind == kind)
+    }
+
+    /// Voice and music programs can be opened and closed while recording, and move to another output.
+    fn look_for_programs(&mut self) {
         let config = &self.setup.config;
-        let wanted = [(Source::Voice, &config.voice_apps), (Source::Music, &config.music_apps)]
-            .into_iter()
-            .filter(|(source, apps)| !apps.is_empty() && self.tracks.iter().any(|t| t.sources.contains(source)))
-            .collect::<Vec<_>>();
-        if wanted.is_empty() {
+        let voices = !config.voice_apps.is_empty() && (self.has(AudioTrack::Mix) || self.has(AudioTrack::Voice));
+        let music = !config.music_apps.is_empty() && self.has(AudioTrack::Music);
+        if (voices || music) && self.voices.looking.is_none() {
+            self.voices.looking = Some(look_apart(config.voice_apps.clone()));
+        }
+    }
+
+    /// Acts on what the last look has found, once it is there.
+    fn follow_programs(&mut self) {
+        let Some(answer) = &self.voices.looking else { return };
+        let found = answer.try_recv();
+        if matches!(found, Err(mpsc::TryRecvError::Empty)) {
             return;
         }
-        let processes = processes();
-        for (source, apps) in wanted {
-            let mut roots = tree_roots(&processes, apps);
+        self.voices.looking = None;
+        let Ok(Look { processes, playing, voice_output }) = found else { return };
+        let config = &self.setup.config;
+        let voices = config.voice_volume > 0 && (self.has(AudioTrack::Mix) || self.has(AudioTrack::Voice));
+        for (source, apps, wanted) in [
+            (Source::Voice, &config.voice_apps, voices),
+            (Source::Music, &config.music_apps, self.has(AudioTrack::Music)),
+        ] {
+            let mut roots = if wanted { tree_roots(&processes, apps) } else { Vec::new() };
             roots.truncate(MAX_PROGRAMS);
             let is_wanted = |input: &Input| match input.target {
                 Target::Process(pid) => roots.contains(&pid),
@@ -334,6 +499,113 @@ impl Session {
                 if !self.inputs.iter().any(|i| i.source == source && i.target == target) {
                     self.inputs.push(Input::new(source, target));
                 }
+            }
+        }
+        if self.has(AudioTrack::Mix) {
+            self.choose_recipe(&tree_roots(&processes, &config.voice_apps), playing);
+        }
+        self.voices.output = voice_output.or(self.voices.output.take());
+    }
+
+    /// Captures the output where the voices play while they are compared with it. Nothing of it is recorded.
+    fn follow_voice_output(&mut self) {
+        let wanted = self.voices.output.clone().filter(|_| self.voices.delay.wants_output()).map(Target::Output);
+        self.inputs.retain(|i| i.source != Source::VoiceOutput || Some(&i.target) == wanted.as_ref());
+        if let Some(target) = wanted.filter(|_| !self.inputs.iter().any(|i| i.source == Source::VoiceOutput)) {
+            self.inputs.push(Input::new(Source::VoiceOutput, target));
+        }
+    }
+
+    /// Finds the voices' own delay. Until it is known, that of the game is the best guess.
+    fn compare_voices(&mut self, start: i64) {
+        // With two chat programs there would be two delays.
+        let mut voices = self.inputs.iter().filter(|i| i.source == Source::Voice);
+        let (Some(voice), None) = (voices.next(), voices.next()) else {
+            self.voices.delay = VoiceDelay::default();
+            return;
+        };
+        let Some(sound) = voice.block(start) else {
+            // The next capture has a delay of its own.
+            self.voices.delay = VoiceDelay::default();
+            return;
+        };
+        let output = self.inputs.iter().find(|i| i.source == Source::VoiceOutput).and_then(|i| i.block(start));
+        let signs = self.inputs.iter().filter(|i| i.source != Source::VoiceOutput).map(Input::signs).sum();
+        self.voices.delay.hear(start, &sound, output.as_deref(), self.late, signs);
+    }
+
+    fn voices_late(&self) -> i64 {
+        self.voices.delay.known().unwrap_or(self.late)
+    }
+
+    fn choose_recipe(&mut self, roots: &[u32], playing: Playing) {
+        let config = &self.setup.config;
+        let refused = |i: &Input| matches!(i.target, Target::AllBut(_)) && i.failures > 0;
+        self.voices.can_exclude &= !self.inputs.iter().any(refused);
+        self.voices.others_elsewhere |= playing.others_elsewhere;
+        let playing = Playing { others_elsewhere: self.voices.others_elsewhere, ..playing };
+        let can_exclude = self.voices.can_exclude && roots.len() == 1;
+        let recipe = match roots {
+            [] => Recipe { rest: Rest::Output, add_voices: false },
+            _ => voices::recipe(config.voice_volume, playing, can_exclude, config.game_pid.is_some()),
+        };
+        let target = match (recipe.rest, roots) {
+            (Rest::AllButVoices, [pid]) => Target::AllBut(*pid),
+            _ => Target::System,
+        };
+        // Something that was on its way and is no longer needed is not waited for.
+        let present = self.inputs.iter().position(|i| i.source == Source::System);
+        let mut place = 0;
+        self.inputs.retain(|i| {
+            place += 1;
+            i.source != Source::System || Some(place - 1) == present || i.target == target
+        });
+        if !self.inputs.iter().any(|i| i.source == Source::System && i.target == target) {
+            self.inputs.push(Input::new(Source::System, target.clone()));
+        }
+        self.voices.next = Some((recipe, target));
+    }
+
+    /// The delay of the programs can grow during a session. A new capture starts again from a short one.
+    fn renew_programs(&mut self, time: Ticks) {
+        let too_late = self.inputs.iter_mut().filter_map(|i| i.correction.as_mut()).any(|c| c.take_too_late());
+        let too_late = self.voices.delay.take_too_late() || too_late;
+        if too_late && time >= self.renew_at {
+            self.renew_at = time + RENEW_EVERY;
+            for input in &mut self.inputs {
+                let is_program = matches!(input.target, Target::Process(_) | Target::AllBut(_));
+                if is_program && matches!(input.state, State::Open(_)) {
+                    input.fresh = Some(open_apart(input.target.clone()));
+                }
+            }
+        }
+        let (mut game_renewed, mut voice_renewed) = (false, false);
+        for input in &mut self.inputs {
+            let renewed = input.renew();
+            game_renewed |= renewed && input.source == Source::Game;
+            voice_renewed |= renewed && input.source == Source::Voice;
+        }
+        if voice_renewed {
+            // Until the new delay is known, that of the game takes its place.
+            self.voices.delay.opened_again();
+        }
+        if game_renewed {
+            self.renewed += 1;
+            for correction in self.inputs.iter_mut().filter_map(|i| i.correction.as_mut()) {
+                correction.opened_again();
+            }
+        }
+    }
+
+    /// Changes over when the new sound is open, so the mix has neither a long hole nor a voice twice.
+    fn change_recipe(&mut self) {
+        let Some((_, target)) = &self.voices.next else { return };
+        let is_open = |i: &Input| matches!(i.state, State::Open(_));
+        let system = || self.inputs.iter().filter(|i| i.source == Source::System);
+        if system().any(|i| i.target == *target && is_open(i)) || !system().any(is_open) {
+            if let Some((recipe, target)) = self.voices.next.take() {
+                self.inputs.retain(|i| i.source != Source::System || i.target == target);
+                self.voices.recipe = recipe;
             }
         }
     }
@@ -348,7 +620,7 @@ impl Session {
             let right = match &input.target {
                 Target::System => stream::system_id(&self.devices),
                 Target::Microphone(id) => stream::microphone_id(&self.devices, id.as_deref()),
-                Target::Process(_) => continue,
+                Target::Process(_) | Target::AllBut(_) | Target::Output(_) => continue,
             };
             if right.is_ok_and(|id| Some(id) != stream.device) {
                 input.state = State::Closed { retry_at: 0 };
@@ -372,7 +644,11 @@ fn send(sink: &dyn PacketSink, track: TrackId, time: Ticks, data: &[u8]) {
 enum Target {
     System,
     Process(u32),
+    /// Everything on every output, without this process and its children.
+    AllBut(u32),
     Microphone(Option<String>),
+    /// What the output with this id plays.
+    Output(String),
 }
 
 enum State {
@@ -387,13 +663,15 @@ struct Input {
     target: Target,
     state: State,
     failures: u32,
+    /// The same sound captured anew, on its way.
+    fresh: Option<mpsc::Receiver<windows::core::Result<Box<Stream>>>>,
     /// For the sound of a whole output, once it is open.
     correction: Option<VolumeCorrection>,
 }
 
 impl Input {
     fn new(source: Source, target: Target) -> Self {
-        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0, correction: None }
+        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0, fresh: None, correction: None }
     }
 
     /// Takes the next step towards being open. Never waits.
@@ -423,17 +701,36 @@ impl Input {
         }
     }
 
+    /// Puts the sound captured anew in place of the old one, once it is there. Until then nothing is lost.
+    fn renew(&mut self) -> bool {
+        let Some(answer) = &self.fresh else { return false };
+        let result = answer.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        self.fresh = None;
+        // If it could not be opened, the old one goes on.
+        let (Ok(Ok(mut stream)), State::Open(old)) = (result, &mut self.state) else { return false };
+        stream.timeline.continue_from(&mut old.timeline);
+        *old = stream;
+        true
+    }
+
     fn failed(&mut self, time: Ticks, error: &windows::core::Error, events: &dyn EngineEvents) {
         self.failures += 1;
         let wait = (TICKS_PER_SEC << self.failures.min(8)).min(LONGEST_RETRY);
         self.state = State::Closed { retry_at: time + wait };
+        if self.source == Source::VoiceOutput {
+            // The voices are recorded all the same.
+            return;
+        }
         let mut reason = match self.source {
             Source::System => format!("no sound from the PC: {error}"),
             Source::Game if self.target == Target::System => {
                 format!("no sound for the game track: {error}")
             }
             Source::Game => format!("no sound from the game alone: {error}"),
-            Source::Voice => format!("no sound from the voice program: {error}"),
+            Source::Voice | Source::VoiceOutput => format!("no sound from the voice program: {error}"),
             Source::Music => format!("no sound from the music program: {error}"),
             Source::Microphone => format!("no sound from the microphone: {error}"),
         };
@@ -449,22 +746,30 @@ impl Input {
         events.emit(Event::DeviceLost { module: "audio", reason });
     }
 
-    fn read(&mut self, clock: &Clock, gain: f32, lowered: &Mutex<Vec<String>>) {
+    fn read(&mut self, clock: &Clock, gain: f32, late: i64, outputs: &Outputs) {
         let State::Open(stream) = &mut self.state else {
             self.correction = None;
             return;
         };
-        if stream.read(clock, gain).is_err() {
+        let own_late = if !matches!(self.target, Target::System | Target::Microphone(_)) { late } else { 0 };
+        if stream.read(clock, gain, own_late).is_err() {
             self.state = State::Closed { retry_at: 0 };
             return;
         }
         if let Some(volume) = stream.volume() {
             let correction = self.correction.get_or_insert_with(|| {
-                let known = lowered.lock().unwrap_or_else(|e| e.into_inner());
-                VolumeCorrection::new(stream.device.as_ref().is_some_and(|d| known.contains(d)))
+                let outputs = outputs.lock().unwrap_or_else(|e| e.into_inner());
+                let known = stream.device.as_ref().and_then(|d| outputs.get(d)).copied();
+                VolumeCorrection::new(known.unwrap_or_default(), late)
             });
             correction.note(clock.frame_at(now()) as i64, volume);
         }
+    }
+
+    /// Grows when its sound may have moved.
+    fn signs(&self) -> u32 {
+        let jumps = if let State::Open(stream) = &self.state { stream.timeline.jumps().0 } else { 0 };
+        jumps + self.correction.as_ref().map_or(0, VolumeCorrection::changes)
     }
 
     fn block(&self, start: i64) -> Option<Vec<Frame>> {
@@ -482,8 +787,10 @@ fn open_apart(target: Target) -> mpsc::Receiver<windows::core::Result<Box<Stream
     let open = move || {
         let _com = Com::start();
         let result = match target {
-            Target::Process(pid) => stream::enumerator().and_then(|d| Stream::process(&d, pid)),
+            Target::Process(pid) => stream::enumerator().and_then(|d| Stream::process(&d, pid, false)),
+            Target::AllBut(pid) => stream::enumerator().and_then(|d| Stream::process(&d, pid, true)),
             Target::System => stream::enumerator().and_then(|d| Stream::system(&d)),
+            Target::Output(id) => stream::enumerator().and_then(|d| Stream::output(&d, &id)),
             Target::Microphone(name) => stream::enumerator().and_then(|d| Stream::microphone(&d, name.as_deref())),
         };
         // If the session has ended in the meantime, this gives the stream back and it closes here.
@@ -491,6 +798,26 @@ fn open_apart(target: Target) -> mpsc::Receiver<windows::core::Result<Box<Stream
     };
     // If the thread does not start, `answer` is dropped and the receiver notices.
     let _ = std::thread::Builder::new().name("audio-open".into()).spawn(open);
+    answered
+}
+
+/// Finds the running programs, and where they play if a chat program is among them. On a thread of its own, which then
+/// ends: Windows can take longer to answer than the audio thread may be away. The next look makes up for a failed one.
+fn look_apart(apps: Vec<String>) -> mpsc::Receiver<Look> {
+    let (answer, answered) = mpsc::sync_channel(1);
+    let look = move || {
+        let _com = Com::start();
+        let processes = processes();
+        let roots = tree_roots(&processes, &apps);
+        let (playing, voice_output) = if roots.is_empty() {
+            Default::default()
+        } else {
+            let Ok(sounds) = stream::enumerator().and_then(|d| stream::sounds(&d)) else { return };
+            (voices::playing(&processes, &roots, &sounds), voices::output_of(&processes, &roots, &sounds))
+        };
+        let _ = answer.send(Look { processes, playing, voice_output });
+    };
+    let _ = std::thread::Builder::new().name("audio-look".into()).spawn(look);
     answered
 }
 
@@ -711,7 +1038,7 @@ pub fn memory_steps(devices: bool, step: &mut dyn FnMut(&str)) -> Result<()> {
             for _ in 0..50 {
                 std::thread::park_timeout(WAKE_EVERY);
                 for stream in &mut open {
-                    let _ = stream.read(&clock, 0.0);
+                    let _ = stream.read(&clock, 0.0, 0);
                 }
                 while clock.take_block(now(), LATENCY).is_some() {}
             }

@@ -16,16 +16,20 @@ use clip_shared::{paths, ExportJob, ExportSize, Library, NewClip, Settings};
 use crate::export::Exporter;
 use crate::hub::{Failure, Hub};
 use crate::log;
+use crate::update::Updater;
 
 /// How long the replay can still be saved after the game closes.
 const KEEP_AFTER_STOP: Duration = Duration::from_secs(180);
+/// How long another game must stay in use before it is recorded instead. Its session empties the replay, and a player
+/// who only looks at another game wants to find the replay of the first one.
+const CHANGE_GAME_AFTER: Duration = Duration::from_secs(10);
 /// Waits before trying again when recording cannot start.
 const RETRY: [Duration; 4] =
     [Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
 /// A session this long worked, so the next failure starts from the shortest wait.
 const HEALTHY: Duration = Duration::from_secs(60);
 /// Sound arrives a little after its picture, so a save waits for the sound of the moment the key was pressed.
-const AUDIO_DELAY: Duration = Duration::from_millis(200);
+const AUDIO_DELAY: Duration = Duration::from_millis(250);
 /// Frames can be lost every second for hours. The log must stay readable.
 const LOG_DROPS_EVERY: Duration = Duration::from_secs(10);
 /// After a session, how long to wait before giving its memory back: another one often starts at once.
@@ -34,6 +38,22 @@ const GIVE_BACK_AFTER: Duration = Duration::from_secs(5);
 const SETTLED_AFTER: Duration = Duration::from_secs(10);
 /// How long a deleted clip can be brought back.
 const UNDO_DELETE: Duration = Duration::from_secs(600);
+
+/// When to look for a new version of the app, and when to try again.
+#[derive(Debug, Clone, Copy)]
+pub struct UpdateTimes {
+    /// After the start, or after the player turned updates on. The PC has better things to do right after it starts.
+    pub first: Duration,
+    pub every: Duration,
+    /// When somebody is playing, or something would be lost.
+    pub busy: Duration,
+}
+
+const UPDATE_TIMES: UpdateTimes = UpdateTimes {
+    first: Duration::from_secs(120),
+    every: Duration::from_secs(6 * 3600),
+    busy: Duration::from_secs(60),
+};
 
 pub enum Message {
     Command(Command),
@@ -56,6 +76,8 @@ pub enum Message {
     WriteFailed(Failure),
     /// Windows that opened need the current state.
     WindowConnected,
+    /// A new version of the app was downloaded.
+    UpdateReady,
 }
 
 type NewReplay = Box<dyn Fn(&Path) -> Result<Box<dyn ReplayStore>>>;
@@ -73,6 +95,7 @@ pub struct Modules {
     /// Puts a file on the clipboard. Can wait, so it runs on its own thread.
     pub copy_file: CopyFile,
     pub exporter: Arc<dyn Exporter>,
+    pub updater: Arc<dyn Updater>,
     /// What the video module says about itself, for the log.
     pub diagnostics: fn() -> String,
     /// The name used in `AutoClips::set_up_games`, for a game whose settings must change to have automatic clips.
@@ -90,6 +113,7 @@ pub trait Outside {
     /// Called at the start and whenever the settings change.
     fn apply(&mut self, settings: &Settings);
     fn open_window(&mut self, target: &OpenTarget) -> Result<()>;
+    fn window_is_open(&self) -> bool;
 }
 
 /// Where the engine keeps its files.
@@ -156,6 +180,9 @@ pub struct Engine<O: Outside> {
     hub: Hub,
     tx: Sender<Message>,
     game: Option<GameInfo>,
+    /// Another game that is in use while `game` is still being recorded, and when to record it instead.
+    next_game: Option<(GameInfo, Instant)>,
+    change_game_after: Duration,
     session: Option<Session>,
     /// Format and game of the replay still in the hub, also after its session ended.
     saved_info: Option<(StreamInfo, String)>,
@@ -177,6 +204,10 @@ pub struct Engine<O: Outside> {
     to_set_up: Vec<(&'static str, String)>,
     /// Deletes old automatic clips.
     cleaning: Option<JoinHandle<()>>,
+    update_times: UpdateTimes,
+    /// When to look for a new version, or to install the one that is ready. Never while updates are off.
+    update_at: Option<Instant>,
+    update_ready: bool,
     /// Number of the last session that was started.
     sessions: u64,
     /// Frames lost by the sessions that ended.
@@ -208,6 +239,8 @@ impl<O: Outside> Engine<O> {
             hub,
             tx,
             game: None,
+            next_game: None,
+            change_game_after: CHANGE_GAME_AFTER,
             session: None,
             saved_info: None,
             recording: None,
@@ -222,10 +255,25 @@ impl<O: Outside> Engine<O> {
             copying: None,
             to_set_up: Vec::new(),
             cleaning: None,
+            update_times: UPDATE_TIMES,
+            update_at: None,
+            update_ready: false,
             sessions: 0,
             dropped_before: 0,
             last_status: Status::default(),
         })
+    }
+
+    /// Another wait before a new game takes the place of the one being recorded. For the tests.
+    pub fn change_game_after(mut self, wait: Duration) -> Self {
+        self.change_game_after = wait;
+        self
+    }
+
+    /// Other times for the updates. For the tests.
+    pub fn update_times(mut self, times: UpdateTimes) -> Self {
+        self.update_times = times;
+        self
     }
 
     /// Runs until `Command::Quit` or until every sender is gone.
@@ -235,10 +283,12 @@ impl<O: Outside> Engine<O> {
         self.recover();
         self.clean();
         self.update();
+        self.plan_updates();
         loop {
             // Sleeps for as long as nothing happens, so an idle engine uses no CPU.
-            let waits = [self.retry_at, self.forget_at, self.give_back_at];
-            let next = waits.into_iter().flatten().chain(self.to_save.iter().map(|s| s.at)).min();
+            let waits = [self.retry_at, self.forget_at, self.give_back_at, self.update_at];
+            let next_game = self.next_game.as_ref().map(|(_, at)| *at);
+            let next = waits.into_iter().flatten().chain(next_game).chain(self.to_save.iter().map(|s| s.at)).min();
             let message = match next {
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -282,6 +332,9 @@ impl<O: Outside> Engine<O> {
     fn deadline(&mut self) {
         let now = Instant::now();
         self.save_until(now);
+        if self.next_game.as_ref().is_some_and(|(_, at)| *at <= now) {
+            self.take_next_game();
+        }
         if self.retry_at.is_some_and(|t| t <= now) {
             self.retry_at = None;
             self.update();
@@ -296,6 +349,9 @@ impl<O: Outside> Engine<O> {
             self.give_back_at = None;
             (self.modules.give_back)();
         }
+        if self.update_at.is_some_and(|t| t <= now) {
+            self.update_app();
+        }
     }
 
     fn handle(&mut self, message: Message) {
@@ -305,26 +361,16 @@ impl<O: Outside> Engine<O> {
         }
         match message {
             Message::Command(c) => self.command(c),
-            Message::Game(None) if self.game.is_none() => {}
-            Message::Game(game) => {
-                log::write(&format!("game: {}", game.as_ref().map_or("none", |g| &g.name)));
-                self.game = game.clone();
-                self.failures = 0;
-                self.retry_at = None;
-                self.update();
-                self.emit(&Event::GameChanged(game.clone()));
-                if let Some((id, game)) = game.and_then(|g| Some(((self.modules.needs_setup)(&g)?, g))) {
-                    if self.to_set_up.iter().all(|(known, _)| *known != id) {
-                        self.to_set_up.push((id, game.name));
-                        self.ask_setup(self.to_set_up.len() - 1);
-                    }
-                }
-            }
+            Message::Game(game) => self.game_in_use(game),
             // Said by a session that was replaced in the meantime.
             Message::Module(session, _) if session != self.sessions || self.session.is_none() => {}
             Message::Module(_, Event::SourceClosed) => {
-                // The game watcher looks once a second and will say the same.
-                self.handle(Message::Game(None));
+                if self.next_game.is_some() {
+                    self.take_next_game();
+                } else if self.game.is_some() {
+                    // The game watcher looks once a second and will say the same.
+                    self.change_game(None);
+                }
             }
             Message::Module(_, Event::FramesDropped { total }) => {
                 if let Some(s) = &mut self.session {
@@ -397,6 +443,12 @@ impl<O: Outside> Engine<O> {
                 self.send_status(true);
                 (0..self.to_set_up.len()).for_each(|i| self.ask_setup(i));
             }
+            Message::UpdateReady => {
+                self.update_ready = true;
+                if self.settings.auto_update {
+                    self.update_at = Some(Instant::now());
+                }
+            }
         }
     }
 
@@ -419,6 +471,10 @@ impl<O: Outside> Engine<O> {
             }
             Command::ToggleRecording => {
                 let starting = self.recording.is_none();
+                if starting {
+                    // What the player sees now is what they want to record.
+                    self.take_next_game();
+                }
                 if self.recording.is_some() {
                     self.recording_off();
                 } else {
@@ -447,6 +503,7 @@ impl<O: Outside> Engine<O> {
                 self.retry_at = None;
                 self.update();
                 self.purge();
+                self.plan_updates();
             }
             Command::GetStatus => self.send_status(true),
             Command::CopyLastClip => match self.library.latest() {
@@ -466,6 +523,50 @@ impl<O: Outside> Engine<O> {
             // For who keeps the list of windows.
             Command::Listen => {}
             Command::Quit => unreachable!("handled by run"),
+        }
+    }
+
+    // --- Game ---
+
+    /// The game watcher says which game is in use. The one before can still be open.
+    fn game_in_use(&mut self, game: Option<GameInfo>) {
+        let same = |a: &GameInfo, b: &GameInfo| (a.window, a.pid) == (b.window, b.pid);
+        match (&self.game, game) {
+            (None, None) => {}
+            (Some(now), Some(new)) if self.next_game.is_some() && same(now, &new) => {
+                log::write(&format!("game: back to {}", new.name));
+                self.next_game = None;
+            }
+            // The other game closed. If this one did too, the capture says so.
+            (Some(_), None) if self.next_game.is_some() => self.next_game = None,
+            // A new window of the same program takes the place of the old one.
+            (Some(now), Some(new)) if self.session.is_some() && now.pid != new.pid => {
+                log::write(&format!("game: {} too, recorded if it stays", new.name));
+                self.next_game = Some((new, Instant::now() + self.change_game_after));
+            }
+            (_, game) => self.change_game(game),
+        }
+    }
+
+    fn take_next_game(&mut self) {
+        if let Some((game, _)) = self.next_game.take() {
+            self.change_game(Some(game));
+        }
+    }
+
+    fn change_game(&mut self, game: Option<GameInfo>) {
+        log::write(&format!("game: {}", game.as_ref().map_or("none", |g| &g.name)));
+        self.next_game = None;
+        self.game = game.clone();
+        self.failures = 0;
+        self.retry_at = None;
+        self.update();
+        self.emit(&Event::GameChanged(game.clone()));
+        if let Some((id, game)) = game.and_then(|g| Some(((self.modules.needs_setup)(&g)?, g))) {
+            if self.to_set_up.iter().all(|(known, _)| *known != id) {
+                self.to_set_up.push((id, game.name));
+                self.ask_setup(self.to_set_up.len() - 1);
+            }
         }
     }
 
@@ -801,6 +902,50 @@ impl<O: Outside> Engine<O> {
         if let Err(e) = self.library.purge(UNDO_DELETE) {
             log::write(&format!("purge: {e}"));
         }
+    }
+
+    // --- New versions of the app ---
+
+    fn plan_updates(&mut self) {
+        if !self.settings.auto_update {
+            self.update_at = None;
+        } else if self.update_at.is_none() {
+            self.update_at = Some(Instant::now() + self.update_times.first);
+        }
+    }
+
+    /// Looks for a new version, or installs the one that is ready. The installer closes this program and starts the new
+    /// one, so it must not take anything away from the player.
+    fn update_app(&mut self) {
+        let free = if self.update_ready { self.nothing_to_lose() } else { self.game.is_none() };
+        if !free {
+            self.update_at = Some(Instant::now() + self.update_times.busy);
+            return;
+        }
+        self.update_at = Some(Instant::now() + self.update_times.every);
+        let ready = std::mem::take(&mut self.update_ready);
+        let (updater, tx) = (self.modules.updater.clone(), self.tx.clone());
+        let started = std::thread::Builder::new().name("update".into()).spawn(move || {
+            if ready {
+                updater.install(false);
+            } else if updater.check() {
+                let _ = tx.send(Message::UpdateReady);
+            }
+        });
+        if let Err(e) = started {
+            log::write(&format!("update: {e}"));
+        }
+    }
+
+    /// The replay can still be saved for a while after a game, so that time counts too.
+    fn nothing_to_lose(&self) -> bool {
+        self.game.is_none()
+            && self.session.is_none()
+            && self.saved_info.is_none()
+            && self.recording.is_none()
+            && self.to_save.is_empty()
+            && self.saving.iter().all(JoinHandle::is_finished)
+            && !self.outside.window_is_open()
     }
 
     // --- Status ---

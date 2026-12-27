@@ -33,6 +33,7 @@ use super::pipeline::tuning;
 use super::signal::now;
 use super::{explain, WinResult};
 use crate::geometry::{client_crop, is_usable, Rect};
+use crate::stats::Front;
 
 /// How long a capture that has just been opened may take to give its first picture.
 const FIRST_PICTURE: Ticks = TICKS_PER_SEC;
@@ -141,6 +142,11 @@ impl Capture {
     /// False while the recorded window is behind another or minimised. Then Windows may give no new pictures.
     pub fn in_front(&self) -> bool {
         self.window.is_none_or(device::is_foreground)
+    }
+
+    /// Whose window is in front, for the log.
+    pub fn front(&self) -> Front {
+        device::front(self.window)
     }
 
     /// Pictures skipped because of an error, and the last error. Empty if there were none.

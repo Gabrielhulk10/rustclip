@@ -8,25 +8,29 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clip_core::{AudioTrack, Command, Event, OpenTarget, SaveOrigin};
-use clip_shared::{paths, Client, ExportProgress, Library, NewClip, Settings, APP_NAME};
+use clip_shared::{paths, Client, ExportProgress, Library, NewClip, ServerProcess, Settings, APP_NAME};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
 
 use crate::list::{select, Query};
 use crate::preferences::{self, Choices};
 use crate::preview::{self, Part, Preview};
 use crate::thumbs::{Loader, Picture};
-use crate::{export, format, windows_api, Anteprima, Clip, Finestra, Preferenze, Segnalibro, Taglio};
+use crate::{export, format, montage_page, windows_api, Anteprima, Clip, Finestra, Preferenze, Segnalibro, Taglio};
 
 /// Set by `dal-vivo.ps1`: sample clips, no files, no engine.
 const SAMPLES: &str = "CIAK_ESEMPI";
+/// Enough for the editor to be drawn once. On a busy PC it can take longer.
+const LAYOUT: Duration = Duration::from_millis(50);
+/// A little more than the pause after which the player rests.
+const RESTING: Duration = Duration::from_secs(31);
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
 }
 
 /// Runs `f` on the window's thread, from any other.
-fn on_window(f: impl FnOnce(&App) + Send + 'static) {
+pub fn on_window(f: impl FnOnce(&App) + Send + 'static) {
     // Fails only when the window is already closing.
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(app) = APP.with_borrow(Clone::clone) {
@@ -56,9 +60,9 @@ enum Question {
 pub struct App {
     window: slint::Weak<Finestra>,
     /// `None` with the sample clips.
-    library: Option<Library>,
-    clips: RefCell<Vec<Clip>>,
-    records: RefCell<HashMap<i32, clip_shared::Clip>>,
+    pub library: Option<Library>,
+    pub clips: RefCell<Vec<Clip>>,
+    pub records: RefCell<HashMap<i32, clip_shared::Clip>>,
     /// Saved while the window is open: marked as new.
     new: RefCell<HashSet<PathBuf>>,
     deleted: RefCell<Option<(Clip, f32)>>,
@@ -66,6 +70,10 @@ pub struct App {
     choices: RefCell<Choices>,
     saving: Timer,
     client: RefCell<Option<Client>>,
+    /// The program behind `client`.
+    engine: RefCell<Option<ServerProcess>>,
+    /// The engine was closed while an export was running: the window follows it at the end.
+    leaving: Cell<bool>,
     connecting: Timer,
     loader: RefCell<Option<Loader>>,
     /// Files without a picture, so that they are not tried again.
@@ -73,12 +81,18 @@ pub struct App {
     in_view: Cell<(i32, i32)>,
     export: RefCell<Option<Export>>,
     /// The clip open in the editor.
-    preview: RefCell<Option<Preview>>,
+    pub preview: RefCell<Option<Preview>>,
+    /// The clip to show as soon as the editor has a size, with its number.
+    to_show: Cell<Option<(i32, u32)>>,
     /// Grows with every clip opened: what was meant for the ones before is thrown away.
-    preview_number: Cell<u32>,
+    pub preview_number: Cell<u32>,
     /// Audio tracks of the clip in the editor.
     tracks: RefCell<Vec<AudioTrack>>,
     volumes_waiting: Timer,
+    resizing: Timer,
+    /// Starts again at every picture.
+    resting: Timer,
+    pub montage: montage_page::Page,
     /// The first one is on screen.
     questions: RefCell<VecDeque<Question>>,
     /// Games already asked about since the window opened: the engine may repeat itself.
@@ -119,20 +133,27 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
         choices: RefCell::default(),
         saving: Timer::default(),
         client: RefCell::default(),
+        engine: RefCell::default(),
+        leaving: Cell::default(),
         connecting: Timer::default(),
         loader: RefCell::default(),
         no_picture: RefCell::default(),
         in_view: Cell::new((0, 12)),
         export: RefCell::default(),
         preview: RefCell::default(),
+        to_show: Cell::default(),
         preview_number: Cell::default(),
         tracks: RefCell::default(),
         volumes_waiting: Timer::default(),
+        resizing: Timer::default(),
+        resting: Timer::default(),
+        montage: Default::default(),
         questions: RefCell::default(),
         asked: RefCell::default(),
     });
     APP.set(Some(app.clone()));
     connect_callbacks(window, &app, samples);
+    montage_page::connect(window, &app);
 
     window.set_esempi(samples);
     if samples {
@@ -276,18 +297,29 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
         };
     }
     editor!(on_apri, |app, id| app.open_preview(id));
+    editor!(on_palco_cambiato, |app| {
+        app.show_waiting();
+        // A montage prepares everything again at each size: wait until the window stays still.
+        app.resizing.start(TimerMode::SingleShot, Duration::from_millis(200), || {
+            on_window(|app| {
+                if let Some(size) = app.window().and_then(|w| App::preview_size(&w)) {
+                    app.with_player(|p| p.set_size(size));
+                }
+            });
+        });
+    });
     editor!(on_chiudi, |app| app.close_preview());
     editor!(on_riproduci, |app, on| app.with_player(|p| if on { p.play() } else { p.pause() }));
     editor!(on_vai, |app, at| app.with_player(|p| p.seek(preview::ticks(at))));
     editor!(on_fino_a, |app, at| app.with_player(|p| p.set_end(Some(preview::ticks(at)))));
     editor!(on_aggiungi_segnalibro, |app, at| app.add_bookmark(at));
     editor!(on_togli_segnalibro, |app, id| app.remove_bookmark(id));
-    editor!(on_volumi, |app, game, microphone| {
+    editor!(on_volumi, |app, chosen| {
         let weak = Rc::downgrade(&app);
         // Every change opens the sound again: wait until the slider rests.
         app.volumes_waiting.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
             if let Some(app) = weak.upgrade() {
-                let volumes = export::volumes(&app.tracks.borrow(), game, microphone);
+                let volumes = export::volumes(&app.tracks.borrow(), &chosen);
                 app.with_player(|p| p.set_volumes(&volumes));
             }
         });
@@ -295,17 +327,17 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
 }
 
 impl App {
-    fn window(&self) -> Option<Finestra> {
+    pub fn window(&self) -> Option<Finestra> {
         self.window.upgrade()
     }
 
-    fn say(&self, text: &str) {
+    pub fn say(&self, text: &str) {
         if let Some(w) = self.window() {
             w.invoke_avvisa(text.into());
         }
     }
 
-    fn handle(&self) -> isize {
+    pub fn handle(&self) -> isize {
         let Some(w) = self.window() else { return 0 };
         let window = w.window().window_handle();
         match window.window_handle().map(|h| h.as_raw()) {
@@ -524,7 +556,7 @@ impl App {
             self.no_picture.borrow_mut().insert(id);
             return;
         };
-        let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&p.rgba, p.width, p.height));
+        let image = Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(&p.rgb, p.width, p.height));
         self.edit(id, |c| c.anteprima = image.clone());
         let Some(shown) = self.window().map(|w| w.get_elenco()) else { return };
         if let Some((i, mut clip)) = shown.iter().enumerate().find(|(_, c)| c.id == id) {
@@ -542,12 +574,39 @@ impl App {
         let page = w.global::<Anteprima>();
         let picture = self.clips.borrow().iter().find(|c| c.id == id).map(|c| c.anteprima.clone());
         page.set_pellicola(ModelRc::new(VecModel::from(vec![picture.unwrap_or_default(); preview::STRIP])));
-        // About the space that the editor gives to the video. Bigger pictures would only cost time and memory.
-        let window = w.window().size();
-        let size = ((window.width * 7 / 10).clamp(640, 1280), (window.height * 6 / 10).clamp(360, 720));
+        self.with_path(id, |path| self.show_bookmarks(id, path));
+        // The editor is not laid out yet, and only then the size of the picture is known.
         let number = self.preview_number.get();
+        slint::Timer::single_shot(LAYOUT, move || {
+            on_window(move |app| {
+                app.to_show.set(Some((id, number)));
+                app.show_waiting();
+            });
+        });
+    }
+
+    /// Without the size of the editor the picture would be small, and coarse once enlarged.
+    fn show_waiting(&self) {
+        let Some(w) = self.window() else { return };
+        let Some(size) = Self::preview_size(&w) else { return };
+        if let Some((id, number)) = self.to_show.take() {
+            self.start_preview(id, number, size);
+        }
+    }
+
+    /// As many pixels as the screen shows: fewer look coarse when enlarged, more only cost time and memory.
+    /// `None` while the editor is not laid out yet.
+    pub fn preview_size(w: &Finestra) -> Option<(u32, u32)> {
+        let page = w.global::<Anteprima>();
+        let pixels = |length: f32| Some((length * w.window().scale_factor()).round() as u32).filter(|n| *n > 0);
+        Some((pixels(page.get_palco_largo())?.clamp(640, 2560), pixels(page.get_palco_alto())?.clamp(360, 1440)))
+    }
+
+    fn start_preview(&self, id: i32, number: u32, size: (u32, u32)) {
+        if self.preview_number.get() != number {
+            return;
+        }
         self.with_path(id, |path| {
-            self.show_bookmarks(id, path);
             let part = move |part| on_window(move |app| app.preview_part(number, part));
             *self.preview.borrow_mut() = Some(Preview::open(path, size, part));
         });
@@ -584,30 +643,51 @@ impl App {
         self.change_bookmarks(|l, _| l.remove_bookmark(id.into()));
     }
 
-    fn close_preview(&self) {
+    pub fn close_preview(&self) {
         self.preview_number.set(self.preview_number.get() + 1);
         self.volumes_waiting.stop();
         self.preview.take();
+        self.montage.close();
         self.tracks.borrow_mut().clear();
         let Some(w) = self.window() else { return };
         let page = w.global::<Anteprima>();
         page.set_attiva(false);
         page.set_in_corso(false);
         page.set_microfono(true);
+        page.set_voci(false);
+        page.set_voci_silenziose(false);
+        page.set_tracce_separate(true);
         page.set_fotogramma(Image::default());
         page.set_pellicola(ModelRc::default());
         page.set_segnalibri(ModelRc::default());
         page.set_onda_gioco(ModelRc::default());
         page.set_onda_microfono(ModelRc::default());
+        page.set_onda_voci(ModelRc::default());
     }
 
-    fn with_player(&self, f: impl FnOnce(&clip_media::Player)) {
+    pub fn with_player(&self, f: impl FnOnce(&clip_media::Player)) {
         if let Some(player) = self.preview.borrow().as_ref().and_then(Preview::player) {
             f(player);
         }
     }
 
-    fn preview_part(&self, number: u32, part: Part) {
+    /// The player closes itself during a long pause, but what it frees stays with the program until someone asks.
+    fn give_back_at_rest(&self) {
+        self.resting.start(TimerMode::SingleShot, RESTING, || {
+            on_window(|app| {
+                let mut rests = None;
+                app.with_player(|p| rests = Some(p.is_resting()));
+                match rests {
+                    Some(true) => windows_api::give_back(),
+                    // Something else was asked in the meantime, such as a volume.
+                    Some(false) => app.give_back_at_rest(),
+                    None => {}
+                }
+            });
+        });
+    }
+
+    pub fn preview_part(&self, number: u32, part: Part) {
         let Some(w) = self.window().filter(|_| number == self.preview_number.get()) else { return };
         let page = w.global::<Anteprima>();
         match part {
@@ -616,6 +696,7 @@ impl App {
                 let Some((at, pixels)) = picture else { return };
                 page.set_fotogramma(Image::from_rgb8(pixels));
                 page.set_attiva(true);
+                self.give_back_at_rest();
                 // When paused, the person is moving it and is ahead of the pictures.
                 if page.get_in_corso() {
                     page.set_testa(at);
@@ -626,15 +707,25 @@ impl App {
                 eprintln!("preview: {reason}");
                 page.set_in_corso(false);
                 page.set_attiva(false);
+                if self.montage.is_open() {
+                    self.say("L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora");
+                }
             }
             Part::Tracks(tracks) => {
                 page.set_microfono(preview::position(&tracks, AudioTrack::Microphone).is_some());
+                page.set_voci(preview::position(&tracks, AudioTrack::Voice).is_some());
+                page.set_tracce_separate(tracks.len() > 1);
                 *self.tracks.borrow_mut() = tracks;
             }
             Part::Strip(i, pixels) => page.get_pellicola().set_row_data(i, Image::from_rgb8(pixels)),
             Part::Wave(kind, wave) => {
+                let silent = preview::is_silent(&wave);
                 let wave = ModelRc::new(VecModel::from(wave));
                 match kind {
+                    AudioTrack::Voice => {
+                        page.set_onda_voci(wave);
+                        page.set_voci_silenziose(silent);
+                    }
                     AudioTrack::Microphone => page.set_onda_microfono(wave),
                     _ => page.set_onda_gioco(wave),
                 }
@@ -829,6 +920,8 @@ impl App {
             w.set_motore_spento(client.is_none());
         }
         if let Some(client) = &client {
+            self.leaving.set(false);
+            *self.engine.borrow_mut() = client.server();
             let _ = client.send(&Command::GetStatus);
         }
         *self.client.borrow_mut() = client;
@@ -859,12 +952,41 @@ impl App {
         }
     }
 
+    /// "Esci" in the icon's menu closes Ciak, window included. After a crash the window stays, with its button to start
+    /// the engine again.
+    fn follow_engine(&self) {
+        let Some(engine) = self.engine.take() else { return };
+        // The pipe closes a little before the program ends.
+        std::thread::spawn(move || {
+            if engine.quit(Duration::from_secs(10)) {
+                on_window(App::leave);
+            }
+        });
+    }
+
+    fn leave(&self) {
+        // Started again in the meantime.
+        if self.client.borrow().is_some() {
+            return;
+        }
+        if self.export.borrow().as_ref().is_some_and(|e| !e.finished) {
+            self.leaving.set(true);
+            return self.say("Ciak è spento: la finestra si chiude quando l'esportazione è finita");
+        }
+        // What is open there is not saved anywhere.
+        if self.preview.borrow().is_some() || self.montage.is_open() {
+            return self.say("Ciak è spento: chiudi tu la finestra quando hai finito qui");
+        }
+        let _ = slint::quit_event_loop();
+    }
+
     fn event(&self, event: Option<Event>) {
         let Some(w) = self.window() else { return };
         match event {
             None => {
                 *self.client.borrow_mut() = None;
                 w.set_motore_spento(true);
+                self.follow_engine();
             }
             Some(Event::Status(status)) => {
                 w.set_replay_attivo(status.replay_on);
@@ -958,24 +1080,73 @@ impl App {
         let Some(program) = program("clip-export.exe") else {
             return self.say("L'esportazione non è ancora installata: manca clip-export.exe");
         };
-        let dir = if cut.copia {
+        let output = self.output(&record, cut.id, cut.copia, "taglio");
+        let limit = self.settings.borrow().discord_limit_mb;
+        let seconds = record.duration.as_secs_f32();
+        let job = export::job(cut, &self.montage.tracks(cut.id).unwrap_or_else(|| self.tracks.borrow().clone()), record.path, format::megabytes(record.bytes), seconds, limit, output);
+        let length = Duration::from_secs_f32((cut.fine - cut.inizio).max(0.0));
+        self.run_export(&w, &program, &job, &job.output, (cut.id, cut.copia, length));
+    }
+
+    /// Where the result goes: next to the clip, or among the copies.
+    fn output(&self, record: &clip_shared::Clip, id: i32, copy: bool, kind: &str) -> PathBuf {
+        let dir = if copy {
             paths::data_dir().join("copie")
         } else {
             record.path.parent().map_or_else(paths::default_clips_dir, Path::to_path_buf)
         };
-        let title = self.clips.borrow().iter().find(|c| c.id == cut.id).map(|c| c.titolo.to_string());
-        let output = export::free_name(&dir, &format!("{} (taglio)", title.unwrap_or(record.title)));
-        let limit = self.settings.borrow().discord_limit_mb;
-        let seconds = record.duration.as_secs_f32();
-        let job = export::job(cut, &self.tracks.borrow(), record.path, format::megabytes(record.bytes), seconds, limit, output);
-        let length = Duration::from_secs_f32((cut.fine - cut.inizio).max(0.0));
-        match export::start(&program, &job, |progress| on_window(move |app| app.export_progress(progress))) {
+        let title = self.clips.borrow().iter().find(|c| c.id == id).map(|c| c.titolo.to_string());
+        export::free_name(&dir, &format!("{} ({kind})", title.unwrap_or_else(|| record.title.clone())))
+    }
+
+    fn run_export(
+        &self,
+        w: &Finestra,
+        program: &Path,
+        job: &impl serde::Serialize,
+        output: &Path,
+        (id, copy, length): (i32, bool, Duration),
+    ) {
+        match export::start(program, job, output, |progress| on_window(move |app| app.export_progress(progress))) {
             Ok(child) => {
-                *self.export.borrow_mut() = Some(Export { child, id: cut.id, copy: cut.copia, length, finished: false });
+                *self.export.borrow_mut() = Some(Export { child, id, copy, length, finished: false });
                 w.set_esportazione(0);
             }
             Err(e) => self.say(&format!("Esportazione non riuscita: {e}")),
         }
+    }
+
+    /// The montage on screen. `profile` as in `Taglio`.
+    pub fn export_montage(&self, profile: i32, copy: bool) {
+        let Some((id, edit, volumes)) = self.montage.current() else { return };
+        let (Some(w), Some(record)) = (self.window(), self.records.borrow().get(&id).cloned()) else { return };
+        if edit.is_plain() {
+            // This way the picture can be copied as it is.
+            let Some(part) = edit.parts.first() else { return };
+            return self.start_export(&Taglio {
+                id: part.source.clip,
+                inizio: part.start as f32 / 1000.0,
+                fine: part.end as f32 / 1000.0,
+                profilo: profile,
+                copia: copy,
+                volumi: volumes,
+            });
+        }
+        if self.export.borrow().is_some() {
+            return;
+        }
+        if let Some(gone) = edit.parts.iter().find(|p| !p.source.path.is_file()) {
+            return self.say(&format!("“{}” non c'è più sul disco: togli quel pezzo", gone.source.name));
+        }
+        if edit.music.as_ref().is_some_and(|s| !s.music.path.is_file()) {
+            return self.say("La musica non c'è più sul disco: cambiala o toglila");
+        }
+        let Some(program) = program("clip-export.exe") else {
+            return self.say("L'esportazione non è ancora installata: manca clip-export.exe");
+        };
+        let output = self.output(&record, id, copy, "montaggio");
+        let job = edit.job(profile, self.settings.borrow().discord_limit_mb, &volumes, output, copy);
+        self.run_export(&w, &program, &job, &job.output, (id, copy, Duration::from_millis(edit.length())));
     }
 
     fn export_progress(&self, progress: Option<ExportProgress>) {
@@ -993,16 +1164,21 @@ impl App {
             }
             Some(ExportProgress::Failed { reason }) => {
                 export.finished = true;
+                self.leaving.set(false);
                 self.say(&format!("Esportazione non riuscita: {reason}"));
             }
             None => {
                 if !export.finished {
+                    self.leaving.set(false);
                     self.say("Esportazione non riuscita: il programma si è chiuso");
                 }
                 if let Some(mut export) = current.take() {
                     let _ = export.child.wait();
                 }
                 w.set_esportazione(-1);
+                if self.leaving.get() {
+                    let _ = slint::quit_event_loop();
+                }
             }
         }
     }
@@ -1017,13 +1193,16 @@ impl App {
         }
         let source = self.records.borrow().get(&id).cloned();
         if let Some(r) = source {
+            // A montage can have another shape.
+            let (width, height, fps) =
+                clip_media::clip_info(&path).map_or((r.width, r.height, r.fps), |i| (i.width, i.height, i.fps));
             let clip = NewClip {
                 path: path.clone(),
                 game: r.game,
                 duration,
-                width: r.width,
-                height: r.height,
-                fps: r.fps,
+                width,
+                height,
+                fps,
                 origin: SaveOrigin::Interface,
             };
             if self.store(|l| l.add(&clip).map(drop)) {

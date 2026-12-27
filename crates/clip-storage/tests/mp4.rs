@@ -207,8 +207,8 @@ fn sound_stays_in_sync_through_holes_and_early_audio() {
     let check = |got: Vec<f64>, expected: &[f64]| {
         assert_eq!(got.len(), expected.len(), "{got:?}");
         for (g, e) in got.iter().zip(expected) {
-            // One AAC frame.
-            assert!((g - e).abs() < 0.03, "{got:?}");
+            // The beeps of the signal start with an AAC frame, and the file can start one before the first picture.
+            assert!((g - e).abs() < 0.043, "{got:?}");
         }
     };
     let audio = |p: &Packet| p.kind == PacketKind::Audio;
@@ -521,21 +521,40 @@ fn crash(name: &str, secs: i64, busy_blocks: usize) -> (TempDir, PathBuf, Vec<Pa
     let sent: Vec<Packet> = seconds(signal, secs).collect();
     let mut w = mp4_writer(&path, &synthetic::stream(&[AudioTrack::Mix, AudioTrack::Microphone])).unwrap();
     write(&mut w, sent.clone());
-    // The index of each two seconds is written after the disk has confirmed them, which can take a while.
     let part = path.with_extension("mp4.part");
-    let expected = (secs as usize - 1) / 2;
+    leave_partial(w, &part, (secs as usize - 1) / 2);
+    (dir, part, sent)
+}
+
+/// How many fragments are all there. The size of the data is the last thing written, after the index: a copy made
+/// meanwhile can have one without the other.
+fn complete_fragments(data: &[u8]) -> usize {
+    let (mut at, mut complete) = (0, 0);
+    while let Some(head) = data.get(at..at + 8) {
+        let size = u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+        if size < 8 || at + size > data.len() {
+            break;
+        }
+        complete += usize::from(&head[4..] == b"mdat");
+        at += size;
+    }
+    complete
+}
+
+/// Leaves the partial file as a crash would, with at least this many complete fragments.
+fn leave_partial(w: Box<dyn ClipWriter>, part: &Path, fragments: usize) {
+    // The index of each two seconds is written after the disk has confirmed them, which can take a while.
     let start = Instant::now();
     let left = loop {
-        let data = fs::read(&part).unwrap();
-        if data.windows(4).filter(|w| w == b"moof").count() >= expected {
+        let data = fs::read(part).unwrap();
+        if complete_fragments(&data) >= fragments {
             break data;
         }
         assert!(start.elapsed() < Duration::from_secs(60), "the disk confirms nothing");
         std::thread::sleep(Duration::from_millis(100));
     };
     drop(w);
-    fs::write(&part, left).unwrap();
-    (dir, part, sent)
+    fs::write(part, left).unwrap();
 }
 
 #[test]
@@ -636,4 +655,80 @@ fn a_damaged_recording_is_not_a_panic() {
 /// Where the data of the first fragment starts.
 fn first_data(data: &[u8]) -> usize {
     data.windows(4).position(|w| w == b"mdat").unwrap()
+}
+
+/// A capture whose audio packets never start together with a picture: `shifts` are parts of an AAC frame, by track.
+fn shifted(shifts: [f64; 2], secs: i64) -> Vec<Packet> {
+    let frame = (1024 * TICKS_PER_SEC / 48_000) as f64;
+    let packets = seconds(Signal::new(ZERO, 2), secs).map(|mut p| {
+        if p.track > 0 {
+            p.pts += (frame * shifts[usize::from(p.track) - 1]) as Ticks;
+            p.dts = p.pts;
+        }
+        p
+    });
+    packets.collect()
+}
+
+#[test]
+fn sound_and_picture_keep_their_distance() {
+    let info = synthetic::stream(&[AudioTrack::Mix, AudioTrack::Microphone]);
+    let shifts = [[0.0, 0.0], [0.25, 0.25], [0.5, 0.75], [0.75, 0.5], [-0.25, 0.0], [-0.75, 0.1], [30.4, 95.6]];
+    for (number, shift) in shifts.into_iter().enumerate() {
+        let sent = shifted(shift, 7);
+        let clip = 7 * TICKS_PER_SEC;
+        for (name, expected) in
+            [("clip", clip), ("cut", clip), ("recording", 0), ("cut recording", 0), ("recovered", 0)]
+        {
+            let dir = TempDir::new("distance");
+            let path = dir.file("a.mp4");
+            let mut w = Mp4Writer::create(&path, &info, expected).unwrap();
+            let cut = if name.starts_with("cut") { 3 * TICKS_PER_SEC / 2 } else { 0 };
+            w.hide_start(cut);
+            let mut w: Box<dyn ClipWriter> = Box::new(w);
+            write(&mut w, sent.clone());
+            if name == "recovered" {
+                leave_partial(w, &path.with_extension("mp4.part"), 2);
+                assert_eq!(recover(&dir.0), std::slice::from_ref(&path));
+            } else {
+                w.finish().unwrap();
+            }
+
+            let (_, tracks) = content(&path);
+            // The second picture: the first may be on the screen a moment longer.
+            let zero = tracks[0][1].pts - TICKS_PER_SEC / 60;
+            // Up to one AAC frame. A cut is exact.
+            let latest = if cut > 0 { 1000 } else { 1024 * TICKS_PER_SEC / 48_000 };
+            assert!((-1000..=latest).contains(&(zero + cut)), "{name} {number}: {zero}");
+            for (id, track) in tracks.iter().enumerate() {
+                // The pictures, or where the beeps start.
+                let marks = |packets: Vec<&Packet>| -> Vec<Ticks> {
+                    let pairs = packets.windows(2);
+                    pairs
+                        .filter(|w| id == 0 || (w[0].data.len() < 20 && w[1].data.len() > 20))
+                        .map(|w| w[1].pts)
+                        .collect()
+                };
+                let sent = marks(sent.iter().filter(|p| usize::from(p.track) == id).collect());
+                let got: Vec<Ticks> = marks(track.iter().collect()).iter().map(|t| t - zero + ZERO).collect();
+                assert!(got.len() >= 3, "{name} {number}, track {id}: {got:?}");
+                for g in got.iter().filter(|g| **g >= sent[0] - 1000) {
+                    let error = sent.iter().map(|s| (g - s).abs()).min().unwrap();
+                    // A tenth of a millisecond.
+                    assert!(error < 1000, "{name} {number}, track {id}: {} us", error / 10);
+                }
+            }
+            if has_ffmpeg() {
+                // Another program reads the same times.
+                for (id, track) in tracks.iter().enumerate() {
+                    let args = ["-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", "-select_streams"];
+                    let list = run("ffprobe", &[&args[..], &[&id.to_string(), str(&path)]].concat());
+                    let last: f64 = list.lines().last().unwrap().trim_end_matches(',').parse().unwrap();
+                    let ours = track.last().unwrap().pts as f64 / TICKS_PER_SEC as f64;
+                    assert!((last - ours).abs() < 0.0002, "{name} {number}, track {id}: {last} {ours}");
+                }
+                run("ffmpeg", &["-v", "warning", "-i", str(&path), "-map", "0", "-f", "null", "-"]);
+            }
+        }
+    }
 }

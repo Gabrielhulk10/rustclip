@@ -7,8 +7,8 @@ use crate::timeline::{Frame, SAMPLE_RATE};
 /// Frames in one AAC packet.
 pub const BLOCK: usize = 1024;
 
-/// How long a block waits for the slowest device: 80 ms.
-pub const LATENCY: i64 = SAMPLE_RATE * 80 / 1000;
+/// How long a block waits for the slowest device: 120 ms. The sound of single programs can come 30 ms after the rest.
+pub const LATENCY: i64 = SAMPLE_RATE * 120 / 1000;
 
 /// If the thread falls further behind than this (the PC was asleep), the missing time is skipped.
 const MAX_BEHIND: i64 = SAMPLE_RATE;
@@ -20,6 +20,8 @@ pub enum Source {
     System,
     Game,
     Voice,
+    /// What the output of the chat program plays. Only compared with the voices, never in a track.
+    VoiceOutput,
     Music,
     Microphone,
 }
@@ -27,7 +29,7 @@ pub enum Source {
 /// The sources that make up a track.
 pub fn sources_of(track: AudioTrack, has_game: bool) -> &'static [Source] {
     match track {
-        AudioTrack::Mix => &[Source::System, Source::Microphone],
+        AudioTrack::Mix => &[Source::System, Source::Microphone, Source::Voice],
         AudioTrack::Game if has_game => &[Source::Game],
         AudioTrack::Game => &[Source::System],
         AudioTrack::Voice => &[Source::Voice],

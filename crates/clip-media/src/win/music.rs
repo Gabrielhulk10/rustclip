@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use clip_core::{Error, Result, TICKS_PER_SEC};
+use clip_core::{Error, Result, Ticks, TICKS_PER_SEC};
 use windows::core::{HSTRING, PROPVARIANT};
 use windows::Win32::Media::MediaFoundation::*;
 
 use super::audio::{to_samples, to_ticks, Stereo};
 use super::transform::bytes;
-use super::{filled, WinResult};
+use super::{filled, Session, WinResult};
 use crate::edit::sound::{Resampler, Source, RATE};
 
 const STREAM: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
@@ -25,6 +25,18 @@ pub struct Song {
     /// Where the jump goes, at the rate of the file.
     target: i64,
     ended: bool,
+}
+
+/// Length of a song. An error means that it cannot be used.
+pub fn song_length(path: &Path) -> Result<Ticks> {
+    let _session = Session::start().map_err(explain)?;
+    let song = Song::open(path)?;
+    // SAFETY: plain call on a live object.
+    let length = unsafe {
+        song.reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION).map_err(explain)?
+    };
+    let length = u64::try_from(&length).map_err(explain)?;
+    Ok(length as Ticks)
 }
 
 fn explain(e: windows::core::Error) -> Error {

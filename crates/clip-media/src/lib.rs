@@ -11,7 +11,9 @@ mod plan;
 #[cfg(windows)]
 mod win;
 
-pub use edit::export_edit;
+pub use edit::{export_edit, montage_kbps};
 pub use export::{clip_info, export, ClipInfo};
 #[cfg(windows)]
-pub use win::{peaks, Frame, Player, PlayerEvent, Thumbnails};
+pub use win::{
+    decoder_pictures, peaks, song_length, DecoderPictures, Frame, Player, PlayerEvent, Thumbnails,
+};

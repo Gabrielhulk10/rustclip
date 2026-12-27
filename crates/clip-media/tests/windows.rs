@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use clip_core::{AudioTrack, TICKS_PER_SEC};
-use clip_media::{clip_info, export, export_edit, peaks, Player, PlayerEvent, Thumbnails};
+use clip_core::{AudioTrack, Packet, TICKS_PER_SEC};
+use clip_media::{clip_info, decoder_pictures, export, export_edit, peaks, Player, PlayerEvent, Thumbnails};
 use clip_shared::{
     EditJob, ExportJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, TrackVolume, Transition,
     TransitionKind,
@@ -22,6 +22,8 @@ use clip_shared::{
 use clip_storage::{mp4_writer, Mp4Reader};
 
 const SECOND: i64 = TICKS_PER_SEC;
+
+const FOUR: [AudioTrack; 4] = [AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone, AudioTrack::Voice];
 
 struct Folder(PathBuf);
 
@@ -32,17 +34,32 @@ impl Folder {
 
     /// Moves the pictures by these milliseconds, over and over.
     fn with_shifts(secs: i64, shifts: &[i64]) -> Self {
+        Self::make(secs, shifts, &[AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone], None)
+    }
+
+    /// With the voices of friends too. If they are `silent` their track has no beeps.
+    fn with_voices(secs: i64, silent: bool) -> Self {
+        Self::make(secs, &[0], &FOUR, silent.then_some(4))
+    }
+
+    fn make(secs: i64, shifts: &[i64], audio: &[AudioTrack], silent: Option<u8>) -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("clip-media-test-{}-{n}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let info = synthetic::stream(&[AudioTrack::Mix, AudioTrack::Game, AudioTrack::Microphone]);
+        let info = synthetic::stream(audio);
         let mut w = mp4_writer(&dir.join("source.mp4"), &info).unwrap();
         let mut shifts = shifts.iter().cycle();
-        for mut p in synthetic::Signal::new(0, 3).take_while(|p| p.pts < secs * SECOND) {
+        // Half a second is between two beeps.
+        let is_quiet = |p: &Packet| p.track > 0 && p.pts > SECOND / 2;
+        let quiet = synthetic::Signal::new(0, audio.len()).find(is_quiet).unwrap().data;
+        for mut p in synthetic::Signal::new(0, audio.len()).take_while(|p| p.pts < secs * SECOND) {
             if p.track == 0 {
                 p.pts += shifts.next().unwrap() * SECOND / 1000;
                 p.dts = p.pts;
+            }
+            if Some(p.track) == silent {
+                p.data = quiet.clone();
             }
             w.write(&p).unwrap();
         }
@@ -199,6 +216,30 @@ fn uneven_pictures_play_to_the_end() {
 }
 
 #[test]
+fn a_slow_window_still_gets_the_last_picture() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let event = move |e| {
+        if matches!(e, PlayerEvent::Frame(_)) {
+            std::thread::sleep(Duration::from_millis(350));
+        }
+        drop(send.send(e));
+    };
+    let player = Player::open(&f.source(), (320, 320), Box::new(event)).unwrap();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    player.play();
+    let mut last = 0;
+    loop {
+        match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((2 * SECOND - SECOND / 30..2 * SECOND).contains(&last), "{last}");
+}
+
+#[test]
 fn volumes_change_the_mix_and_not_the_picture() {
     let f = Folder::new(6);
     let loudest = |path: &Path| peaks(path, 0, 1).unwrap()[0];
@@ -215,6 +256,42 @@ fn volumes_change_the_mix_and_not_the_picture() {
 
     let both = loudest(&f.export(0, None, ExportSize::Original, &[(1, 50), (2, 200)]));
     assert!((both / one - 2.5).abs() < 0.2, "{both} {one}");
+}
+
+#[test]
+fn the_voices_of_friends_stay_when_another_volume_changes() {
+    let loudest = |path: &Path| peaks(path, 0, 1).unwrap()[0];
+    let f = Folder::with_voices(4, false);
+    let one = loudest(&f.source());
+    let times = |path: &Path, expected: f32| {
+        let loud = loudest(path) / one;
+        assert!((loud - expected).abs() < 0.2, "{loud} instead of {expected}");
+    };
+    // Left alone, all four are copied.
+    let out = f.export(0, None, ExportSize::Original, &[]);
+    assert_eq!(clip_info(&out).unwrap().audio, FOUR);
+    // Without the microphone: the game and the voices.
+    times(&f.export(0, None, ExportSize::Original, &[(2, 0)]), 2.0);
+    // Without the voices, or with only them.
+    times(&f.export(0, None, ExportSize::Original, &[(3, 0)]), 2.0);
+    times(&f.export(0, None, ExportSize::Original, &[(1, 0), (2, 0), (3, 200)]), 2.0);
+
+    let mut job = montage(&f, TransitionKind::Cut);
+    job.pieces.truncate(1);
+    job.pieces[0].volumes = vec![TrackVolume { track: 2, percent: 0 }];
+    job.fade_in_ms = 100;
+    run_edit(&job);
+    times(&job.output, 2.0);
+}
+
+#[test]
+fn a_silent_track_of_voices_changes_nothing() {
+    let f = Folder::with_voices(4, true);
+    let loudest = |path: &Path, track| peaks(path, track, 1).unwrap()[0];
+    assert!(loudest(&f.source(), 3) < 0.01);
+    let out = f.export(0, None, ExportSize::Original, &[(2, 0)]);
+    assert!((loudest(&out, 0) - loudest(&f.source(), 0)).abs() < 0.05);
+    assert_near(&beeps(&out, 0), &[1000, 2000, 3000], 30);
 }
 
 #[test]
@@ -419,4 +496,186 @@ fn a_montage_plays_like_its_export() {
         }
     }
     assert!(last > 3 * SECOND + SECOND * 4 / 10, "{last}");
+}
+
+/// Waits until the player has closed everything because of the pause.
+fn wait_for_rest(player: &Player) {
+    let start = Instant::now();
+    while !player.is_resting() {
+        assert!(start.elapsed() < Duration::from_secs(10), "it does not rest");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn after_a_long_pause_the_player_goes_on_from_there() {
+    let f = Folder::new(6);
+    let (send, events) = channel();
+    let player = Player::open(&f.source(), (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let next = || events.recv_timeout(Duration::from_secs(10)).expect("the player is silent");
+    let frame = || match next() {
+        PlayerEvent::Frame(f) => f,
+        PlayerEvent::Ended => panic!("ended"),
+        PlayerEvent::Failed(e) => panic!("{e}"),
+    };
+    assert_eq!(frame().pts, 0);
+    player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+    let at = 3 * SECOND + SECOND / 20;
+    player.seek(at);
+    let before = frame();
+    player.rest_after(Duration::from_millis(100));
+    wait_for_rest(&player);
+    // None of these needs the clip.
+    player.pause();
+    player.set_volumes(&[TrackVolume { track: 0, percent: 2 }]);
+    player.set_end(Some(4 * SECOND));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(player.is_resting());
+    assert!(events.try_recv().is_err(), "a rest is not something to show");
+
+    player.play();
+    let after = frame();
+    assert_eq!((after.pts, after.bgra == before.bgra), (at, true));
+    assert!(!player.is_resting());
+    let mut last = after.pts;
+    loop {
+        match next() {
+            PlayerEvent::Frame(f) => last = f.pts,
+            PlayerEvent::Ended => break,
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        }
+    }
+    assert!((4 * SECOND - SECOND / 10..4 * SECOND).contains(&last), "the end was forgotten: {last}");
+
+    // At the end, a rest changes nothing: it starts over.
+    wait_for_rest(&player);
+    player.play();
+    assert_eq!(frame().pts, 0);
+    player.pause();
+    wait_for_rest(&player);
+    events.try_iter().for_each(drop);
+    player.seek(SECOND + SECOND / 20);
+    let one = frame();
+    assert_eq!(one.pts, SECOND + SECOND / 20);
+    assert!(is_white(&one.bgra));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(events.try_recv().is_err(), "a seek does not start the playback");
+}
+
+#[test]
+fn the_pictures_follow_the_size_of_the_window() {
+    let f = Folder::new(4);
+    let job = montage(&f, TransitionKind::Cut);
+    for edit in [false, true] {
+        let (send, events) = channel();
+        let event = Box::new(move |e| drop(send.send(e)));
+        let small = (320, 180);
+        let player = if edit { Player::open_edit(&job, small, event) } else { Player::open(&f.source(), small, event) };
+        let player = player.unwrap();
+        let frame = || match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+            PlayerEvent::Frame(f) => f,
+            PlayerEvent::Ended => panic!("ended"),
+            PlayerEvent::Failed(e) => panic!("{e}"),
+        };
+        player.set_volumes(&[TrackVolume { track: 0, percent: 1 }]);
+        assert!(frame().height <= 180);
+        let at = SECOND + SECOND / 20;
+        player.seek(at);
+        assert!(frame().height <= 180);
+        // In a pause: the same moment, larger.
+        player.set_size((640, 352));
+        let large = frame();
+        assert_eq!((large.width, large.height, large.pts), (640, 352, at));
+        assert_eq!(large.bgra.len(), 640 * 352 * 4);
+        assert!(is_white(&large.bgra));
+        // The same size again is nothing new.
+        player.set_size((640, 352));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(events.try_recv().is_err());
+        // During a rest too, and it stays paused.
+        player.rest_after(Duration::ZERO);
+        wait_for_rest(&player);
+        player.rest_after(Duration::from_secs(30));
+        player.set_size(small);
+        let back = frame();
+        assert_eq!((back.height <= 180, back.pts), (true, at));
+        // While playing it goes on, without going back.
+        if !edit {
+            player.play();
+            let mut last = frame().pts;
+            player.set_size((640, 352));
+            let start = Instant::now();
+            loop {
+                let f = frame();
+                assert!(f.pts > last, "{} after {last}", f.pts);
+                last = f.pts;
+                if f.height == 352 {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(2), "it stays small");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_clip_deleted_during_the_rest_is_an_error() {
+    let f = Folder::new(2);
+    let (send, events) = channel();
+    let player = Player::open(&f.source(), (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let next = || events.recv_timeout(Duration::from_secs(10)).expect("the player is silent");
+    assert!(matches!(next(), PlayerEvent::Frame(_)));
+    player.rest_after(Duration::ZERO);
+    wait_for_rest(&player);
+    fs::remove_file(f.source()).unwrap();
+    player.play();
+    assert!(matches!(next(), PlayerEvent::Failed(_)));
+}
+
+#[test]
+fn a_montage_rests_too() {
+    let f = Folder::new(5);
+    let (send, events) = channel();
+    let mut job = montage(&f, TransitionKind::Cut);
+    // Almost silent, as above.
+    job.pieces.iter_mut().for_each(|p| p.volumes = vec![TrackVolume { track: 0, percent: 1 }]);
+    let player = Player::open_edit(&job, (320, 320), Box::new(move |e| drop(send.send(e)))).unwrap();
+    let frame = || match events.recv_timeout(Duration::from_secs(10)).expect("the player is silent") {
+        PlayerEvent::Frame(f) => f,
+        PlayerEvent::Ended => panic!("ended"),
+        PlayerEvent::Failed(e) => panic!("{e}"),
+    };
+    assert_eq!(frame().pts, 0);
+    let at = 3 * SECOND + SECOND / 20;
+    player.seek(at);
+    let before = frame();
+    player.rest_after(Duration::from_millis(100));
+    wait_for_rest(&player);
+    player.seek(at);
+    let after = frame();
+    assert_eq!((after.pts, after.bgra == before.bgra), (at, true));
+    wait_for_rest(&player);
+    player.play();
+    assert_eq!(frame().pts, at);
+    assert!(frame().pts > at);
+}
+
+/// The numbers are for whoever reads the log. What must hold is that low latency would lose nothing.
+#[test]
+fn low_latency_gives_the_same_pictures() {
+    let f = Folder::new(4);
+    // Made by the encoder of Windows, which may store the pictures in another order.
+    let exported = f.export(0, None, ExportSize::Kbps(2000), &[]);
+    // Pictures of a test pattern stored in another order. Our own clips never are.
+    let reordered = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reordered.mp4");
+    for path in [f.source(), exported, reordered] {
+        let [normal, fast] = [false, true].map(|low| decoder_pictures(&path, usize::MAX, low, |_| ()).unwrap());
+        for p in [&normal, &fast] {
+            let (rooms, used, first) = (&p.rooms, p.used, p.before_first);
+            println!("GPU {}, room for {rooms:?}, {used} used, first after {first} packets", p.on_gpu);
+        }
+        assert_eq!((normal.out_of_order, fast.out_of_order), (0, 0), "{}", path.display());
+        assert!(normal.same_as(&fast), "{normal:?}\n{fast:?}");
+        assert_eq!((normal.jumps.len(), normal.left, fast.left), (8, 0, 0));
+    }
 }

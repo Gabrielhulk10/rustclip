@@ -36,7 +36,7 @@ use std::sync::Arc;
 use clip_core::Ticks;
 
 #[cfg(windows)]
-pub use autostart::{autostart_enabled, set_autostart};
+pub use autostart::{autostart_enabled, forget_autostart, set_autostart};
 #[cfg(windows)]
 pub use clipboard::copy_file;
 #[cfg(windows)]
@@ -116,5 +116,9 @@ pub enum Notice {
     /// Automatic clips of this game need an answer in the window.
     AutoClipsSetup {
         game: String,
+    },
+    /// The app is a newer version than the last time.
+    Updated {
+        version: &'static str,
     },
 }

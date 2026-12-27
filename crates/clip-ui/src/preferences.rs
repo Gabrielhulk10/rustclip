@@ -82,8 +82,13 @@ pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     });
     page.set_limite_discord(s.discord_limit_mb as i32);
     page.set_microfono(s.microphone_on);
+    page.set_volume_microfono(s.microphone_volume.into());
+    page.set_amici(s.voice_on);
+    page.set_volume_amici(s.voice_volume.into());
     page.set_tracce_separate(s.separate_tracks);
     page.set_avvio(s.start_with_windows);
+    page.set_aggiornamenti(s.auto_update);
+    page.set_versione(env!("CARGO_PKG_VERSION").into());
     page.set_notifica(s.notify);
     page.set_suono(s.sound);
     page.set_cartella(s.clips_dir.to_string_lossy().as_ref().into());
@@ -208,8 +213,12 @@ pub fn read(page: &Preferenze, choices: &Choices, old: &Settings) -> Settings {
         discord_limit_mb: number(page.get_limite_discord(), old.discord_limit_mb),
         microphone_on: page.get_microfono(),
         microphone: at(&choices.microphones, page.get_dispositivo(), &old.microphone),
+        microphone_volume: page.get_volume_microfono().clamp(0, 100) as u8,
+        voice_on: page.get_amici(),
+        voice_volume: page.get_volume_amici().clamp(0, 100) as u8,
         separate_tracks: page.get_tracce_separate(),
         start_with_windows: page.get_avvio(),
+        auto_update: page.get_aggiornamenti(),
         notify: page.get_notifica(),
         sound: page.get_suono(),
         clips_dir: if folder.is_empty() { old.clips_dir.clone() } else { PathBuf::from(folder.as_str()) },

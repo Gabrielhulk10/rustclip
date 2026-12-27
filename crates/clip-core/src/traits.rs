@@ -85,7 +85,10 @@ pub struct AudioConfig {
     pub tracks: Vec<AudioTrack>,
     /// Process of the game, for its own track.
     pub game_pid: Option<u32>,
+    /// Chat programs, for the `Voice` track and for `Mix`.
     pub voice_apps: Vec<String>,
+    /// How loud `voice_apps` are, from 0 to 100. At 0 they are in no track.
+    pub voice_volume: u8,
     pub music_apps: Vec<String>,
     /// `None` is the Windows default device.
     pub microphone: Option<String>,

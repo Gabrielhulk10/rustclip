@@ -23,12 +23,27 @@ use clip_core::{Error, Result, Ticks, TrackInfo};
 use super::boxes::{aac_description, movie_header, mp4_box, push_run, trak, Bytes, Chunk, Media, SampleTable};
 use super::boxes::{TrackIndex, MOVIE_HEADER_SIZE};
 use super::reader::{child, children, damaged, read_track, Field};
-use super::{to_timescale, track_name, write_at, AAC_FRAME, VIDEO_TIMESCALE};
+use super::{track_name, write_at, Shift, AAC_FRAME, VIDEO_TIMESCALE};
 
 /// Length of a fragment, in the time scale of the video. A crash loses about this much.
 pub const LENGTH: u64 = 2 * VIDEO_TIMESCALE as u64;
 /// Reserved near the start of the file. In the end it becomes the header of the only `mdat`.
 pub const PLACEHOLDER: &[u8; 16] = b"\0\0\0\x10free\0\0\0\0\0\0\0\0";
+
+/// When the first picture is decoded. Fragments cannot say a negative time, and the sound starts a little before.
+pub const VIDEO_BASE: u64 = VIDEO_TIMESCALE as u64 / 10;
+
+/// The same moment for an audio track that starts `origin` samples from the first picture.
+pub fn audio_base(origin: i64, rate: u32) -> u64 {
+    (i64::from(rate) / 10 + origin).max(0) as u64
+}
+
+/// The opposite. Recordings made before these bases existed start all tracks at 0.
+fn audio_origin(base: u64, video_base: u64, rate: u32) -> i64 {
+    let zero = if video_base == 0 { 0 } else { i64::from(rate) / 10 };
+    // A damaged file can say anything.
+    i64::try_from(base).map_or(0, |base| base.saturating_sub(zero)).clamp(-2 * AAC_FRAME, 0)
+}
 
 const KEYFRAME: u32 = 0x0200_0000;
 const NOT_KEYFRAME: u32 = 0x0101_0000;
@@ -289,6 +304,13 @@ fn add_samples(table: &mut SampleTable, moof: &[u8], id: u32, end: u64) -> Optio
     Some(())
 }
 
+/// When the first sample of a track is decoded, if the fragment has any.
+fn base_time(moof: &[u8], id: u32) -> Option<u64> {
+    let trafs = children(moof).filter(|b| b.0 == *b"traf").map(|b| b.1);
+    let mut own = trafs.filter(|t| child(t, b"tfhd").and_then(|b| Field(b).u32(4)) == Some(id));
+    Field(child(own.next()?, b"tfdt")?).u64(4)
+}
+
 /// Turns a recording into an ordinary MP4. Players skip `hidden` at the start.
 ///
 /// `false` if the file is not a recording in the first form. On error the file can still be recovered later.
@@ -347,9 +369,31 @@ fn write_index(file: &mut File, layout: &Layout, end: u64, hidden: Ticks) -> Res
     let mut duration = 0;
     let mut id = 0;
     let mut first_audio = true;
-    let traks = children(&layout.moov).filter(|b| b.0 == *b"trak");
-    for (number, trak_box) in (1..).zip(traks) {
-        let (info, _) = read_track(trak_box.1, 1).ok_or_else(damaged)?;
+    let traks: Vec<(&[u8], TrackInfo)> = children(&layout.moov)
+        .filter(|b| b.0 == *b"trak")
+        .map(|b| Some((b.1, read_track(b.1, 1)?.0)))
+        .collect::<Option<_>>()
+        .ok_or_else(damaged)?;
+
+    let mut bases: Vec<Option<u64>> = vec![None; traks.len()];
+    for (at, len, _) in layout.fragments.iter().take_while(|f| f.2 <= end) {
+        let moof = read_at(file, *at, *len)?;
+        for (id, base) in (1..).zip(&mut bases).filter(|(_, base)| base.is_none()) {
+            *base = base_time(&moof, id);
+        }
+        if bases.iter().all(Option::is_some) {
+            break;
+        }
+    }
+    let is_video = |t: &TrackInfo| matches!(t, TrackInfo::Video { .. });
+    let video_base = traks.iter().zip(&bases).find(|(t, _)| is_video(&t.1)).and_then(|(_, b)| *b).unwrap_or(0);
+    let origin = |info: &TrackInfo, base: Option<u64>| match info {
+        TrackInfo::Audio { sample_rate, .. } => Some((audio_origin(base?, video_base, *sample_rate), *sample_rate)),
+        TrackInfo::Video { .. } => None,
+    };
+    let shift = Shift::new(traks.iter().zip(&bases).find_map(|(t, base)| origin(&t.1, *base)), hidden);
+
+    for ((number, (trak_box, info)), base) in (1..).zip(&traks).zip(&bases) {
         let mut samples = SampleTable::default();
         for (at, len, data_end) in layout.fragments.iter().take_while(|f| f.2 <= end) {
             let moof = read_at(file, *at, *len)?;
@@ -358,21 +402,24 @@ fn write_index(file: &mut File, layout: &Layout, end: u64, hidden: Ticks) -> Res
         if samples.sizes.is_empty() {
             continue;
         }
-        let index = match &info {
+        let index = match info {
             TrackInfo::Video { width, height, .. } => TrackIndex {
                 media: Media::Video { width: *width, height: *height },
                 timescale: VIDEO_TIMESCALE,
-                description: video_description(trak_box.1).ok_or_else(damaged)?,
+                description: video_description(trak_box).ok_or_else(damaged)?,
                 start: samples.offsets.first().map_or(0, |(_, o)| (*o).max(0) as u64),
-                hidden: to_timescale(hidden, VIDEO_TIMESCALE) as u64,
-                samples: &samples,
+                hidden: shift.video_hidden(),
+                samples: {
+                    samples.extend_first(shift.first_picture);
+                    &samples
+                },
             },
             TrackInfo::Audio { track, sample_rate, channels, header } => TrackIndex {
                 media: Media::Audio { name: track_name(*track), enabled: std::mem::take(&mut first_audio) },
                 timescale: *sample_rate,
                 description: aac_description(header, *sample_rate, *channels, samples.bitrate(*sample_rate)),
                 start: 0,
-                hidden: to_timescale(hidden, *sample_rate) as u64,
+                hidden: shift.audio_hidden(origin(info, *base).map_or(0, |o| o.0), *sample_rate),
                 samples: &samples,
             },
         };

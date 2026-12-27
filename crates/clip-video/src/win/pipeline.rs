@@ -268,13 +268,14 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}, GPU priority: {}{}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
                 self.priority,
                 self.capture.trouble(),
+                self.converter.need,
                 self.stats
             );
         }
@@ -289,7 +290,7 @@ impl<'a> Session<'a> {
             if t >= pacer.due() {
                 let (pts, missed) = pacer.take(t);
                 self.stats.at(t - self.opened);
-                self.stats.miss(Missing::Late, missed);
+                self.stats.late(missed, || self.capture.front());
                 if !self.tick(pts, pacer.frame_duration(), t - self.opened)? {
                     return Ok(false);
                 }
@@ -315,11 +316,17 @@ impl<'a> Session<'a> {
                         }));
                     }
                 }
+                let begin = now();
                 sink.push(packet);
+                self.stats.time(Step::Deliver, now() - begin);
             }
+            let before = now();
             timer
                 .wait(self.signal, self.encoder.unfinished(), pacer.due())
                 .map_err(explain("waiting for the next frame"))?;
+            // The time to wake up counts from when the frame was due, or from when the wait began if that is later.
+            let woken = now();
+            self.stats.time(Step::Asleep, woken - pacer.due().max(before).min(woken));
         }
         Ok(true)
     }
@@ -349,7 +356,8 @@ impl<'a> Session<'a> {
             }
             Ok(())
         })?;
-        self.stats.time(Step::Picture, now() - begin);
+        let step = if look == Look::Reopened { Step::Reopen } else { Step::Picture };
+        self.stats.time(step, now() - begin);
         if look == Look::Closed {
             return Ok(false);
         }
@@ -369,6 +377,7 @@ impl<'a> Session<'a> {
             return Ok(true);
         }
 
+        let repeat = self.last.is_some() && look != Look::Picture;
         let surface = match (&self.last, look) {
             (Some(s), Look::Picture) => Some(s.clone()),
             // The last picture simply stays longer. Repeating it would take the place of a new one.
@@ -378,7 +387,10 @@ impl<'a> Session<'a> {
             }
             (Some(s), _) => {
                 self.stats.repeated += 1;
-                self.converter.duplicate(s).map_err(explain("repeating a frame"))?
+                let begin = now();
+                let copy = self.converter.duplicate(s).map_err(explain("repeating a frame"))?;
+                self.stats.time(Step::Repeat, now() - begin);
+                copy
             }
             // Nothing to show yet. After a moment start in black, so that the engine is not kept waiting.
             (None, _) if running < TICKS_PER_SEC => return Ok(true),
@@ -391,7 +403,11 @@ impl<'a> Session<'a> {
         match surface {
             Some(s) => {
                 self.stats.frames += 1;
-                self.encoder.submit(s, pts, duration);
+                if repeat {
+                    self.encoder.repeat(s, pts, duration);
+                } else {
+                    self.stats.replaced(self.encoder.submit(s, pts, duration));
+                }
             }
             None => self.stats.miss(Missing::NoSurfaceToRepeat, 1),
         }

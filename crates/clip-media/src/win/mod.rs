@@ -3,6 +3,7 @@
 mod audio;
 mod encode;
 mod letters;
+mod measure;
 mod montage;
 mod music;
 mod player;
@@ -12,7 +13,9 @@ mod video;
 
 pub use audio::peaks;
 pub use encode::{encode_mix, encode_video};
+pub use measure::{decoder_pictures, DecoderPictures};
 pub use montage::{encode_montage, montage_sound};
+pub use music::song_length;
 pub use player::{Player, PlayerEvent};
 pub use video::{Frame, Thumbnails};
 

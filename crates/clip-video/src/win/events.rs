@@ -1,8 +1,9 @@
 //! Receives the encoder's events. Windows calls this from its own threads, so the video thread can sleep.
 
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 
+use clip_core::Ticks;
 use windows::core::{implement, IUnknownImpl, HRESULT};
 use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Media::MediaFoundation::{
@@ -10,7 +11,7 @@ use windows::Win32::Media::MediaFoundation::{
     METransformNeedInput, MF_E_SHUTDOWN,
 };
 
-use super::signal::Signal;
+use super::signal::{now, Signal};
 use super::WinResult;
 
 /// What one encoder has asked for so far. Each encoder has its own, so a late event of one that failed to start
@@ -21,11 +22,19 @@ pub struct Requests {
     need_input: AtomicU32,
     have_output: AtomicU32,
     failure: AtomicI32,
+    /// When the last packet was announced.
+    output_at: AtomicI64,
 }
 
 impl Requests {
     pub fn new(signal: Arc<Signal>) -> Self {
-        Self { signal, need_input: AtomicU32::new(0), have_output: AtomicU32::new(0), failure: AtomicI32::new(0) }
+        Self {
+            signal,
+            need_input: AtomicU32::new(0),
+            have_output: AtomicU32::new(0),
+            failure: AtomicI32::new(0),
+            output_at: AtomicI64::new(0),
+        }
     }
 
     /// Uses up one request for a frame, if there is one.
@@ -36,6 +45,11 @@ impl Requests {
     /// Uses up one announced packet, if there is one.
     pub fn take_output(&self) -> bool {
         take(&self.have_output)
+    }
+
+    /// When the last packet was ready. The video thread may take it later.
+    pub fn output_at(&self) -> Ticks {
+        self.output_at.load(Ordering::Acquire)
     }
 
     /// What went wrong in the encoder, if anything.
@@ -75,6 +89,7 @@ impl EncoderEvents_Impl {
             if kind == METransformNeedInput.0 {
                 self.requests.need_input.fetch_add(1, Ordering::AcqRel);
             } else if kind == METransformHaveOutput.0 {
+                self.requests.output_at.store(now(), Ordering::Release);
                 self.requests.have_output.fetch_add(1, Ordering::AcqRel);
             } else if kind == MEError.0 {
                 event.GetStatus()?.ok()?;
