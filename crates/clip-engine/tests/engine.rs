@@ -144,6 +144,17 @@ impl FakeUpdater {
     fn counts(&self) -> (i64, i64) {
         (self.checks.load(Ordering::SeqCst), self.installs.load(Ordering::SeqCst))
     }
+
+    /// Waits for them: a busy PC takes its time to start the engine.
+    fn reaches(&self, counts: (i64, i64)) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while self.counts() != counts && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Nothing more follows.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(self.counts(), counts);
+    }
 }
 
 /// The second one says whether a window is open.
@@ -775,8 +786,7 @@ fn a_lost_gpu_is_tried_again() {
 #[test]
 fn a_new_version_is_installed_when_nobody_plays() {
     let b = Bench::new("update", |_| {});
-    std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(b.updater.counts(), (1, 1));
+    b.updater.reaches((1, 1));
 }
 
 #[test]
@@ -798,11 +808,9 @@ fn an_update_waits_for_the_game_and_its_replay() {
 fn an_update_waits_for_the_window() {
     let b = Bench::new("update-window", |_| {});
     b.window.store(true, Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(b.updater.counts(), (1, 0));
+    b.updater.reaches((1, 0));
     b.window.store(false, Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(b.updater.counts(), (1, 1));
+    b.updater.reaches((1, 1));
 }
 
 #[test]
@@ -814,6 +822,5 @@ fn updates_can_be_turned_off_and_on() {
     settings.auto_update = true;
     settings.save(&b.files.settings).unwrap();
     b.send(Command::ReloadConfig);
-    std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(b.updater.counts(), (1, 1));
+    b.updater.reaches((1, 1));
 }
