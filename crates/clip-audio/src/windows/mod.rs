@@ -38,6 +38,8 @@ use crate::writer::{self, CompressingWriter};
 
 /// Must stay well below the 200 ms that Windows buffers.
 const WAKE_EVERY: Duration = Duration::from_millis(20);
+/// If a new capture did not help, another one soon would not either.
+const RENEW_EVERY: Ticks = 600 * TICKS_PER_SEC;
 /// What a sound needs to reach us beyond its delay: 40 ms.
 const MARGIN: i64 = SAMPLE_RATE * 40 / 1000;
 /// How often to look for new voice and music programs, and for a change of device.
@@ -192,6 +194,10 @@ struct Session {
     late: i64,
     /// Blocks sent before all the sound of the game had arrived.
     short: u32,
+    /// The programs are not captured anew before this moment.
+    renew_at: Ticks,
+    /// How many times the game was captured anew.
+    renewed: u32,
 }
 
 /// The chat programs, for the mix.
@@ -260,6 +266,8 @@ impl Session {
             voices,
             late: 0,
             short: 0,
+            renew_at: 0,
+            renewed: 0,
             setup,
         })
     }
@@ -302,6 +310,7 @@ impl Session {
                 input.read(&self.clock, gain, self.late, &self.setup.outputs);
             }
             self.change_recipe();
+            self.renew_programs(time);
             // Sound that comes later is waited for a little longer. At the end nothing is.
             let latency = if stopping { 0 } else { LATENCY.max(self.late + MARGIN) };
             while let Some(start) = self.clock.take_block(now(), latency) {
@@ -405,6 +414,16 @@ impl Session {
         for correction in self.inputs.iter().filter_map(|i| i.correction.as_ref()) {
             text.push_str(&format!("; output: {correction}"));
         }
+        for input in &self.inputs {
+            if let State::Open(stream) = &input.state {
+                let (count, last) = stream.timeline.jumps();
+                let last = last * 1000.0 / SAMPLE_RATE as f64;
+                text.push_str(&format!("; {:?} jumped {count} times, last {last:.1} ms", input.source));
+            }
+        }
+        if self.renewed > 0 {
+            text.push_str(&format!("; programs captured anew {} times", self.renewed));
+        }
         *DESCRIPTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
     }
 
@@ -485,6 +504,30 @@ impl Session {
     }
 
     /// Changes over when the new sound is open, so the mix has neither a long hole nor a voice twice.
+    /// The delay of the programs can grow during a session. A new capture starts again from a short one.
+    fn renew_programs(&mut self, time: Ticks) {
+        let too_late = self.inputs.iter_mut().filter_map(|i| i.correction.as_mut()).any(|c| c.take_too_late());
+        if too_late && time >= self.renew_at {
+            self.renew_at = time + RENEW_EVERY;
+            for input in &mut self.inputs {
+                let is_program = matches!(input.target, Target::Process(_) | Target::AllBut(_));
+                if is_program && matches!(input.state, State::Open(_)) {
+                    input.fresh = Some(open_apart(input.target.clone()));
+                }
+            }
+        }
+        let mut game_renewed = false;
+        for input in &mut self.inputs {
+            game_renewed |= input.renew() && input.source == Source::Game;
+        }
+        if game_renewed {
+            self.renewed += 1;
+            for correction in self.inputs.iter_mut().filter_map(|i| i.correction.as_mut()) {
+                correction.game_opened_again();
+            }
+        }
+    }
+
     fn change_recipe(&mut self) {
         let Some((_, target)) = &self.voices.next else { return };
         let is_open = |i: &Input| matches!(i.state, State::Open(_));
@@ -548,13 +591,15 @@ struct Input {
     target: Target,
     state: State,
     failures: u32,
+    /// The same sound captured anew, on its way.
+    fresh: Option<mpsc::Receiver<windows::core::Result<Box<Stream>>>>,
     /// For the sound of a whole output, once it is open.
     correction: Option<VolumeCorrection>,
 }
 
 impl Input {
     fn new(source: Source, target: Target) -> Self {
-        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0, correction: None }
+        Self { source, target, state: State::Closed { retry_at: 0 }, failures: 0, fresh: None, correction: None }
     }
 
     /// Takes the next step towards being open. Never waits.
@@ -582,6 +627,21 @@ impl Input {
             }
             Err(e) => self.failed(time, &e, events),
         }
+    }
+
+    /// Puts the sound captured anew in place of the old one, once it is there. Until then nothing is lost.
+    fn renew(&mut self) -> bool {
+        let Some(answer) = &self.fresh else { return false };
+        let result = answer.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        self.fresh = None;
+        // If it could not be opened, the old one goes on.
+        let (Ok(Ok(mut stream)), State::Open(old)) = (result, &mut self.state) else { return false };
+        stream.timeline.continue_from(&mut old.timeline);
+        *old = stream;
+        true
     }
 
     fn failed(&mut self, time: Ticks, error: &windows::core::Error, events: &dyn EngineEvents) {

@@ -52,6 +52,8 @@ pub struct Timeline {
     end: Option<i64>,
     gain: f32,
     error: f64,
+    /// How many times the sound was moved at once because of its times, and by how much the last one.
+    jumps: (u32, f64),
     /// Input not used up yet, with the frames before it that the filter needs.
     pending: Vec<Frame>,
     /// Where the next output frame falls in `pending`.
@@ -65,6 +67,7 @@ impl Timeline {
             end: None,
             gain: 0.0,
             error: 0.0,
+            jumps: (0, 0.0),
             pending: Vec::with_capacity(2048),
             at: 0.0,
         }
@@ -87,6 +90,9 @@ impl Timeline {
                 end
             }
             _ => {
+                if let Some(error) = error {
+                    self.jumps = (self.jumps.0 + 1, error);
+                }
                 self.error = 0.0;
                 self.pending.clear();
                 self.pending.resize(BEFORE, [0.0; 2]);
@@ -124,6 +130,17 @@ impl Timeline {
         if frames.abs() >= JUMP {
             self.end = self.end.map(|end| end - frames);
         }
+    }
+
+    /// Takes the place of `old`, with the sound of it that was not sent yet.
+    pub fn continue_from(&mut self, old: &mut Self) {
+        std::mem::swap(&mut self.ring, &mut old.ring);
+        self.gain = old.gain;
+    }
+
+    /// How many times the sound was moved at once because its times were wrong, and by how many frames the last time.
+    pub fn jumps(&self) -> (u32, f64) {
+        self.jumps
     }
 
     /// The first frame that has not arrived yet.
@@ -208,6 +225,16 @@ mod tests {
         let mut out = vec![[0.0; 2]; len];
         t.add_to(start, &mut out);
         out.iter().map(|f| f[0]).collect()
+    }
+
+    #[test]
+    fn a_new_capture_keeps_the_sound_not_sent_yet() {
+        let (mut old, mut new) = (ready(), Timeline::new());
+        old.write(device(1_000.0), (0..2_000).map(|_| [0.5; 2]), 1.0, 0);
+        new.continue_from(&mut old);
+        new.write(device(2_000.0), (0..2_000).map(|_| [0.25; 2]), 1.0, 0);
+        assert_eq!([1_500, 2_500, 3_500].map(|at| read(&new, at, 1)[0]), [0.5, 0.25, 0.25]);
+        assert_eq!(new.jumps().0, 0);
     }
 
     #[test]
