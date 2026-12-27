@@ -268,13 +268,14 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}, GPU priority: {}{}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
                 if self.hdr { ", HDR" } else { "" },
                 self.priority,
                 self.capture.trouble(),
+                self.converter.need,
                 self.stats
             );
         }
@@ -376,6 +377,7 @@ impl<'a> Session<'a> {
             return Ok(true);
         }
 
+        let repeat = self.last.is_some() && look != Look::Picture;
         let surface = match (&self.last, look) {
             (Some(s), Look::Picture) => Some(s.clone()),
             // The last picture simply stays longer. Repeating it would take the place of a new one.
@@ -401,7 +403,11 @@ impl<'a> Session<'a> {
         match surface {
             Some(s) => {
                 self.stats.frames += 1;
-                self.encoder.submit(s, pts, duration);
+                if repeat {
+                    self.encoder.repeat(s, pts, duration);
+                } else {
+                    self.stats.replaced(self.encoder.submit(s, pts, duration));
+                }
             }
             None => self.stats.miss(Missing::NoSurfaceToRepeat, 1),
         }
