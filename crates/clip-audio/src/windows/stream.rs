@@ -5,7 +5,7 @@
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::time::Duration;
 
-use clip_core::Ticks;
+use clip_core::{Ticks, TICKS_PER_SEC};
 use windows::core::{implement, Error, Interface, Result, GUID, HRESULT, PCWSTR, PROPVARIANT, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, S_OK};
@@ -28,6 +28,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::CreateEventW;
 
 use super::now;
+use crate::drift::Wait;
 use crate::mixer::Clock;
 use crate::speakers::{to_stereo, Speakers};
 use crate::timeline::{Frame, Timeline, Timing, SAMPLE_RATE};
@@ -79,6 +80,8 @@ pub struct Stream {
     weights: Vec<Frame>,
     microphone: bool,
     pub timeline: Timeline,
+    /// Between the times that Windows gives and the arrival.
+    pub wait: Wait,
     /// `None` for a process.
     pub device: Option<String>,
     late: i64,
@@ -162,6 +165,7 @@ impl Stream {
             weights: speakers.weights(),
             microphone,
             timeline: Timeline::new(),
+            wait: Wait::default(),
             device,
             late: 0,
             volume: None,
@@ -194,6 +198,7 @@ impl Stream {
                 let time = time as Ticks;
                 let now = now();
                 let timing = if !has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) && (now - time).abs() < PLAUSIBLE_TICKS {
+                    self.wait.see(time + Ticks::from(frames) * TICKS_PER_SEC / SAMPLE_RATE, now);
                     Timing::Device {
                         frame: clock.frame_at(time) - late as f64,
                         after_loss: has(AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0),
