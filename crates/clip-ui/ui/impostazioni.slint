@@ -461,6 +461,11 @@ export component Impostazioni inherits Rectangle {
                         Interruttore { descrizione: "Avvio con Windows"; acceso <=> Preferenze.avvio; }
                     }
                     Riga {
+                        nome: "Aggiornamenti automatici";
+                        nota: "Hai la versione " + Preferenze.versione + ". Quelle nuove si installano da sole quando non stai giocando";
+                        Interruttore { descrizione: "Aggiornamenti automatici"; acceso <=> Preferenze.aggiornamenti; }
+                    }
+                    Riga {
                         nome: "Notifica";
                         nota: "Mostra un avviso quando una clip viene salvata";
                         Interruttore { descrizione: "Notifica"; acceso <=> Preferenze.notifica; }

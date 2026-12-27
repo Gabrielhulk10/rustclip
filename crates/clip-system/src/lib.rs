@@ -117,4 +117,8 @@ pub enum Notice {
     AutoClipsSetup {
         game: String,
     },
+    /// The app is a newer version than the last time.
+    Updated {
+        version: &'static str,
+    },
 }

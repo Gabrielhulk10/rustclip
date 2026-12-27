@@ -61,7 +61,7 @@ Check 'an engine that ends badly does not' $fake.HasExited
 Check 'nothing was running' (-not (Running 'clip-engine'))
 $p = Start-Process "$app\clip-engine.exe" '--quit' -PassThru -Wait
 Check 'the engine works with nothing to close' ($p.ExitCode -eq 0)
-foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
+foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'clip-update.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
     Check "$file is there" (Test-Path "$app\$file")
 }
 foreach ($shortcut in $shortcuts) { Check "$shortcut is there" (Test-Path $shortcut) }
@@ -100,6 +100,56 @@ Check 'the update kept the settings' ((Get-Content "$data\settings.toml" -Raw) -
 Start-Process $shortcuts[0]
 Wait-For 'the new version starts' { (Running 'clip-engine') -and (Running 'clip-ui') }
 Start-Sleep 3
+
+# The app updates itself. A clip-update.exe that takes itself for an old version, and that reads from this PC, finds the
+# installer published there. The rest is what everybody has.
+$site = "$env:TEMP\site"
+$version = $setup.BaseName -replace '.*-'
+$target = "$PSScriptRoot\..\target"
+New-Item -ItemType Directory -Force "$site\latest\download", "$site\download\v$version" | Out-Null
+Copy-Item $setup "$site\download\v$version"
+$web = Start-Process python ('-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', "`"$site`"") -PassThru
+$real = (Get-FileHash "$app\clip-update.exe").Hash
+function Old-Version {
+    Start-Process "$app\clip-engine.exe" '--quit' -Wait
+    Wait-For 'the window closed too' { -not (Running 'clip-ui') }
+    Copy-Item "$target\old\clip-update.exe" "$app\clip-update.exe"
+}
+function Is-New { (Test-Path "$app\clip-update.exe") -and (Get-FileHash "$app\clip-update.exe").Hash -eq $real }
+function Command-Line { (Get-CimInstance Win32_Process -Filter "Name='clip-engine.exe'").CommandLine }
+
+Old-Version
+Copy-Item "$target\old\forged.txt" "$site\latest\download\update.txt"
+$p = Start-Process "$app\clip-update.exe" 'check' -PassThru -Wait
+Check 'a version signed by others is refused' ($p.ExitCode -eq 1 -and -not (Test-Path "$data\update\setup.exe"))
+
+Copy-Item "$target\old\update.txt" "$site\latest\download\update.txt"
+Start-Process "$app\clip-engine.exe"
+for ($i = 0; $i -lt 200 -and -not (Is-New); $i++) { Start-Sleep 1 }
+Check 'the app found the new version and installed it by itself' (Is-New)
+Wait-For 'the new version runs' { (Command-Line) -match '--updated' }
+Check 'no window was opened' (-not (Running 'clip-ui'))
+
+# Ready since the last time, as when the app was closed before it could be installed.
+Wait-For 'the installer ended' { -not (Running 'setup') -and -not (Running 'setup.tmp') }
+Old-Version
+$p = Start-Process "$app\clip-update.exe" 'check' -PassThru -Wait
+Check 'it is ready' ($p.ExitCode -eq 10)
+Start-Process $shortcuts[0]
+Wait-For 'opening the app installs it' { Is-New }
+Wait-For 'and then opens the new version with its window' { ((Command-Line) -match '--updated --open') -and (Running 'clip-ui') }
+
+# An installer that cannot finish: a program stays open, and the app must come back as it was.
+Wait-For 'the installer ended' { -not (Running 'setup') -and -not (Running 'setup.tmp') }
+Old-Version
+$p = Start-Process "$app\clip-update.exe" 'check' -PassThru -Wait
+$held = [IO.File]::Open("$app\clip-ui.exe", 'Open', 'Read', 'Read')
+Start-Process "$app\clip-engine.exe"
+Wait-For 'after an update that fails the old version runs' { (Command-Line) -match '--not-updated' }
+Check 'nothing was replaced' (-not (Is-New))
+$held.Close()
+Stop-Process $web
+Start-Sleep 3
 Start-Process "$app\unins000.exe" $silent
 Wait-For 'the programs are gone' { -not (Test-Path $app) }
 Check 'nothing is left running' (-not (Running 'clip-engine') -and -not (Running 'clip-ui'))
@@ -108,4 +158,5 @@ Check 'the game is as before' ([IO.File]::ReadAllText($rocket) -eq $rocketBefore
 foreach ($shortcut in $shortcuts) { Check "$shortcut is gone" (-not (Test-Path $shortcut)) }
 Check 'the clip is still there' (Test-Path $clip)
 Check 'the settings are still there' (Test-Path "$data\settings.toml")
+Check 'the downloaded version is gone' (-not (Test-Path "$data\update"))
 Check 'the replay is gone' (-not (Test-Path "$data\replay"))

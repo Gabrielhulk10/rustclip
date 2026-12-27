@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use clip_core::*;
-use clip_engine::{Engine, Exporter, Files, Message, Modules, Outside};
+use clip_engine::{Engine, Exporter, Files, Message, Modules, Outside, UpdateTimes, Updater};
 use clip_shared::{ExportJob, Library, NewClip, Settings, Source};
 
 const FRAME: Ticks = TICKS_PER_SEC / 60;
@@ -124,7 +124,30 @@ impl Exporter for FakeExporter {
     }
 }
 
-struct FakeOutside(Sender<Event>);
+/// Always finds a new version. Installing it changes nothing.
+#[derive(Default)]
+struct FakeUpdater {
+    checks: AtomicI64,
+    installs: AtomicI64,
+}
+impl Updater for FakeUpdater {
+    fn check(&self) -> bool {
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+    fn install(&self, _: bool) -> bool {
+        self.installs.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+}
+impl FakeUpdater {
+    fn counts(&self) -> (i64, i64) {
+        (self.checks.load(Ordering::SeqCst), self.installs.load(Ordering::SeqCst))
+    }
+}
+
+/// The second one says whether a window is open.
+struct FakeOutside(Sender<Event>, Arc<AtomicBool>);
 impl Outside for FakeOutside {
     fn event(&mut self, e: &Event, _: &Settings) {
         let _ = self.0.send(e.clone());
@@ -133,6 +156,9 @@ impl Outside for FakeOutside {
     fn apply(&mut self, _: &Settings) {}
     fn open_window(&mut self, _: &OpenTarget) -> Result<()> {
         Ok(())
+    }
+    fn window_is_open(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
 }
 
@@ -143,6 +169,8 @@ struct Bench {
     events: Receiver<Event>,
     copied: Arc<Mutex<Vec<PathBuf>>>,
     exporter: Arc<FakeExporter>,
+    updater: Arc<FakeUpdater>,
+    window: Arc<AtomicBool>,
     video_fails: Arc<AtomicBool>,
     given_back: Arc<AtomicI64>,
     disk_full_after: Arc<Mutex<Option<usize>>>,
@@ -171,6 +199,9 @@ impl Bench {
         let copied = Arc::new(Mutex::new(Vec::new()));
         let exporter = Arc::new(FakeExporter::default());
         let e = exporter.clone();
+        let updater = Arc::new(FakeUpdater::default());
+        let window = Arc::new(AtomicBool::new(false));
+        let (u, w) = (updater.clone(), window.clone());
         let (tx, rx) = channel();
         let (etx, events) = channel();
         let disk_full_after = Arc::new(Mutex::new(None));
@@ -187,6 +218,7 @@ impl Bench {
                     Ok(())
                 }),
                 exporter: e,
+                updater: u,
                 diagnostics: String::new,
                 give_back: Box::new(move || {
                     g.fetch_add(1, Ordering::SeqCst);
@@ -196,7 +228,10 @@ impl Bench {
                     Ok(Box::new(TextWriter(p.to_owned(), String::new(), *full.lock().unwrap())))
                 }),
             };
-            Engine::new(modules, FakeOutside(etx), f, t).unwrap().change_game_after(wait).run(&rx);
+            let engine = Engine::new(modules, FakeOutside(etx, w), f, t).unwrap();
+            let (first, busy) = (Duration::from_millis(300), Duration::from_millis(20));
+            let times = UpdateTimes { first, every: Duration::from_secs(3600), busy };
+            engine.change_game_after(wait).update_times(times).run(&rx);
         });
         Self {
             dir,
@@ -205,6 +240,8 @@ impl Bench {
             events,
             copied,
             exporter,
+            updater,
+            window,
             video_fails,
             given_back,
             disk_full_after,
@@ -733,4 +770,50 @@ fn a_lost_gpu_is_tried_again() {
     b.fill(100);
     b.send(SAVE);
     b.saved();
+}
+
+#[test]
+fn a_new_version_is_installed_when_nobody_plays() {
+    let b = Bench::new("update", |_| {});
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(b.updater.counts(), (1, 1));
+}
+
+#[test]
+fn an_update_waits_for_the_game_and_its_replay() {
+    let b = Bench::new("update-game", |_| {});
+    b.game(Some(1));
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(b.updater.counts(), (0, 0), "the download would slow the game down");
+    // Said by a check that began before the game.
+    b.tx.send(Message::UpdateReady).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    // The replay of the game that closed can still be saved.
+    b.game(None);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(b.updater.counts(), (0, 0));
+}
+
+#[test]
+fn an_update_waits_for_the_window() {
+    let b = Bench::new("update-window", |_| {});
+    b.window.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(b.updater.counts(), (1, 0));
+    b.window.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(b.updater.counts(), (1, 1));
+}
+
+#[test]
+fn updates_can_be_turned_off_and_on() {
+    let b = Bench::new("update-off", |s| s.auto_update = false);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(b.updater.counts(), (0, 0));
+    let mut settings = Settings::load(&b.files.settings);
+    settings.auto_update = true;
+    settings.save(&b.files.settings).unwrap();
+    b.send(Command::ReloadConfig);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(b.updater.counts(), (1, 1));
 }

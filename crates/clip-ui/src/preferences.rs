@@ -87,6 +87,8 @@ pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     page.set_volume_amici(s.voice_volume.into());
     page.set_tracce_separate(s.separate_tracks);
     page.set_avvio(s.start_with_windows);
+    page.set_aggiornamenti(s.auto_update);
+    page.set_versione(env!("CARGO_PKG_VERSION").into());
     page.set_notifica(s.notify);
     page.set_suono(s.sound);
     page.set_cartella(s.clips_dir.to_string_lossy().as_ref().into());
@@ -216,6 +218,7 @@ pub fn read(page: &Preferenze, choices: &Choices, old: &Settings) -> Settings {
         voice_volume: page.get_volume_amici().clamp(0, 100) as u8,
         separate_tracks: page.get_tracce_separate(),
         start_with_windows: page.get_avvio(),
+        auto_update: page.get_aggiornamenti(),
         notify: page.get_notifica(),
         sound: page.get_suono(),
         clips_dir: if folder.is_empty() { old.clips_dir.clone() } else { PathBuf::from(folder.as_str()) },

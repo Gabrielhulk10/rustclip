@@ -1,0 +1,20 @@
+[package]
+name = "clip-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Finds, checks and starts a new version of the app. The engine runs it for a moment and never loads it."
+
+[dependencies]
+base64 = "0.22"
+clip-shared.workspace = true
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+# The TLS and the certificates of Windows itself, as in clip-online.
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
+
+[dev-dependencies]
+getrandom = "0.3"

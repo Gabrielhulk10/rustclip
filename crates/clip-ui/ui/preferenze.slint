@@ -48,6 +48,8 @@ export global Preferenze {
     in property <bool> protette-oltre: false;
     // Sistema e archivio
     in-out property <bool> avvio: true;
+    in-out property <bool> aggiornamenti: true;
+    in property <string> versione: "0.1.0";
     in-out property <bool> notifica: true;
     in-out property <bool> suono: false;
     in-out property <string> cartella: "Video\\Ciak";
@@ -73,6 +75,7 @@ export global Preferenze {
     changed volume-amici => { root.cambiate(); }
     changed tracce-separate => { root.cambiate(); }
     changed avvio => { root.cambiate(); }
+    changed aggiornamenti => { root.cambiate(); }
     changed notifica => { root.cambiate(); }
     changed suono => { root.cambiate(); }
     changed cartella => { root.cambiate(); }

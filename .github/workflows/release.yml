@@ -1,0 +1,66 @@
+name: Release
+
+# Publishes the version that is in Cargo.toml: from then on every app out there installs it by itself.
+# Started by hand, on main. The "release" environment holds the key that signs it, and waits for the owner's approval.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What is new, for the players
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  release:
+    name: Build, try, sign, publish
+    if: github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The version must be a new one
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          newest=$(printf 'v%s\n%s\n' "$version" "$published" | sort -V | tail -1)
+          if [ "$newest" != "v$version" ] || grep -qx "v$version" <<< "$published"; then
+            echo "Raise the version in Cargo.toml: $version is not after the ones already published." >&2
+            exit 1
+          fi
+          test -s crates/clip-update/key.pub
+      - uses: ./.github/actions/installer
+      - name: Sign
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >
+          cargo run --release --locked --target x86_64-pc-windows-gnu -p clip-update --example sign --
+          target/installer/*-Setup-"$VERSION".exe "$VERSION" target/installer/update.txt
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: >
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest
+          --title "$VERSION" --notes "$NOTES"
+          target/installer/*-Setup-"$VERSION".exe target/installer/update.txt

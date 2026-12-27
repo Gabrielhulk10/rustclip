@@ -1,8 +1,8 @@
 ; The installer. Do not compile it by hand: build.py passes the name, the version and the folders.
 ;
 ; It installs for the current user only, so Windows never asks for an administrator password.
-; Installing over an older version updates it. For automatic updates later: the same file, run with
-; /VERYSILENT /SUPPRESSMSGBOXES /NORESTART, closes the app and replaces it without questions.
+; Installing over an older version updates it. For automatic updates clip-update.exe runs the same file with
+; /VERYSILENT and /UPDATE=quiet, or with /SILENT and /UPDATE=open: then the app starts again at the end, whatever happened.
 
 #define Engine "clip-engine.exe"
 #define Window "clip-ui.exe"
@@ -68,6 +68,7 @@ Name: "desktop"; Description: "{cm:CreateDesktopIcon}"
 Source: "{#Programs}\{#Engine}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\{#Window}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\clip-export.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Programs}\clip-update.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\NOTICE.md"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
@@ -89,11 +90,21 @@ Filename: "{app}\{#Engine}"; Parameters: "--uninstall"; RunOnceId: "Undo"
 ; Only what the app can make again. Clips, library and settings always stay.
 Type: filesandordirs; Name: "{localappdata}\{#AppName}\replay"
 Type: filesandordirs; Name: "{localappdata}\{#AppName}\copies"
+Type: filesandordirs; Name: "{localappdata}\{#AppName}\update"
 
 [Code]
 const
   { From clip-engine: the one that was running did not end in time. }
   STILL_RUNNING = 3;
+
+var
+  Installed: Boolean;
+
+{ "quiet" or "open" when the app itself started this update, empty when a person did. }
+function Update: String;
+begin
+  Result := ExpandConstant('{param:UPDATE|}');
+end;
 
 { Asks the engine that is running to close, and waits. "Engine" may be another copy of the same program.
   Answers 0 when none is running, 3 when it did not end in time, anything else when "Engine" itself does not work. }
@@ -122,18 +133,23 @@ begin
   end;
 end;
 
-{ The window closes by itself a moment after the engine, unless something is open in the editor. }
-function WindowCloses: Boolean;
+function Closes(Name: String): Boolean;
 var
   Tries: Integer;
 begin
   Tries := 0;
-  while InUse('{#Window}') and (Tries < 25) do
+  while InUse(Name) and (Tries < 25) do
   begin
     Sleep(200);
     Tries := Tries + 1;
   end;
-  Result := not InUse('{#Window}');
+  Result := not InUse(Name);
+end;
+
+{ The window closes by itself a moment after the engine, unless something is open in the editor. }
+function WindowCloses: Boolean;
+begin
+  Result := Closes('{#Window}');
 end;
 
 function InitializeSetup: Boolean;
@@ -157,9 +173,39 @@ begin
     Result := CustomMessage('EngineOpen') + #13#10#13#10 + CustomMessage('TryAgain')
   else if Code <> 0 then
     Result := FmtMessage(CustomMessage('Broken'), [Format('%.8x', [Code])])
+  { An engine that starts an update as soon as it is opened does not answer yet, and ends in a moment. }
+  else if (Update <> '') and not Closes('{#Engine}') then
+    Result := CustomMessage('EngineOpen')
+  { A window that stays open is left to Setup, which asks before closing it. An update cannot ask: another time. }
+  else if not WindowCloses and (Update <> '') then
+    Result := CustomMessage('WindowOpen');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then
+    Installed := True;
+end;
+
+{ The player had the app running, so it runs again: the new version, or the old one if this one could not be installed. }
+procedure DeinitializeSetup;
+var
+  Arguments: String;
+  Code: Integer;
+begin
+  if Update = '' then
+    exit;
+  if Installed then
+    Arguments := '--updated'
   else
-    { A window that stays open is left to Setup, which asks before closing it. }
-    WindowCloses;
+    Arguments := '--not-updated';
+  if Update = 'open' then
+    Arguments := Arguments + ' --open';
+  try
+    Exec(ExpandConstant('{app}\{#Engine}'), Arguments, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code);
+  except
+    Log('The app did not start again: ' + GetExceptionMessage);
+  end;
 end;
 
 function InitializeUninstall: Boolean;

@@ -116,6 +116,8 @@ pub struct Settings {
     pub voice_volume: u8,
     pub separate_tracks: bool,
     pub start_with_windows: bool,
+    /// New versions of the app install themselves while nobody plays.
+    pub auto_update: bool,
     pub notify: bool,
     pub sound: bool,
     pub clips_dir: PathBuf,
@@ -145,6 +147,7 @@ impl Default for Settings {
             voice_volume: 100,
             separate_tracks: true,
             start_with_windows: false,
+            auto_update: true,
             notify: true,
             sound: true,
             clips_dir: crate::paths::default_clips_dir(),
