@@ -2,7 +2,7 @@
 
 Account, amici, commenti e condivisione per l'app. **L'originale di una clip resta sul PC di chi l'ha fatta.** Quando la condivide, l'app mette online una copia leggera che scade, così gli amici la vedono anche a PC spento. L'app registra anche senza tutto questo.
 
-**Stato (25 dicembre 2026):** scritto e provato in locale, con finti Discord e Steam, un archivio di prova e il Windows simulato (Wine). Non è online. Restano da provare un accesso vero, i servizi gratuiti e l'app su un PC vero.
+**Stato (25 dicembre 2026):** scritto e provato in locale, con finti Discord e Steam, un archivio di prova e il Windows simulato (Wine). Dal 27 dicembre 2026 il servizio è online su `https://ciak-clip.onrender.com`. Restano da provare un accesso vero, un caricamento vero e l'app su un PC vero.
 
 | Cartella | Cosa fa |
 |---|---|
@@ -85,7 +85,7 @@ Nessun sistema è impossibile da violare. Questo è costruito perché sia diffic
 3. **Discord:** nel [portale sviluppatori](https://discord.com/developers/applications) crea un'app e in OAuth2 aggiungi `https://NOME.onrender.com/v1/login/discord/callback`. Steam non richiede chiavi.
 4. **Render:** crea un Web Service gratuito dal ramo `main`, con Root Directory `server/clip-server`, linguaggio Docker, Health Check Path `/health` e queste variabili: `PUBLIC_URL`, `DATABASE_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `PROXIES`.
 5. **`PROXIES`** dice quanti passaggi di Render stanno davanti al server. Si parte da 3. Per misurarlo apri `/health` da un browser e leggi nel log la riga `x-forwarded-for entries=N`: N è il valore giusto. Se è sbagliato, i limiti per indirizzo contano male.
-6. Scrivi l'indirizzo del servizio in `clip_online::SERVER`.
+6. Scrivi l'indirizzo del servizio in `clip_online::SERVER`. Per provare l'accesso su Windows: `cargo run -p clip-online --example prova_accesso`.
 
 Moderazione, da un PC fidato con `DATABASE_URL`: `clip-server admin reports`.
 
