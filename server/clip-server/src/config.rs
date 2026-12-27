@@ -65,14 +65,14 @@ impl Default for Limits {
             copy_ms: 3 * 60 * 1000,
             copy_days: 7,
             user_bytes: 300 * MB,
-            // Tigris gives 5 GB, 10,000 writes and 100,000 reads a month. An upload takes
-            // two writes, and a view up to about eight reads in a browser.
-            total_bytes: 4800 * MB,
+            // Backblaze gives 10 GB, and 1 GB of downloads a day: about 50 copies of the largest
+            // size. An upload takes its space twice until it has been checked and cleaned up.
+            total_bytes: 7000 * MB,
             user_uploads: 10,
-            total_uploads: 120,
-            user_views: 80,
-            link_views: 150,
-            total_views: 400,
+            total_uploads: 80,
+            user_views: 25,
+            link_views: 25,
+            total_views: 60,
         }
     }
 }
