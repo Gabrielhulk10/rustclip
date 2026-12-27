@@ -19,6 +19,9 @@ use crate::log;
 
 /// How long the replay can still be saved after the game closes.
 const KEEP_AFTER_STOP: Duration = Duration::from_secs(180);
+/// How long another game must stay in use before it is recorded instead. Its session empties the replay, and a player
+/// who only looks at another game wants to find the replay of the first one.
+const CHANGE_GAME_AFTER: Duration = Duration::from_secs(10);
 /// Waits before trying again when recording cannot start.
 const RETRY: [Duration; 4] =
     [Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
@@ -156,6 +159,9 @@ pub struct Engine<O: Outside> {
     hub: Hub,
     tx: Sender<Message>,
     game: Option<GameInfo>,
+    /// Another game that is in use while `game` is still being recorded, and when to record it instead.
+    next_game: Option<(GameInfo, Instant)>,
+    change_game_after: Duration,
     session: Option<Session>,
     /// Format and game of the replay still in the hub, also after its session ended.
     saved_info: Option<(StreamInfo, String)>,
@@ -208,6 +214,8 @@ impl<O: Outside> Engine<O> {
             hub,
             tx,
             game: None,
+            next_game: None,
+            change_game_after: CHANGE_GAME_AFTER,
             session: None,
             saved_info: None,
             recording: None,
@@ -228,6 +236,12 @@ impl<O: Outside> Engine<O> {
         })
     }
 
+    /// Another wait before a new game takes the place of the one being recorded. For the tests.
+    pub fn change_game_after(mut self, wait: Duration) -> Self {
+        self.change_game_after = wait;
+        self
+    }
+
     /// Runs until `Command::Quit` or until every sender is gone.
     pub fn run(mut self, rx: &Receiver<Message>) {
         self.outside.apply(&self.settings);
@@ -238,7 +252,8 @@ impl<O: Outside> Engine<O> {
         loop {
             // Sleeps for as long as nothing happens, so an idle engine uses no CPU.
             let waits = [self.retry_at, self.forget_at, self.give_back_at];
-            let next = waits.into_iter().flatten().chain(self.to_save.iter().map(|s| s.at)).min();
+            let next_game = self.next_game.as_ref().map(|(_, at)| *at);
+            let next = waits.into_iter().flatten().chain(next_game).chain(self.to_save.iter().map(|s| s.at)).min();
             let message = match next {
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -282,6 +297,9 @@ impl<O: Outside> Engine<O> {
     fn deadline(&mut self) {
         let now = Instant::now();
         self.save_until(now);
+        if self.next_game.as_ref().is_some_and(|(_, at)| *at <= now) {
+            self.take_next_game();
+        }
         if self.retry_at.is_some_and(|t| t <= now) {
             self.retry_at = None;
             self.update();
@@ -305,26 +323,16 @@ impl<O: Outside> Engine<O> {
         }
         match message {
             Message::Command(c) => self.command(c),
-            Message::Game(None) if self.game.is_none() => {}
-            Message::Game(game) => {
-                log::write(&format!("game: {}", game.as_ref().map_or("none", |g| &g.name)));
-                self.game = game.clone();
-                self.failures = 0;
-                self.retry_at = None;
-                self.update();
-                self.emit(&Event::GameChanged(game.clone()));
-                if let Some((id, game)) = game.and_then(|g| Some(((self.modules.needs_setup)(&g)?, g))) {
-                    if self.to_set_up.iter().all(|(known, _)| *known != id) {
-                        self.to_set_up.push((id, game.name));
-                        self.ask_setup(self.to_set_up.len() - 1);
-                    }
-                }
-            }
+            Message::Game(game) => self.game_in_use(game),
             // Said by a session that was replaced in the meantime.
             Message::Module(session, _) if session != self.sessions || self.session.is_none() => {}
             Message::Module(_, Event::SourceClosed) => {
-                // The game watcher looks once a second and will say the same.
-                self.handle(Message::Game(None));
+                if self.next_game.is_some() {
+                    self.take_next_game();
+                } else if self.game.is_some() {
+                    // The game watcher looks once a second and will say the same.
+                    self.change_game(None);
+                }
             }
             Message::Module(_, Event::FramesDropped { total }) => {
                 if let Some(s) = &mut self.session {
@@ -419,6 +427,10 @@ impl<O: Outside> Engine<O> {
             }
             Command::ToggleRecording => {
                 let starting = self.recording.is_none();
+                if starting {
+                    // What the player sees now is what they want to record.
+                    self.take_next_game();
+                }
                 if self.recording.is_some() {
                     self.recording_off();
                 } else {
@@ -466,6 +478,50 @@ impl<O: Outside> Engine<O> {
             // For who keeps the list of windows.
             Command::Listen => {}
             Command::Quit => unreachable!("handled by run"),
+        }
+    }
+
+    // --- Game ---
+
+    /// The game watcher says which game is in use. The one before can still be open.
+    fn game_in_use(&mut self, game: Option<GameInfo>) {
+        let same = |a: &GameInfo, b: &GameInfo| (a.window, a.pid) == (b.window, b.pid);
+        match (&self.game, game) {
+            (None, None) => {}
+            (Some(now), Some(new)) if self.next_game.is_some() && same(now, &new) => {
+                log::write(&format!("game: back to {}", new.name));
+                self.next_game = None;
+            }
+            // The other game closed. If this one did too, the capture says so.
+            (Some(_), None) if self.next_game.is_some() => self.next_game = None,
+            // A new window of the same program takes the place of the old one.
+            (Some(now), Some(new)) if self.session.is_some() && now.pid != new.pid => {
+                log::write(&format!("game: {} too, recorded if it stays", new.name));
+                self.next_game = Some((new, Instant::now() + self.change_game_after));
+            }
+            (_, game) => self.change_game(game),
+        }
+    }
+
+    fn take_next_game(&mut self) {
+        if let Some((game, _)) = self.next_game.take() {
+            self.change_game(Some(game));
+        }
+    }
+
+    fn change_game(&mut self, game: Option<GameInfo>) {
+        log::write(&format!("game: {}", game.as_ref().map_or("none", |g| &g.name)));
+        self.next_game = None;
+        self.game = game.clone();
+        self.failures = 0;
+        self.retry_at = None;
+        self.update();
+        self.emit(&Event::GameChanged(game.clone()));
+        if let Some((id, game)) = game.and_then(|g| Some(((self.modules.needs_setup)(&g)?, g))) {
+            if self.to_set_up.iter().all(|(known, _)| *known != id) {
+                self.to_set_up.push((id, game.name));
+                self.ask_setup(self.to_set_up.len() - 1);
+            }
         }
     }
 
