@@ -775,6 +775,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "clip-core",
+ "clip-media",
  "clip-shared",
  "getrandom 0.3.4",
  "serde",
