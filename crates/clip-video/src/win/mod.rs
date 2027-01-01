@@ -1,4 +1,5 @@
 mod capture;
+mod card;
 mod convert;
 mod device;
 mod encoder;
