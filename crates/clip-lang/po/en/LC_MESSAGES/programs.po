@@ -608,6 +608,9 @@ msgstr "This sign-in already belongs to another account."
 msgid "Il browser non ha confermato l'accesso. Riprova, oppure usa l'altro servizio."
 msgstr "The browser didn't confirm the sign-in. Try again, or use the other service."
 
+msgid "Il browser non si apre. L'indirizzo è {address}"
+msgstr "The browser doesn't open. The address is {address}"
+
 msgid "Accesso riuscito"
 msgstr "Signed in"
 

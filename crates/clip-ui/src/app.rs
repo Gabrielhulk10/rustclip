@@ -25,6 +25,8 @@ const SAMPLES: &str = "CIAK_ESEMPI";
 const LAYOUT: Duration = Duration::from_millis(50);
 /// A little more than the pause after which the player rests.
 const RESTING: Duration = Duration::from_secs(31);
+/// Opened only when the person presses the button in the settings.
+const DONATIONS: &str = "https://ko-fi.com/gabrielhulk10";
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
@@ -231,6 +233,16 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
     on!(on_annulla_elimina, |app| app.undo_delete());
     let page = window.global::<Preferenze>();
     page.on_combinazione(|text, ctrl, alt, shift| crate::shortcut::shortcut_name(&text, ctrl, alt, shift).into());
+    page.on_sostieni({
+        let weak = Rc::downgrade(app);
+        move || {
+            if let Some(app) = weak.upgrade() {
+                if clip_online::open_browser(DONATIONS).is_err() {
+                    app.say(&say!("Il browser non si apre. L'indirizzo è {address}", address = DONATIONS));
+                }
+            }
+        }
+    });
     if samples {
         on!(on_salva, |app| app.say(t("Prova: il motore che registra non è ancora collegato")));
         on!(on_copia, |app, _id| app.say(t("Prova: la copia per Discord arriva con il motore")));

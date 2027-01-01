@@ -57,6 +57,8 @@ Si cambiano tutti nelle impostazioni.
 
 La cosa più utile adesso è **provarla sul tuo PC e [raccontarci com'è andata](https://github.com/Gabrielhulk10/rustclip/issues/new/choose)**, soprattutto con una scheda grafica Intel, che nessuno ha ancora provato. Se l'idea ti piace, una stella aiuta altri giocatori a trovarla.
 
+Ciak è gratis e lo resta. Se vuoi sostenerla c'è una [pagina Ko-fi](https://ko-fi.com/gabrielhulk10): le donazioni sono facoltative e non sbloccano niente.
+
 Per modificare il codice parti da [CONTRIBUTING.md](CONTRIBUTING.md), in inglese. Puoi scrivere anche in italiano.
 
 ## Nome e licenza

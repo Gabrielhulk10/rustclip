@@ -61,6 +61,8 @@ export global Preferenze {
     // Una modifica fatta dalla persona o da Rust: chi salva controlla se c'è davvero qualcosa di nuovo.
     callback cambiate();
     callback scegli-cartella();
+    // Apre nel browser la pagina delle donazioni.
+    callback sostieni();
     // Chiesto quando si apre la pagina: i microfoni si collegano e si staccano.
     callback elenca-microfoni();
     changed durata => { root.cambiate(); }
