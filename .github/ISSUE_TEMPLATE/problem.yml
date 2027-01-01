@@ -1,0 +1,44 @@
+name: Problem / Problema
+description: Something doesn't work, or works badly. English or Italian. / Qualcosa non va.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Don't write private information here. / Le segnalazioni sono pubbliche.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Cosa è successo, e cosa ti aspettavi?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again? / Come si ripete?
+  - type: input
+    id: version
+    attributes:
+      label: Version of Ciak / Versione di Ciak
+      description: In the settings, next to the automatic updates. / Nelle impostazioni, vicino agli aggiornamenti automatici.
+      placeholder: 0.1.6
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows and graphics card / Windows e scheda grafica
+      placeholder: Windows 11, Intel Arc A750
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game / Gioco
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        The last lines of %LOCALAPPDATA%\Ciak\engine.log, if you can. Read them first: they can contain the name of your
+        Windows user. / Le ultime righe di quel file, se puoi. Prima leggile: possono contenere il nome del tuo utente.
+      render: text

@@ -1,0 +1,40 @@
+name: Download counter
+
+# Counts the downloads of the installer, for the README. GitHub's own total would also count update.txt, which every
+# installed app reads when it looks for a new version. The number goes in the "badges" branch, which holds nothing else.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [main]
+    paths: [.github/workflows/downloads.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: downloads
+
+jobs:
+  count:
+    name: Count
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Count and save
+        run: |
+          count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[].assets[] | select(.name | endswith(".exe")) | .download_count' | awk '{ n += $1 } END { print n + 0 }')
+          mkdir badges && cd badges
+          jq -n --arg n "$count" '{schemaVersion: 1, label: "installer downloads", message: $n, color: "3bd686"}' | tee downloads.json
+          git init -q -b badges
+          git add downloads.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Count the downloads"
+          gh auth setup-git
+          git push -q --force "https://github.com/$GITHUB_REPOSITORY.git" badges

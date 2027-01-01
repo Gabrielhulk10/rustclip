@@ -1,28 +1,16 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+**The released files have no Windows signature.** Windows warns whoever opens them, because it does not know who made them.
 
-**Status:** the project is applying to SignPath Foundation. Until the application is accepted, the released files have no
-Windows signature, and Windows warns whoever opens them.
+## How the files are made
 
-## What gets signed
+The installer on the [releases page](https://github.com/Gabrielhulk10/rustclip/releases) is built by
+[GitHub Actions](.github/workflows/release.yml) from the source code on the `main` branch of this repository, never on somebody's PC.
+Every release needs the manual approval of the maintainer, [Gabrielhulk10](https://github.com/Gabrielhulk10).
 
-Only the programs and the installer of this project, built by [GitHub Actions](.github/workflows/release.yml) from the source
-code on the `main` branch of this repository. Files built on somebody's PC are never signed.
-
-## Team roles
-
-- Committers and reviewers: [Gabrielhulk10](https://github.com/Gabrielhulk10)
-- Approvers: [Gabrielhulk10](https://github.com/Gabrielhulk10)
-
-Changes proposed by anybody else go through a pull request, and reach `main` only with the approval of a reviewer. Every release
-needs the manual approval of an approver. Everybody in the team uses two-factor authentication.
-
-## Privacy policy
-
-See [PRIVACY.md](PRIVACY.md).
+Automatic updates have a signature of their own, which is not the one that Windows looks for: the installed app checks it with
+[`key.pub`](crates/clip-update/key.pub), and installs nothing without it.
 
 ## Reporting a problem
 
-If a released file looks wrong, open an [issue](https://github.com/Gabrielhulk10/rustclip/issues). A signed file that breaks the
-rules of SignPath Foundation can also be reported to support@signpath.io.
+If a released file looks wrong, open an [issue](https://github.com/Gabrielhulk10/rustclip/issues).
