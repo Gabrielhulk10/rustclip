@@ -334,7 +334,7 @@ pub fn go_first(device: &ID3D11Device, first: bool) -> &'static str {
 }
 
 /// Text up to the first zero, as Windows stores it in fixed-size fields.
-fn text(field: &[u16]) -> String {
+pub fn text(field: &[u16]) -> String {
     let end = field.iter().position(|c| *c == 0).unwrap_or(field.len());
     String::from_utf16_lossy(&field[..end])
 }
