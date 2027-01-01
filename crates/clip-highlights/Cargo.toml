@@ -7,6 +7,7 @@ license.workspace = true
 description = "Automatic clips: follows kills, goals and wins through what the games publish themselves."
 
 [dependencies]
+clip-lang.workspace = true
 clip-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

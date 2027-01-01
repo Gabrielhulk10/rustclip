@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clip_core::{AudioTrack, Command, Event, OpenTarget, SaveOrigin};
+use clip_lang::{say, t};
 use clip_shared::{paths, Client, ExportProgress, Library, NewClip, ServerProcess, Settings, APP_NAME};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel};
@@ -163,11 +164,13 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
 
     window.set_esempi(samples);
     if samples {
+        speak("");
         *app.clips.borrow_mut() = window.get_elenco().iter().collect();
         window.set_totale(app.clips.borrow().len() as i32);
         return;
     }
     let settings = Settings::load(&paths::settings_file());
+    speak(&settings.language);
     window.set_replay_attivo(settings.replay_on);
     *app.choices.borrow_mut() = preferences::show(&settings, &windows_api::monitors(), &window.global::<Preferenze>());
     *app.settings.borrow_mut() = settings;
@@ -175,7 +178,7 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
     app.reload();
     app.show(open);
     if let Some(reason) = problem {
-        app.say(&format!("Libreria non leggibile: {reason}"));
+        app.say(&say!("Libreria non leggibile: {reason}", reason));
     }
     app.connect();
     let weak = Rc::downgrade(&app);
@@ -186,6 +189,15 @@ pub fn start(window: &Finestra, open: &OpenTarget) {
             }
         }
     });
+}
+
+/// The language of the texts from here and of those in the window's own files. Empty is the language of Windows.
+fn speak(language: &str) {
+    let code = clip_lang::choose(language);
+    // The window's files are in Italian: their own language has no name.
+    if let Err(e) = slint::select_bundled_translation(if code == "it" { "" } else { code }) {
+        eprintln!("language {code}: {e}");
+    }
 }
 
 /// Called when the window closes: nothing may outlive it.
@@ -220,14 +232,14 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
     let page = window.global::<Preferenze>();
     page.on_combinazione(|text, ctrl, alt, shift| crate::shortcut::shortcut_name(&text, ctrl, alt, shift).into());
     if samples {
-        on!(on_salva, |app| app.say("Prova: il motore che registra non è ancora collegato"));
-        on!(on_copia, |app, _id| app.say("Prova: la copia per Discord arriva con il motore"));
-        on!(on_esporta, |app, _cut| app.say("Prova: l'esportazione arriva con il motore"));
+        on!(on_salva, |app| app.say(t("Prova: il motore che registra non è ancora collegato")));
+        on!(on_copia, |app, _id| app.say(t("Prova: la copia per Discord arriva con il motore")));
+        on!(on_esporta, |app, _cut| app.say(t("Prova: l'esportazione arriva con il motore")));
         page.on_scegli_cartella({
             let weak = Rc::downgrade(app);
             move || {
                 if let Some(app) = weak.upgrade() {
-                    app.say("Prova: con le clip vere qui si sceglie la cartella");
+                    app.say(t("Prova: con le clip vere qui si sceglie la cartella"));
                 }
             }
         });
@@ -240,7 +252,7 @@ fn connect_callbacks(window: &Finestra, app: &Rc<App>, samples: bool) {
     on!(on_copia, |app, id| app.with_path(id, |path| app.send(&Command::CopyClip(path.into()))));
     on!(on_guarda, |app, id| app.with_path(id, |path| {
         if !windows_api::open(path) {
-            app.say("Il file della clip non si apre: forse è stato spostato");
+            app.say(t("Il file della clip non si apre: forse è stato spostato"));
         }
     }));
     on!(on_esporta, |app, cut| app.start_export(&cut));
@@ -361,7 +373,7 @@ impl App {
         let Some(library) = &self.library else { return };
         let list = match library.clips() {
             Ok(list) => list,
-            Err(e) => return self.say(&format!("Libreria non leggibile: {e}")),
+            Err(e) => return self.say(&say!("Libreria non leggibile: {reason}", reason = e)),
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         let day = windows_api::local_time;
@@ -462,7 +474,7 @@ impl App {
     fn store(&self, change: impl FnOnce(&Library) -> clip_core::Result<()>) -> bool {
         match self.library.as_ref().map(change) {
             Some(Err(e)) => {
-                self.say(&format!("Modifica non salvata: {e}"));
+                self.say(&say!("Modifica non salvata: {e}", e));
                 false
             }
             _ => true,
@@ -543,7 +555,7 @@ impl App {
         if self.store(|l| l.add(clip).and_then(|id| l.rename(id, title))) {
             self.new.borrow_mut().insert(clip.path.clone());
             self.reload();
-            self.say("Clip salvata nella Libreria");
+            self.say(t("Clip salvata nella Libreria"));
         }
     }
 
@@ -770,7 +782,7 @@ impl App {
                 page.set_attiva(false);
                 self.cannot_play();
                 if self.montage.is_open() {
-                    self.say("L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora");
+                    self.say(t("L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora"));
                 }
             }
             Part::Tracks(tracks) => {
@@ -829,14 +841,29 @@ impl App {
             return;
         }
         if let Err(e) = new.save(&paths::settings_file()) {
-            return self.say(&format!("Impostazioni non salvate: {e}"));
+            return self.say(&say!("Impostazioni non salvate: {e}", e));
         }
+        let language = (self.settings.borrow().language != new.language).then(|| new.language.clone());
         *self.settings.borrow_mut() = new;
         self.show_used();
         if let Some(client) = &*self.client.borrow() {
             // When the engine is gone, it reads the file at the next start.
             let _ = client.send(&Command::ReloadConfig);
         }
+        if let Some(language) = language {
+            speak(&language);
+            self.say_again();
+        }
+    }
+
+    /// Writes again what does not follow the language by itself.
+    fn say_again(&self) {
+        let Some(w) = self.window() else { return };
+        *self.choices.borrow_mut() =
+            preferences::show(&self.settings.borrow(), &windows_api::monitors(), &w.global::<Preferenze>());
+        self.list_microphones();
+        self.reload();
+        self.show_feed();
     }
 
     /// The clips that a limit of `limit` bytes would delete. `None` if the library cannot tell.
@@ -844,7 +871,7 @@ impl App {
         match self.library.as_ref()?.old_auto_clips(limit) {
             Ok(clips) => Some(clips),
             Err(e) => {
-                self.say(&format!("Libreria non leggibile: {e}"));
+                self.say(&say!("Libreria non leggibile: {reason}", reason = e));
                 None
             }
         }
@@ -884,34 +911,44 @@ impl App {
         let (title, text, yes, no) = match self.questions.borrow().front() {
             None => Default::default(),
             Some(Question::SetUp { name, .. }) => (
-                format!("Attivare le clip automatiche in {name}?"),
-                "Ciak cambia una piccola impostazione del gioco. Puoi annullarla quando vuoi.".to_string(),
-                "Attiva",
-                "No",
+                say!("Attivare le clip automatiche in {name}?", name),
+                t("Ciak cambia una piccola impostazione del gioco. Puoi annullarla quando vuoi.").to_string(),
+                t("Attiva"),
+                t("No"),
             ),
             Some(Question::Restart { name }) => (
-                "Clip automatiche attivate".to_string(),
-                format!("Se {name} è aperto, chiudilo e riaprilo perché funzionino."),
-                "Ho capito",
+                t("Clip automatiche attivate").to_string(),
+                say!("Se {name} è aperto, chiudilo e riaprilo perché funzionino.", name),
+                t("Ho capito"),
                 "",
             ),
             Some(Question::Social(sure)) => {
                 let (title, text, yes) = sure.words();
-                (title, text, yes, "Annulla")
+                (title, text, yes, t("Annulla"))
             }
             Some(Question::DeleteOld { gb, count, bytes }) => (
                 if *count == 1 {
-                    format!("Eliminare per sempre 1 clip automatica ({})?", format::size(*bytes))
+                    say!("Eliminare per sempre 1 clip automatica ({size})?", size = format::size(*bytes))
                 } else {
-                    format!("Eliminare per sempre {count} clip automatiche ({})?", format::size(*bytes))
+                    say!("Eliminare per sempre {count} clip automatiche ({size})?", count, size = format::size(*bytes))
                 },
-                format!(
-                    "Con un limite di {gb} GB, Ciak {} al prossimo salvataggio o al prossimo avvio, senza passare dal \
-                     Cestino. Continuerà poi con le clip automatiche più vecchie ogni volta che si supera il limite.",
-                    if *count == 1 { "la elimina" } else { "le elimina" }
-                ),
-                "Elimina",
-                "Annulla",
+                if *count == 1 {
+                    say!(
+                        "Con un limite di {gb} GB, Ciak la elimina al prossimo salvataggio o al prossimo avvio, senza \
+                         passare dal Cestino. Continuerà poi con le clip automatiche più vecchie ogni volta che si \
+                         supera il limite.",
+                        gb
+                    )
+                } else {
+                    say!(
+                        "Con un limite di {gb} GB, Ciak le elimina al prossimo salvataggio o al prossimo avvio, senza \
+                         passare dal Cestino. Continuerà poi con le clip automatiche più vecchie ogni volta che si \
+                         supera il limite.",
+                        gb
+                    )
+                },
+                t("Elimina"),
+                t("Annulla"),
             ),
         };
         let serious = matches!(self.questions.borrow().front(), Some(Question::DeleteOld { .. } | Question::Social(_)));
@@ -1002,7 +1039,7 @@ impl App {
     fn send(&self, command: &Command) {
         let sent = self.client.borrow().as_ref().is_some_and(|c| c.send(command).is_ok());
         if !sent {
-            self.say("Il motore di Ciak non è acceso: avvialo dalla Libreria");
+            self.say(t("Il motore di Ciak non è acceso: avvialo dalla Libreria"));
         }
     }
 
@@ -1015,12 +1052,12 @@ impl App {
 
     fn start_engine(&self) {
         let Some(engine) = program("clip-engine.exe") else {
-            return self.say("Il motore non è ancora installato: manca clip-engine.exe");
+            return self.say(t("Il motore non è ancora installato: manca clip-engine.exe"));
         };
         match std::process::Command::new(engine).spawn() {
             // The timer connects as soon as it answers.
-            Ok(_) => self.say("Avvio il motore..."),
-            Err(e) => self.say(&format!("Il motore non parte: {e}")),
+            Ok(_) => self.say(t("Avvio il motore...")),
+            Err(e) => self.say(&say!("Il motore non parte: {e}", e)),
         }
     }
 
@@ -1043,11 +1080,11 @@ impl App {
         }
         if self.export.borrow().as_ref().is_some_and(|e| !e.finished) {
             self.leaving.set(true);
-            return self.say("Ciak è spento: la finestra si chiude quando l'esportazione è finita");
+            return self.say(t("Ciak è spento: la finestra si chiude quando l'esportazione è finita"));
         }
         // What is open there is not saved anywhere.
         if self.preview.borrow().is_some() || self.montage.is_open() {
-            return self.say("Ciak è spento: chiudi tu la finestra quando hai finito qui");
+            return self.say(t("Ciak è spento: chiudi tu la finestra quando hai finito qui"));
         }
         let _ = slint::quit_event_loop();
     }
@@ -1068,27 +1105,27 @@ impl App {
                 self.new.borrow_mut().insert(path);
                 w.set_errore_salvataggio(false);
                 self.reload();
-                self.say(if origin == SaveOrigin::Auto { "Clip automatica salvata" } else { "Clip salvata" });
+                self.say(if origin == SaveOrigin::Auto { t("Clip automatica salvata") } else { t("Clip salvata") });
             }
             Some(Event::SaveFailed { .. }) => w.set_errore_salvataggio(true),
-            Some(Event::Copying) => self.say("Riduco la clip per farla stare nel limite..."),
-            Some(Event::ClipCopied { .. }) => self.say("Clip copiata: incollala in Discord con Ctrl+V"),
-            Some(Event::CopyFailed { reason }) => self.say(&format!("Copia non riuscita: {reason}")),
+            Some(Event::Copying) => self.say(t("Riduco la clip per farla stare nel limite...")),
+            Some(Event::ClipCopied { .. }) => self.say(t("Clip copiata: incollala in Discord con Ctrl+V")),
+            Some(Event::CopyFailed { reason }) => self.say(&say!("Copia non riuscita: {reason}", reason)),
             Some(Event::Show(target)) => {
                 self.show(&target);
                 w.window().set_minimized(false);
                 windows_api::bring_to_front(self.handle());
             }
             Some(Event::DeviceLost { module, .. }) => self.say(match module {
-                "audio" => "L'audio si è interrotto: provo a riprenderlo",
-                "video" => "La cattura si è interrotta: provo a riprenderla",
-                _ => "Un componente si è interrotto: provo a riprenderlo",
+                "audio" => t("L'audio si è interrotto: provo a riprenderlo"),
+                "video" => t("La cattura si è interrotta: provo a riprenderla"),
+                _ => t("Un componente si è interrotto: provo a riprenderlo"),
             }),
             Some(Event::OldClipsDeleted { count }) => {
                 self.reload();
                 self.say(&match count {
-                    1 => "Eliminata 1 vecchia clip automatica".to_string(),
-                    n => format!("Eliminate {n} vecchie clip automatiche"),
+                    1 => t("Eliminata 1 vecchia clip automatica").to_string(),
+                    n => say!("Eliminate {n} vecchie clip automatiche", n),
                 });
             }
             Some(Event::AutoClipsSetup { id, name }) => {
@@ -1101,8 +1138,8 @@ impl App {
                 }
             }
             // An automatic one says nothing: there may be many.
-            Some(Event::BookmarkAdded { label: None, .. }) => self.say("Segnalibro aggiunto"),
-            Some(Event::BookmarkFailed { reason }) => self.say(&format!("Segnalibro non aggiunto: {reason}")),
+            Some(Event::BookmarkAdded { label: None, .. }) => self.say(t("Segnalibro aggiunto")),
+            Some(Event::BookmarkFailed { reason }) => self.say(&say!("Segnalibro non aggiunto: {reason}", reason)),
             Some(
                 Event::BookmarkAdded { .. }
                 | Event::GameChanged(_)
@@ -1135,7 +1172,7 @@ impl App {
                     Some(i) => w.invoke_mostra_clip(i as i32),
                     None => {
                         w.invoke_mostra_libreria();
-                        self.say("La clip non è più nella libreria");
+                        self.say(t("La clip non è più nella libreria"));
                     }
                 }
             }
@@ -1150,9 +1187,9 @@ impl App {
             return;
         }
         let Some(program) = program("clip-export.exe") else {
-            return self.say("L'esportazione non è ancora installata: manca clip-export.exe");
+            return self.say(t("L'esportazione non è ancora installata: manca clip-export.exe"));
         };
-        let output = self.output(&record, cut.id, cut.copia, "taglio");
+        let output = self.output(&record, cut.id, cut.copia, t("taglio"));
         let limit = self.settings.borrow().discord_limit_mb;
         let seconds = record.duration.as_secs_f32();
         let job = export::job(cut, &self.montage.tracks(cut.id).unwrap_or_else(|| self.tracks.borrow().clone()), record.path, format::megabytes(record.bytes), seconds, limit, output);
@@ -1184,7 +1221,7 @@ impl App {
                 *self.export.borrow_mut() = Some(Export { child, id, copy, length, finished: false });
                 w.set_esportazione(0);
             }
-            Err(e) => self.say(&format!("Esportazione non riuscita: {e}")),
+            Err(e) => self.say(&say!("Esportazione non riuscita: {reason}", reason = e)),
         }
     }
 
@@ -1208,15 +1245,15 @@ impl App {
             return;
         }
         if let Some(gone) = edit.parts.iter().find(|p| !p.source.path.is_file()) {
-            return self.say(&format!("“{}” non c'è più sul disco: togli quel pezzo", gone.source.name));
+            return self.say(&say!("“{name}” non c'è più sul disco: togli quel pezzo", name = gone.source.name));
         }
         if edit.music.as_ref().is_some_and(|s| !s.music.path.is_file()) {
-            return self.say("La musica non c'è più sul disco: cambiala o toglila");
+            return self.say(t("La musica non c'è più sul disco: cambiala o toglila"));
         }
         let Some(program) = program("clip-export.exe") else {
-            return self.say("L'esportazione non è ancora installata: manca clip-export.exe");
+            return self.say(t("L'esportazione non è ancora installata: manca clip-export.exe"));
         };
-        let output = self.output(&record, id, copy, "montaggio");
+        let output = self.output(&record, id, copy, t("montaggio"));
         let job = edit.job(profile, self.settings.borrow().discord_limit_mb, &volumes, output, copy);
         self.run_export(&w, &program, &job, &job.output, (id, copy, Duration::from_millis(edit.length())));
     }
@@ -1237,12 +1274,12 @@ impl App {
             Some(ExportProgress::Failed { reason }) => {
                 export.finished = true;
                 self.leaving.set(false);
-                self.say(&format!("Esportazione non riuscita: {reason}"));
+                self.say(&say!("Esportazione non riuscita: {reason}", reason));
             }
             None => {
                 if !export.finished {
                     self.leaving.set(false);
-                    self.say("Esportazione non riuscita: il programma si è chiuso");
+                    self.say(t("Esportazione non riuscita: il programma si è chiuso"));
                 }
                 if let Some(mut export) = current.take() {
                     let _ = export.child.wait();
@@ -1258,9 +1295,9 @@ impl App {
     fn exported(&self, id: i32, copied: Option<bool>, duration: Duration, path: PathBuf) {
         if let Some(copied) = copied {
             return self.say(if copied {
-                "Clip copiata: incollala in Discord con Ctrl+V"
+                t("Clip copiata: incollala in Discord con Ctrl+V")
             } else {
-                "Il file è pronto, ma gli appunti di Windows non l'hanno accettato"
+                t("Il file è pronto, ma gli appunti di Windows non l'hanno accettato")
             });
         }
         let source = self.records.borrow().get(&id).cloned();
@@ -1280,7 +1317,7 @@ impl App {
             if self.store(|l| l.add(&clip).map(drop)) {
                 self.new.borrow_mut().insert(path);
                 self.reload();
-                self.say("Clip salvata nella libreria");
+                self.say(t("Clip salvata nella libreria"));
             }
         }
     }

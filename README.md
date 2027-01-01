@@ -60,7 +60,7 @@ GPL-3.0-only, vedi [`LICENSE`](LICENSE). Parti del codice derivano da [Rewind](h
 
 ## English
 
-**[Download the latest version](https://github.com/Gabrielhulk10/rustclip/releases/latest)** for Windows 10 (2004 or later) and Windows 11, 64-bit. The app is in Italian for now.
+**[Download the latest version](https://github.com/Gabrielhulk10/rustclip/releases/latest)** for Windows 10 (2004 or later) and Windows 11, 64-bit. The app is in English and Italian: you choose in the settings.
 
 > **A young project.** The first public version is from January 2027 and was tried on few PCs: it may crash or lose recordings.
 

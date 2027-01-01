@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use clip_lang::t;
+
 use super::{Moment, Source};
 use crate::places::entries;
 use crate::tail::{newest, Tail};
@@ -29,7 +31,7 @@ impl Roblox {
 fn title(line: &str) -> Option<String> {
     let title = line.split_once("[FLog::CreatorOutput] ")?.1.strip_prefix(ROBLOX_MARK)?;
     let title: String = title.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
-    Some(if title.is_empty() { "Momento".into() } else { title })
+    Some(if title.is_empty() { t("Momento").into() } else { title })
 }
 
 impl Source for Roblox {

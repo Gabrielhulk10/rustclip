@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use clip_lang::t;
+
 use super::{Moment, Source};
 use crate::{setup, tail, Places};
 
@@ -134,8 +136,8 @@ impl Match {
             "StatfeedEvent" if self.name.is_some() && self.did(&data["MainTarget"]) => {
                 let name = data["EventName"].as_str().unwrap_or_default().replace(' ', "").to_lowercase();
                 match name.as_str() {
-                    "epicsave" => out.push(Moment::Special("Parata epica".into())),
-                    "hattrick" => out.push(Moment::Special("Tripletta".into())),
+                    "epicsave" => out.push(Moment::Special(t("Parata epica").into())),
+                    "hattrick" => out.push(Moment::Special(t("Tripletta").into())),
                     _ => {}
                 }
             }

@@ -51,6 +51,7 @@ clip-audio  ─┘                     ▲          └─ registrazione lunga �
 | `clip-audio` | Tracce, mix, AAC | `AudioCapture` | `audio.rs`, codifica AAC di `remuxer.rs` | Audio |
 | `clip-storage` | Replay su disco, scrittura MP4 | `ReplayStore`, `ClipWriter` | parte MP4 di `remuxer.rs` | Codifica e replay |
 | `clip-system` | Giochi, tasti, icona, notifiche | `GameWatcher`, `HotkeySource` | `game_detector.rs`, `overlay/`, tasti di `rewind_daemon.rs` | Giochi e scorciatoie |
+| `clip-lang` | Lingue: i testi del codice sono in italiano, le traduzioni in `po/` | nessuno | nuovo | Architettura |
 | `clip-shared` | Impostazioni, libreria SQLite, pipe | nessuno | idee di `library.rs`, `ipc.rs` | Architettura |
 | `clip-engine` | Unisce i moduli | `PacketSink`, `EngineEvents` | nessuno | Architettura |
 | `clip-ui` | Finestra | nessuno | nessuno | Interfaccia |
@@ -63,7 +64,9 @@ L'encoder sta con la cattura, non con il replay: i fotogrammi devono restare sul
 
 ## Regole comuni
 
-- Ogni modulo dipende solo da `clip-core`. Solo `clip-engine` li conosce tutti. `clip-ui` usa anche `clip-shared`,
+- Ogni testo che vede la persona passa da `t("...")` o `say!("...")` in Rust e da `@tr("...")` nei file `.slint`, scritto in
+  italiano e tradotto in `crates/clip-lang/po`. Un test si ferma se manca una traduzione.
+- Ogni modulo dipende solo da `clip-core` (e da `clip-lang` per i testi). Solo `clip-engine` li conosce tutti. `clip-ui` usa anche `clip-shared`,
   `clip-media` e `clip-online`. `clip-engine` non dipende mai da `clip-online`: chi registra non usa la rete.
 - Un agente modifica solo il proprio crate. Se serve cambiare `clip-core`, lo chiede all'agente Architettura.
 - **Un solo orologio**: tempi in unità da 100 ns di `QueryPerformanceCounter`, per audio e video.

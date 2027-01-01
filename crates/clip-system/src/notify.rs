@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use clip_core::Command;
+use clip_lang::{say, t};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTOPRIMARY};
@@ -126,45 +127,45 @@ fn show(notice: Notice) {
         }
         // After a restart there may be a clip to copy that we know nothing about.
         Notice::Copying if have_clip => (Content::Clip(Copy::Working), 60_000),
-        Notice::Copying => (line(Icon::Copy, "Preparo la clip…", None), 60_000),
+        Notice::Copying => (line(Icon::Copy, t("Preparo la clip…"), None), 60_000),
         Notice::Copied if have_clip => (Content::Clip(Copy::Done), 2_200),
-        Notice::Copied => (line(Icon::Check, "Copiata per Discord", None), 2_200),
-        Notice::SaveFailed { reason } => (bad("Clip non salvata", reason), 6_000),
-        Notice::CopyFailed { reason } => (bad("Copia non riuscita", reason), 6_000),
+        Notice::Copied => (line(Icon::Check, t("Copiata per Discord"), None), 2_200),
+        Notice::SaveFailed { reason } => (bad(t("Clip non salvata"), reason), 6_000),
+        Notice::CopyFailed { reason } => (bad(t("Copia non riuscita"), reason), 6_000),
         Notice::RecordingStarted => {
             let stop = hotkeys::label(&Command::ToggleRecording);
-            let detail = stop.map(|k| format!("{k} per fermare"));
-            (line(Icon::Record, "Registrazione avviata", detail), 2_200)
+            let detail = stop.map(|k| say!("{key} per fermare", key = k));
+            (line(Icon::Record, t("Registrazione avviata"), detail), 2_200)
         }
         Notice::RecordingSaved { duration } => {
             let detail = Some(text::clock(duration));
-            (line(Icon::Check, "Registrazione salvata", detail), 3_500)
+            (line(Icon::Check, t("Registrazione salvata"), detail), 3_500)
         }
         Notice::Replay { on } => {
-            let title = if on { "Replay attivo" } else { "Replay spento" };
+            let title = if on { t("Replay attivo") } else { t("Replay spento") };
             (line(Icon::Replay, title, None), 2_200)
         }
         Notice::Microphone { muted } => {
             let title = if muted {
-                "Microfono spento"
+                t("Microfono spento")
             } else {
-                "Microfono attivo"
+                t("Microfono attivo")
             };
             (line(Icon::Microphone, title, None), 2_200)
         }
         Notice::Bookmark { at } => {
             let detail = Some(text::clock(at));
-            (line(Icon::Bookmark, "Segnalibro aggiunto", detail), 1_500)
+            (line(Icon::Bookmark, t("Segnalibro aggiunto"), detail), 1_500)
         }
         Notice::AutoClipsSetup { game } => {
-            let detail = Some(format!("Apri {} per attivarle in {game}", crate::APP_NAME));
-            (line(Icon::Bookmark, "Clip automatiche", detail), 5_000)
+            let detail = Some(say!("Apri {app} per attivarle in {game}", app = crate::APP_NAME, game));
+            (line(Icon::Bookmark, t("Clip automatiche"), detail), 5_000)
         }
         Notice::Updated { version } => {
             let detail = Some(format!("{} {version}", crate::APP_NAME));
-            (line(Icon::Check, "Aggiornamento installato", detail), 3_500)
+            (line(Icon::Check, t("Aggiornamento installato"), detail), 3_500)
         }
-        Notice::BookmarkFailed { reason } => (bad("Segnalibro non aggiunto", reason), 3_500),
+        Notice::BookmarkFailed { reason } => (bad(t("Segnalibro non aggiunto"), reason), 3_500),
     };
     with(|t| {
         t.content = content;
@@ -388,8 +389,8 @@ fn paint_clip(clip: &SavedClip, copy: Copy, over: Option<Button>, scale: f32) ->
     );
 
     let (title, icon) = match copy {
-        Copy::Done => ("Copiata per Discord", Icon::Check),
-        _ => ("Clip salvata", Icon::Check),
+        Copy::Done => (t("Copiata per Discord"), Icon::Check),
+        _ => (t("Clip salvata"), Icon::Check),
     };
     icons::draw(&mut c, icon, 136.0, 12.0, 14.0, ACCENT);
     c.text(Rect::new(155.0, 10.0, 150.0, 18.0), title, TITLE, TEXT);
@@ -429,21 +430,21 @@ fn paint_clip(clip: &SavedClip, copy: Copy, over: Option<Button>, scale: f32) ->
 
     let (label, icon, fill, border, ink) = match copy {
         Copy::Ready if over == Some(Button::Copy) => (
-            "Copia per Discord",
+            t("Copia per Discord"),
             Icon::Copy,
             ACCENT_HOVER,
             ACCENT_HOVER,
             ACCENT_INK,
         ),
-        Copy::Ready => ("Copia per Discord", Icon::Copy, ACCENT, ACCENT, ACCENT_INK),
+        Copy::Ready => (t("Copia per Discord"), Icon::Copy, ACCENT, ACCENT, ACCENT_INK),
         Copy::Working => (
-            "Preparo la clip…",
+            t("Preparo la clip…"),
             Icon::Copy,
             ACCENT_SOFT,
             ACCENT_BORDER,
             ACCENT_TEXT,
         ),
-        Copy::Done => ("Copiata", Icon::Check, ACCENT_SOFT, ACCENT, ACCENT_TEXT),
+        Copy::Done => (t("Copiata"), Icon::Check, ACCENT_SOFT, ACCENT, ACCENT_TEXT),
     };
     c.panel(COPY, 6.0, fill, border);
     icons::draw(&mut c, icon, COPY.x + 10.0, COPY.y + 8.0, 12.0, ink);

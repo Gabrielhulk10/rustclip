@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use clip_core::SaveOrigin;
+use clip_lang::{say, t};
 use clip_online::upload::{self, Card, Job, Progress, Upload};
 use clip_online::{Cache, Edit, Error, Friend, Online, Provider, Result, Shared, SharedClips, Visibility};
 use clip_shared::{paths, NewClip, APP_NAME};
@@ -58,30 +59,36 @@ impl Sure {
     pub fn words(&self) -> (String, String, &'static str) {
         match self {
             Self::Remove { name, .. } => (
-                format!("Togliere {name} dagli amici?"),
-                "Non vedrete più le clip l'uno dell'altro. Potrete tornare amici con una nuova richiesta.".into(),
-                "Togli",
+                say!("Togliere {name} dagli amici?", name),
+                t("Non vedrete più le clip l'uno dell'altro. Potrete tornare amici con una nuova richiesta.").into(),
+                t("Togli"),
             ),
             Self::Block { name, .. } => (
-                format!("Bloccare {name}?"),
-                "Non potrà mandarti richieste né vedere le tue clip con «Amici», e non saprà di essere bloccato. Se ha \
-                 già salvato una tua clip, quella resta sul suo PC. Puoi sbloccarlo dalla pagina Account."
-                    .into(),
-                "Blocca",
+                say!("Bloccare {name}?", name),
+                t(
+                    "Non potrà mandarti richieste né vedere le tue clip con «Amici», e non saprà di essere bloccato. \
+                     Se ha già salvato una tua clip, quella resta sul suo PC. Puoi sbloccarlo dalla pagina Account.",
+                )
+                .into(),
+                t("Blocca"),
             ),
             Self::Unshare { .. } => (
-                "Smettere di condividere?".into(),
-                "La copia online, il link, i mi piace e i commenti si cancellano per sempre. L'originale resta sul tuo \
-                 PC. Per nasconderla senza perdere mi piace e commenti, scegli «Privata»."
-                    .into(),
-                "Smetti",
+                t("Smettere di condividere?").into(),
+                t(
+                    "La copia online, il link, i mi piace e i commenti si cancellano per sempre. L'originale resta \
+                     sul tuo PC. Per nasconderla senza perdere mi piace e commenti, scegli «Privata».",
+                )
+                .into(),
+                t("Smetti"),
             ),
             Self::DeleteAccount => (
-                "Eliminare l'account?".into(),
-                "Si cancellano per sempre profilo, amici, commenti e copie online delle clip. I video sul tuo PC restano \
-                 nella Libreria."
-                    .into(),
-                "Elimina account",
+                t("Eliminare l'account?").into(),
+                t(
+                    "Si cancellano per sempre profilo, amici, commenti e copie online delle clip. I video sul tuo PC \
+                     restano nella Libreria.",
+                )
+                .into(),
+                t("Elimina account"),
             ),
         }
     }
@@ -202,45 +209,47 @@ fn clean_handle(text: &str) -> String {
 /// What went wrong, for the person.
 fn explain(code: &str) -> &'static str {
     match code {
-        "offline" => "Il servizio non risponde. Controlla la connessione e riprova tra poco.",
-        "signed_out" => "L'accesso è scaduto: accedi di nuovo.",
-        "login_again" => "Per sicurezza serve un accesso recente: accedi di nuovo e ripeti.",
-        "banned" => "Questo account è sospeso.",
-        "not_found" => "Non c'è più, oppure non è più condivisa con te.",
-        "too_many_requests" => "Troppe richieste di fila: aspetta un momento e riprova.",
-        "too_many_friends" => "Hai raggiunto il numero massimo di amici e richieste.",
-        "handle_taken" => "Questo nome utente è già preso: scegline un altro.",
-        "bad_handle" => "Il nome utente va da 3 a 20 caratteri: lettere senza accenti, numeri e _.",
-        "bad_name" => "Il nome visibile va da 1 a 32 caratteri.",
-        "bad_title" => "Scrivi un titolo, fino a 100 caratteri.",
-        "bad_comment" => "Il commento va da 1 a 500 caratteri.",
-        "copy_too_large" | "too_long" => "La clip è troppo lunga: online si arriva a 3 minuti.",
-        "your_space_is_full" => "Il tuo spazio online è pieno: smetti di condividere qualche clip e riprova.",
-        "too_many_clips" => "Hai raggiunto il numero massimo di clip online: togline qualcuna e riprova.",
-        "server_is_full" => "Lo spazio gratuito di tutti è pieno: riprova più tardi.",
-        "too_many_uploads" | "upload_in_progress" => "C'è già un caricamento in corso: riprova quando ha finito.",
-        "too_many_uploads_today" => "Hai raggiunto i caricamenti di oggi: riprova domani.",
-        "server_uploads_finished_today" => "I caricamenti gratuiti di oggi sono finiti: riprova domani.",
-        "too_many_views_today" | "server_views_finished_today" => "Le visioni gratuite di oggi sono finite: torna domani.",
-        "expired" => "La copia online è scaduta.",
-        "export" | "not_a_clip" => "Non riesco a preparare la copia leggera di questa clip.",
-        "file" => "Un file su questo PC non si legge o non si scrive.",
-        _ => "Qualcosa non ha funzionato. Riprova tra poco.",
+        "offline" => t("Il servizio non risponde. Controlla la connessione e riprova tra poco."),
+        "signed_out" => t("L'accesso è scaduto: accedi di nuovo."),
+        "login_again" => t("Per sicurezza serve un accesso recente: accedi di nuovo e ripeti."),
+        "banned" => t("Questo account è sospeso."),
+        "not_found" => t("Non c'è più, oppure non è più condivisa con te."),
+        "too_many_requests" => t("Troppe richieste di fila: aspetta un momento e riprova."),
+        "too_many_friends" => t("Hai raggiunto il numero massimo di amici e richieste."),
+        "handle_taken" => t("Questo nome utente è già preso: scegline un altro."),
+        "bad_handle" => t("Il nome utente va da 3 a 20 caratteri: lettere senza accenti, numeri e _."),
+        "bad_name" => t("Il nome visibile va da 1 a 32 caratteri."),
+        "bad_title" => t("Scrivi un titolo, fino a 100 caratteri."),
+        "bad_comment" => t("Il commento va da 1 a 500 caratteri."),
+        "copy_too_large" | "too_long" => t("La clip è troppo lunga: online si arriva a 3 minuti."),
+        "your_space_is_full" => t("Il tuo spazio online è pieno: smetti di condividere qualche clip e riprova."),
+        "too_many_clips" => t("Hai raggiunto il numero massimo di clip online: togline qualcuna e riprova."),
+        "server_is_full" => t("Lo spazio gratuito di tutti è pieno: riprova più tardi."),
+        "too_many_uploads" | "upload_in_progress" => t("C'è già un caricamento in corso: riprova quando ha finito."),
+        "too_many_uploads_today" => t("Hai raggiunto i caricamenti di oggi: riprova domani."),
+        "server_uploads_finished_today" => t("I caricamenti gratuiti di oggi sono finiti: riprova domani."),
+        "too_many_views_today" | "server_views_finished_today" => t("Le visioni gratuite di oggi sono finite: torna domani."),
+        "expired" => t("La copia online è scaduta."),
+        "export" | "not_a_clip" => t("Non riesco a preparare la copia leggera di questa clip."),
+        "file" => t("Un file su questo PC non si legge o non si scrive."),
+        _ => t("Qualcosa non ha funzionato. Riprova tra poco."),
     }
 }
 
 fn friends_who_see(friends: Option<&[Friend]>) -> String {
-    let Some(friends) = friends else { return "La possono guardare solo i tuoi amici confermati.".into() };
+    let Some(friends) = friends else { return t("La possono guardare solo i tuoi amici confermati.").into() };
     let names: Vec<&str> = friends.iter().filter(|f| f.relation == "friends").map(|f| f.display_name.as_str()).collect();
     let listed = names.iter().take(6).copied().collect::<Vec<_>>().join(", ");
     match names.len() {
-        0 => "Per ora non la vede nessuno: non hai ancora amici confermati. Chi lo diventa potrà guardarla.".into(),
-        1 => format!("La può guardare il tuo unico amico: {listed}. Anche chi diventa tuo amico più avanti."),
-        n if n > 6 => format!(
-            "La possono guardare i tuoi {n} amici: {listed} e altri {}. Anche chi diventa tuo amico più avanti.",
-            n - 6
+        0 => t("Per ora non la vede nessuno: non hai ancora amici confermati. Chi lo diventa potrà guardarla.").into(),
+        1 => say!("La può guardare il tuo unico amico: {listed}. Anche chi diventa tuo amico più avanti.", listed),
+        n if n > 6 => say!(
+            "La possono guardare i tuoi {n} amici: {listed} e altri {more}. Anche chi diventa tuo amico più avanti.",
+            n,
+            listed,
+            more = n - 6
         ),
-        n => format!("La possono guardare i tuoi {n} amici: {listed}. Anche chi diventa tuo amico più avanti."),
+        n => say!("La possono guardare i tuoi {n} amici: {listed}. Anche chi diventa tuo amico più avanti.", n, listed),
     }
 }
 
@@ -248,10 +257,10 @@ fn friends_who_see(friends: Option<&[Friend]>) -> String {
 fn label(shared: &Shared, now: i64) -> (String, i32) {
     let expiry = format::expiry(shared.expires_at, now);
     match (shared.visibility, expiry.over) {
-        (_, true) => ("Scaduta".into(), 4),
-        (Visibility::Private, _) => ("Privata".into(), 4),
+        (_, true) => (t("Scaduta").into(), 4),
+        (Visibility::Private, _) => (t("Privata").into(), 4),
         (v, _) => {
-            let who = if v == Visibility::Link { "Con link" } else { "Amici" };
+            let who = if v == Visibility::Link { t("Con link") } else { t("Amici") };
             (format!("{who} · {}", expiry.text), if expiry.soon { 3 } else { seen_by(v) })
         }
     }
@@ -352,7 +361,7 @@ pub fn connect(window: &Finestra, app: &Rc<App>) {
     on!(on_togli_caricamento, |app, n| app.forget_sending(n));
     on!(on_esci, |app| app.sign_out());
     on!(on_esci_altrove, |app| app.request(Online::sign_out_elsewhere, |app, done| match done {
-        Ok(()) => app.say("Accesso chiuso su tutti gli altri dispositivi"),
+        Ok(()) => app.say(t("Accesso chiuso su tutti gli altri dispositivi")),
         Err(e) => app.refused(&e),
     }));
     on!(on_collega, |app, steam| app.sign_in(steam, true));
@@ -452,7 +461,7 @@ impl App {
         let social = &self.social;
         social.shown.set(true);
         let Some(online) = self.online() else {
-            page.set_errore("Windows non mi restituisce l'accesso salvato.".into());
+            page.set_errore(t("Windows non mi restituisce l'accesso salvato.").into());
             return page.set_stato(StatoSocial::Errore);
         };
         if !online.signed_in() {
@@ -585,7 +594,7 @@ impl App {
         }
     }
 
-    fn show_feed(&self) {
+    pub fn show_feed(&self) {
         let Some(w) = self.window() else { return };
         let page = w.global::<Social>();
         let clips = self.social.clips.borrow();
@@ -776,12 +785,12 @@ impl App {
                 }
                 Err(e) => {
                     let text = match &e {
-                        Error::Cancelled => "La conferma nel browser non è arrivata in tempo. Puoi riprovare quando vuoi.",
+                        Error::Cancelled => t("La conferma nel browser non è arrivata in tempo. Puoi riprovare quando vuoi."),
                         Error::Refused(code) if code == "already_linked" || code == "login_taken" => {
-                            "Questo accesso appartiene già a un altro account."
+                            t("Questo accesso appartiene già a un altro account.")
                         }
                         Error::Refused(code) if code != "banned" && code != "too_many_requests" => {
-                            "Il browser non ha confermato l'accesso. Riprova, oppure usa l'altro servizio."
+                            t("Il browser non ha confermato l'accesso. Riprova, oppure usa l'altro servizio.")
                         }
                         e => explain(e.code()),
                     };
@@ -800,7 +809,7 @@ impl App {
         if let Some(clip) = self.social.then_share.take() {
             self.share_local(clip);
         } else if !self.social.linking.get() {
-            self.say("Accesso riuscito");
+            self.say(t("Accesso riuscito"));
         }
     }
 
@@ -871,7 +880,7 @@ impl App {
                         page.set_accesso(FaseAccesso::Chiuso);
                         app.after_sign_in();
                     } else {
-                        app.say("Profilo salvato");
+                        app.say(t("Profilo salvato"));
                         app.open_social();
                     }
                 }
@@ -890,7 +899,7 @@ impl App {
     fn copy_handle(&self) {
         let Some(handle) = self.social.who.borrow().as_ref().map(|w| w.handle.clone()) else { return };
         if windows_api::copy_text(self.handle(), &handle) {
-            self.say("Nome utente copiato: mandalo a chi vuoi come amico");
+            self.say(t("Nome utente copiato: mandalo a chi vuoi come amico"));
         }
     }
 
@@ -904,7 +913,7 @@ impl App {
                     let _ = online.sign_out();
                 }
                 app.signed_out();
-                app.say("Sei uscito dall'account su questo PC");
+                app.say(t("Sei uscito dall'account su questo PC"));
             },
         );
     }
@@ -936,12 +945,12 @@ impl App {
             move |o| {
                 let data = o.export()?;
                 std::fs::create_dir_all(&folder)?;
-                let file = folder.join("I miei dati online.json");
+                let file = folder.join(t("I miei dati online.json"));
                 std::fs::write(&file, data)?;
                 Ok(file)
             },
             |app, answer| match answer {
-                Ok(file) => app.say(&format!("Dati salvati in {}", file.display())),
+                Ok(file) => app.say(&say!("Dati salvati in {file}", file = file.display())),
                 Err(e) => app.refused(&e),
             },
         );
@@ -958,7 +967,7 @@ impl App {
                 self.request(Online::delete_account, |app, answer| match answer {
                     Ok(()) => {
                         app.signed_out();
-                        app.say("Account eliminato. Le clip sul PC sono rimaste");
+                        app.say(t("Account eliminato. Le clip sul PC sono rimaste"));
                     }
                     Err(e) => app.refused(&e),
                 });
@@ -1024,11 +1033,11 @@ impl App {
             page.set_cerco(false);
             page.set_cerca_errore(answer.is_err());
             page.set_cerca_esito(match &answer {
-                Ok((true, _)) => format!("Ora tu e @{handle} siete amici").into(),
-                Ok((false, _)) => format!("Richiesta inviata a @{handle}").into(),
+                Ok((true, _)) => say!("Ora tu e @{handle} siete amici", handle).into(),
+                Ok((false, _)) => say!("Richiesta inviata a @{handle}", handle).into(),
                 Err(e) => match e.code() {
-                    "not_found" => "Nessuna persona con questo nome utente".into(),
-                    "yourself" => "Questo è il tuo nome utente".into(),
+                    "not_found" => t("Nessuna persona con questo nome utente").into(),
+                    "yourself" => t("Questo è il tuo nome utente").into(),
                     code => explain(code).into(),
                 },
             });
@@ -1070,9 +1079,9 @@ impl App {
         *self.social.watched.borrow_mut() = None;
         if clip.scaduta {
             return page.set_non_si_vede(if clip.mia {
-                "La copia online è scaduta. Con «Gestisci» puoi condividerla di nuovo.".into()
+                t("La copia online è scaduta. Con «Gestisci» puoi condividerla di nuovo.").into()
             } else {
-                "La copia online è scaduta.".into()
+                t("La copia online è scaduta.").into()
             });
         }
         page.set_non_si_vede(SharedString::new());
@@ -1123,13 +1132,13 @@ impl App {
         let page = w.global::<Social>();
         page.set_scaricata(-1);
         page.set_solo_fuori(true);
-        page.set_non_si_vede("Questa clip non si vede qui dentro.".into());
+        page.set_non_si_vede(t("Questa clip non si vede qui dentro.").into());
     }
 
     fn open_outside(&self) {
         if let Some(path) = &*self.social.watched.borrow() {
             if !windows_api::open(path) {
-                self.say("Il video non si apre");
+                self.say(t("Il video non si apre"));
             }
         }
     }
@@ -1148,7 +1157,7 @@ impl App {
     /// Puts a friend's clip in the library, for good.
     fn keep(&self, id: &str) {
         let Some(clip) = self.social.clips.borrow().iter().find(|c| c.id == id).cloned() else { return };
-        self.say("Salvo la clip sul tuo PC…");
+        self.say(t("Salvo la clip sul tuo PC…"));
         let folder = self.clips_dir().join(paths::safe_name(&clip.game));
         let title = clip.title.clone();
         let work = move |o: &Online| {
@@ -1308,7 +1317,7 @@ impl App {
 
     fn share_local(&self, id: i32) {
         let (Some(w), Some(record)) = (self.window(), self.records.borrow().get(&id).cloned()) else {
-            return self.say("Prova: con le clip vere qui si condivide");
+            return self.say(t("Prova: con le clip vere qui si condivide"));
         };
         let Some(online) = self.online() else { return };
         let page = w.global::<Social>();
@@ -1328,7 +1337,7 @@ impl App {
             });
         }
         if self.social.sending.borrow().iter().any(|s| s.job.source == record.path && !finished(s.phase)) {
-            return self.say("Questa clip si sta già caricando");
+            return self.say(t("Questa clip si sta già caricando"));
         }
         let known = self.social.shared.borrow().get(&record.path).cloned();
         let shown = self.clips.borrow().iter().find(|c| c.id == id).cloned().unwrap_or_default();
@@ -1476,7 +1485,7 @@ impl App {
         let Some(w) = self.window() else { return };
         let page = w.global::<Social>();
         if page.get_visibile() == 0 {
-            return page.set_condividi_errore("Scegli prima chi può vederla: «Amici» o «Con link».".into());
+            return page.set_condividi_errore(t("Scegli prima chi può vederla: «Amici» o «Con link».").into());
         }
         self.edit_shared(true);
     }
@@ -1508,9 +1517,9 @@ impl App {
                     match path.filter(|_| again) {
                         Some(path) => app.send_clip(clip.title.clone(), path, Card::Again { clip: clip.id }),
                         None => app.say(match clip.visibility {
-                            Visibility::Private => "Ora la vedi solo tu",
-                            Visibility::Friends => "Ora la vedono i tuoi amici",
-                            Visibility::Link => "Ora la vede chi ha il link",
+                            Visibility::Private => t("Ora la vedi solo tu"),
+                            Visibility::Friends => t("Ora la vedono i tuoi amici"),
+                            Visibility::Link => t("Ora la vede chi ha il link"),
                         }),
                     }
                 }
@@ -1549,7 +1558,7 @@ impl App {
         if self.social.shown.get() {
             self.show_feed();
         }
-        self.say("Non è più online. L'originale è ancora sul tuo PC");
+        self.say(t("Non è più online. L'originale è ancora sul tuo PC"));
     }
 
     fn copy_link(&self, id: &str) {
@@ -1560,9 +1569,9 @@ impl App {
 
     fn copy_address(&self, address: Option<String>) {
         self.say(match address {
-            Some(address) if windows_api::copy_text(self.handle(), &address) => "Link copiato: chi lo riceve può guardare la clip",
-            Some(_) => "Gli appunti di Windows non hanno accettato il link: riprova",
-            None => "Questa clip non ha un link",
+            Some(address) if windows_api::copy_text(self.handle(), &address) => t("Link copiato: chi lo riceve può guardare la clip"),
+            Some(_) => t("Gli appunti di Windows non hanno accettato il link: riprova"),
+            None => t("Questa clip non ha un link"),
         });
     }
 
@@ -1635,8 +1644,8 @@ impl App {
                     Err(e) => {
                         next.phase = FaseCaricamento::Fallito;
                         next.reason = match e {
-                            None => "Manca clip-upload.exe: reinstalla Ciak.".into(),
-                            Some(e) => format!("Il caricamento non parte: {e}"),
+                            None => t("Manca clip-upload.exe: reinstalla Ciak.").into(),
+                            Some(e) => say!("Il caricamento non parte: {e}", e),
                         };
                     }
                 }
@@ -1664,7 +1673,7 @@ impl App {
             Some(Progress::Failed { reason }) => {
                 one.phase = FaseCaricamento::Fallito;
                 one.reason = match reason.as_str() {
-                    "cancelled" => "Ciak si è chiuso prima della fine: condividila di nuovo.",
+                    "cancelled" => t("Ciak si è chiuso prima della fine: condividila di nuovo."),
                     code => explain(code),
                 }
                 .into();
@@ -1683,7 +1692,7 @@ impl App {
                     sending.remove(position);
                 } else if !finished(one.phase) {
                     one.phase = FaseCaricamento::Fallito;
-                    one.reason = "Il caricamento si è interrotto: riprova.".into();
+                    one.reason = t("Il caricamento si è interrotto: riprova.").into();
                 }
                 drop(sending);
                 return self.send_next();

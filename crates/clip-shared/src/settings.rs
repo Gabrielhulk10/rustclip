@@ -98,6 +98,8 @@ const VOICE_APPS: [&str; 3] = ["discord", "discordptb", "discordcanary"];
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Code of the language, as in the module for the languages. Empty is the language of Windows.
+    pub language: String,
     pub replay_on: bool,
     pub replay_secs: u32,
     pub replay_on_disk: bool,
@@ -133,6 +135,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: String::new(),
             replay_on: true,
             replay_secs: 60,
             replay_on_disk: true,

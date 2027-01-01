@@ -148,7 +148,7 @@ export component Replay inherits Rectangle {
     animate background, border-color { duration: Tema.passaggio; }
 
     accessible-role: switch;
-    accessible-label: "Replay";
+    accessible-label: @tr("Replay");
     accessible-checkable: true;
     accessible-checked: root.acceso;
     accessible-action-default => { root.cambia(); }
@@ -177,7 +177,7 @@ export component Replay inherits Rectangle {
             }
         }
         Text {
-            text: root.acceso ? "Replay attivo" : "Replay spento";
+            text: root.acceso ? @tr("Replay attivo") : @tr("Replay spento");
             color: root.acceso ? Tema.accento : Tema.tenue;
             font-size: Tema.piccolo;
             font-weight: 600;
@@ -232,7 +232,7 @@ export component Ricerca inherits Rectangle {
     }
     if campo.text == "": Text {
         x: 32px;
-        text: "Cerca clip o gioco...";
+        text: @tr("Cerca clip o gioco...");
         color: Tema.tenue;
     }
     campo := TextInput {
@@ -243,7 +243,7 @@ export component Ricerca inherits Rectangle {
         color: Tema.testo;
         selection-background-color: Tema.accento;
         selection-foreground-color: Tema.su-accento;
-        accessible-label: "Cerca clip o gioco";
+        accessible-label: @tr("Cerca clip o gioco");
         edited => { root.cambiato(); }
     }
 }

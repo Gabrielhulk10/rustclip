@@ -5,15 +5,18 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use clip_lang::t;
 use clip_shared::{ExportJob, ExportProgress};
 
 use crate::log;
 
-const FAILED: &str = "Non riesco a preparare la clip";
+fn failure() -> String {
+    t("Non riesco a preparare la clip").into()
+}
 
 /// Makes a smaller copy of a clip.
 pub trait Exporter: Send + Sync {
-    /// Returns when the file is ready. The error is Italian text for the player.
+    /// Returns when the file is ready. The error is a text for the player.
     fn run(&self, job: &ExportJob) -> Result<(), String>;
     /// Stops the job that is running and refuses new ones. The engine is closing.
     fn cancel(&self);
@@ -44,7 +47,7 @@ impl Exporter for ExportProgram {
     fn run(&self, job: &ExportJob) -> Result<(), String> {
         let failed = |e: &dyn std::fmt::Display| {
             log::write(&format!("export: {e}"));
-            FAILED.to_owned()
+            failure()
         };
         let mut line = serde_json::to_string(job).map_err(|e| failed(&e))?;
         line.push('\n');
@@ -61,7 +64,7 @@ impl Exporter for ExportProgram {
         let (stdin, stdout, stderr) = {
             let mut state = self.state();
             if state.cancelled {
-                return Err(FAILED.into());
+                return Err(failure());
             }
             let mut child = command.spawn().map_err(|e| failed(&e))?;
             let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -87,7 +90,7 @@ impl Exporter for ExportProgram {
         // Its output has ended, so it is ending too.
         let child = self.state().child.take();
         let status = child.map(|mut c| c.wait());
-        let answer = answer.unwrap_or_else(|| Err(FAILED.into()));
+        let answer = answer.unwrap_or_else(|| Err(failure()));
         if answer.is_err() {
             log::write(&format!("export failed ({status:?}): {}", detail.trim()));
         }

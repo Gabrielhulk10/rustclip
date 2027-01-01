@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clip_core::{Command, Error, OpenTarget, Result, SaveOrigin, Status, TICKS_PER_SEC};
+use clip_lang::t;
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
@@ -154,11 +155,11 @@ fn dot(s: &Status) -> Color {
 
 fn state_text(s: &Status) -> &'static str {
     if s.recording_since.is_some() {
-        "Registrazione in corso"
+        t("Registrazione in corso")
     } else if s.replay_on {
-        "Replay attivo"
+        t("Replay attivo")
     } else {
-        "Replay spento"
+        t("Replay spento")
     }
 }
 
@@ -335,14 +336,14 @@ impl Action {
 
     fn label(self, s: &Status) -> &'static str {
         match self {
-            Action::Save => "Salva clip",
-            Action::Record if s.recording_since.is_some() => "Ferma registrazione",
-            Action::Record => "Registra",
-            Action::Replay => "Replay",
-            Action::Microphone => "Microfono",
-            Action::Library => "Apri libreria",
-            Action::Settings => "Impostazioni",
-            Action::Quit => "Esci",
+            Action::Save => t("Salva clip"),
+            Action::Record if s.recording_since.is_some() => t("Ferma registrazione"),
+            Action::Record => t("Registra"),
+            Action::Replay => t("Replay"),
+            Action::Microphone => t("Microfono"),
+            Action::Library => t("Apri libreria"),
+            Action::Settings => t("Impostazioni"),
+            Action::Quit => t("Esci"),
         }
     }
 

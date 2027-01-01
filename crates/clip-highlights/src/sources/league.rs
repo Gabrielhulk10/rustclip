@@ -4,6 +4,7 @@
 //! kills count, Windows makes the calls instead of a `curl.exe` started every second, and only new events are asked for.
 
 use clip_core::Result;
+use clip_lang::t;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -97,9 +98,9 @@ impl League {
     }
 
     fn read(&self, event: &Event) -> Option<Moment> {
-        let steal = |what: &str| {
+        let steal = |what: &'static str| {
             let mine = event.stolen.eq_ignore_ascii_case("true") && self.is_me(&event.killer_name);
-            mine.then(|| Moment::Special(format!("{what} rubato")))
+            mine.then(|| Moment::Special(what.into()))
         };
         match event.name.as_str() {
             "ChampionKill" if self.is_me(&event.killer_name) => Some(Moment::Kill),
@@ -109,9 +110,9 @@ impl League {
                 n => Moment::Streak(n),
             }),
             "Ace" if self.is_me(&event.acer) => Some(Moment::Special("Ace".into())),
-            "DragonKill" => steal("Drago"),
-            "HeraldKill" => steal("Araldo"),
-            "BaronKill" => steal("Barone"),
+            "DragonKill" => steal(t("Drago rubato")),
+            "HeraldKill" => steal(t("Araldo rubato")),
+            "BaronKill" => steal(t("Barone rubato")),
             "GameEnd" if event.result == "Win" => Some(Moment::Win),
             _ => None,
         }

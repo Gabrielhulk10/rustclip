@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clip_core::{AudioTrack, TICKS_PER_SEC};
+use clip_lang::t;
 use clip_shared::{Text, TextMotion, TextStyle};
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 
@@ -163,7 +164,7 @@ pub fn connect(window: &Finestra, app: &Rc<App>) {
     });
     on!(on_esporta, |app, profile, copy| {
         if app.library.is_none() {
-            app.say("Prova: l'esportazione arriva con il motore");
+            app.say(t("Prova: l'esportazione arriva con il motore"));
         } else {
             app.export_montage(profile, copy);
         }
@@ -209,7 +210,7 @@ impl App {
             *self.montage.montage.borrow_mut() = source.map(Montage::new);
         }
         if self.montage.montage.borrow().is_none() {
-            return self.say("La clip non si legge: il file è stato spostato?");
+            return self.say(t("La clip non si legge: il file è stato spostato?"));
         }
         self.montage.open.set(true);
         self.show_montage();
@@ -258,13 +259,13 @@ impl App {
                 self.show_montage();
                 self.refresh_montage();
             }
-            None => self.say("Troppo vicino a un bordo: sposta il cursore e riprova"),
+            None => self.say(t("Troppo vicino a un bordo: sposta il cursore e riprova")),
         }
     }
 
     fn add_to_montage(&self, clip: i32) {
         let Some(source) = self.source(clip) else {
-            return self.say("La clip non si legge: il file è stato spostato?");
+            return self.say(t("La clip non si legge: il file è stato spostato?"));
         };
         let id = self.with_montage(|m| m.add(source));
         self.show_new(1, id);
@@ -328,7 +329,7 @@ impl App {
                 Ok((Ok(length), path)) => app.set_song(path, (length / (TICKS_PER_SEC / 1000)) as u64),
                 Ok((Err(e), _)) => {
                     eprintln!("music: {e}");
-                    app.say("Questa musica non si apre: prova con un MP3, M4A, WAV, FLAC o WMA");
+                    app.say(t("Questa musica non si apre: prova con un MP3, M4A, WAV, FLAC o WMA"));
                 }
                 Err(_) => {}
             });

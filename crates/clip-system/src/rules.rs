@@ -4,6 +4,8 @@
 //! not by looking for a word in the title, and the folder of the big stores counts as a clue.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use clip_lang::t;
+
 /// What Windows tells about a window.
 #[derive(Debug, Clone, Default)]
 pub struct Window {
@@ -220,7 +222,7 @@ fn display_name(w: &Window) -> String {
         .into_iter()
         .map(clean)
         .find(|n| !n.is_empty())
-        .unwrap_or_else(|| "Gioco".to_owned())
+        .unwrap_or_else(|| t("Gioco").to_owned())
 }
 
 fn steam_folder(path: &str) -> Option<&str> {

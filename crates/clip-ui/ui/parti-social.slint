@@ -104,7 +104,7 @@ export component Risveglio inherits Rectangle {
     border-color: Tema.info-linea;
     background: Tema.info-fondo;
     accessible-role: text;
-    accessible-label: "Sveglio il servizio. Può volerci circa un minuto.";
+    accessible-label: @tr("Sveglio il servizio. Può volerci circa un minuto.");
     VerticalLayout {
         padding: 12px;
         padding-left: 14px;
@@ -113,11 +113,11 @@ export component Risveglio inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: @image-url("immagini/orologio.svg"); colorize: Tema.info; } }
-            Text { horizontal-stretch: 1; text: "Sveglio il servizio…"; color: Tema.testo; font-weight: 700; vertical-alignment: center; }
+            Text { horizontal-stretch: 1; text: @tr("Sveglio il servizio…"); color: Tema.testo; font-weight: 700; vertical-alignment: center; }
             Text { text: root.attesa + " s"; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
         }
         Text {
-            text: "È gratuito e si riposa quando non lo usa nessuno. Può volerci circa un minuto" + root.dopo + ".";
+            text: @tr("È gratuito e si riposa quando non lo usa nessuno. Può volerci circa un minuto{}.", root.dopo);
             color: Tema.testo-gioco;
             font-size: Tema.piccolo;
             wrap: word-wrap;
@@ -166,7 +166,7 @@ export component Dialogo inherits Rectangle {
                         margine: 0px;
                         icona: @image-url("immagini/chiudi.svg");
                         lato-icona: 12px;
-                        descrizione: "Chiudi";
+                        descrizione: @tr("Chiudi");
                         fondo: Tema.controllo;
                         premuto => { root.chiudi(); }
                     }

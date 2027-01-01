@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use clip_core::AudioTrack;
+use clip_lang::t;
 use clip_shared::{
     EditJob, ExportSize, Framing, Music, Piece, Shape, Text, TextMotion, TextStyle, Transition, TransitionKind,
 };
@@ -304,7 +305,7 @@ impl Montage {
         let start = at.min(length.saturating_sub(TEXT_MS));
         let end = (start + TEXT_MS).min(length);
         let text = Text {
-            text: "Nuovo testo".into(),
+            text: t("Nuovo testo").into(),
             start_ms: start,
             end_ms: Some(end),
             x: 500,

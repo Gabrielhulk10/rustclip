@@ -11,6 +11,7 @@ name = "clip-upload"
 path = "src/main.rs"
 
 [dependencies]
+clip-lang.workspace = true
 base64 = "0.22"
 clip-core.workspace = true
 clip-shared.workspace = true

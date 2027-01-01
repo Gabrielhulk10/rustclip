@@ -16,6 +16,7 @@ clip-video = { path = "crates/clip-video" }
 clip-audio = { path = "crates/clip-audio" }
 clip-storage = { path = "crates/clip-storage" }
 clip-system = { path = "crates/clip-system" }
+clip-lang = { path = "crates/clip-lang" }
 clip-shared = { path = "crates/clip-shared" }
 clip-highlights = { path = "crates/clip-highlights" }
 

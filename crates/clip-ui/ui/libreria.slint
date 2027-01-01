@@ -89,7 +89,7 @@ export component Banda inherits Rectangle {
                     margine: 0px;
                     icona: @image-url("immagini/chiudi.svg");
                     lato-icona: 12px;
-                    descrizione: "Chiudi avviso";
+                    descrizione: @tr("Chiudi avviso");
                     fondo: transparent;
                     fondo-sopra: Tema.pericolo-tasto;
                     orlo: transparent;
@@ -154,7 +154,7 @@ export component Libreria inherits Rectangle {
                     alignment: start;
                     spacing: 6px;
                     Filtro {
-                        testo: "Tutti";
+                        testo: @tr("Tutti");
                         scelto: root.gioco == "";
                         premuto => { root.gioco = ""; root.filtra(); }
                     }
@@ -164,7 +164,7 @@ export component Libreria inherits Rectangle {
                         premuto => { root.gioco = nome; root.filtra(); }
                     }
                     Filtro {
-                        testo: "Preferite";
+                        testo: @tr("Preferite");
                         icona: @image-url("immagini/stella-filtro.svg");
                         lato-icona: 12px;
                         di-preferite: true;
@@ -172,7 +172,7 @@ export component Libreria inherits Rectangle {
                         premuto => { root.solo-preferite = !root.solo-preferite; root.filtra(); }
                     }
                     if root.ci-sono-automatiche: Filtro {
-                        testo: "Automatiche";
+                        testo: @tr("Automatiche");
                         icona: @image-url("immagini/automatica.svg");
                         lato-icona: 12px;
                         scelto: root.solo-automatiche;
@@ -180,8 +180,8 @@ export component Libreria inherits Rectangle {
                     }
                 }
                 ordina := Tendina {
-                    voci: ["Più recenti", "Meno recenti", "Titolo A–Z", "Più grandi"];
-                    descrizione: "Ordina";
+                    voci: [@tr("Più recenti"), @tr("Meno recenti"), @tr("Titolo A–Z"), @tr("Più grandi")];
+                    descrizione: @tr("Ordina");
                     cambiato => { root.filtra(); }
                 }
                 // Con la finestra stretta lo spazio serve ai filtri.
@@ -192,7 +192,7 @@ export component Libreria inherits Rectangle {
                         alignment: center;
                         spacing: 4px;
                         HorizontalLayout {
-                            Text { text: "Disco "; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                            Text { text: @tr("Disco") + " "; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
                             Text { text: Formato.decimale(Preferenze.spazio-usato); color: Preferenze.spazio-scarso ? Tema.preferita : Tema.testo; font-size: Tema.minuscolo; font-weight: 700; }
                             Text { text: " / " + Preferenze.spazio-massimo + " GB"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
                         }
@@ -227,7 +227,7 @@ export component Libreria inherits Rectangle {
                 alignment: start;
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: "Libreria"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("Libreria"); color: Tema.testo; font-size: Tema.titolo; font-weight: 700; vertical-alignment: center; }
                     Rectangle {
                         width: conto.preferred-width + 16px;
                         height: 21px;
@@ -235,29 +235,29 @@ export component Libreria inherits Rectangle {
                         border-width: 1px;
                         border-color: Tema.linea;
                         background: Tema.pannello;
-                        conto := Text { text: root.elenco.length + " clip"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                        conto := Text { text: root.elenco.length == 1 ? @tr("1 clip") : @tr("{} clip", root.elenco.length); color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
                     }
                     Text {
                         horizontal-stretch: 1;
                         horizontal-alignment: right;
                         vertical-alignment: center;
-                        text: "Premi " + Preferenze.tasti[0] + " in gioco per salvare gli ultimi " + Formato.durata(Preferenze.durata);
+                        text: @tr("Premi {0} in gioco per salvare gli ultimi {1}", Preferenze.tasti[0], Formato.durata(Preferenze.durata));
                         color: Tema.tenue;
                         font-size: Tema.piccolo;
                     }
                 }
                 if root.motore-spento: Banda {
-                    titolo: "La registrazione è spenta";
-                    testo: "Il motore di Ciak non è acceso: il replay e le scorciatoie non funzionano.";
-                    azione: "Avvia";
+                    titolo: @tr("La registrazione è spenta");
+                    testo: @tr("Il motore di Ciak non è acceso: il replay e le scorciatoie non funzionano.");
+                    azione: @tr("Avvia");
                     agisci => { root.avvia-motore(); }
                 }
                 if root.errore-salvataggio: Banda {
                     grave: true;
                     si-chiude: true;
-                    titolo: "Salvataggio non riuscito";
-                    testo: "L'ultima clip non è stata scritta nella cartella. Controlla i permessi e lo spazio disponibile.";
-                    azione: "Riprova";
+                    titolo: @tr("Salvataggio non riuscito");
+                    testo: @tr("L'ultima clip non è stata scritta nella cartella. Controlla i permessi e lo spazio disponibile.");
+                    azione: @tr("Riprova");
                     agisci => {
                         root.errore-salvataggio = false;
                         root.riprova();
@@ -265,11 +265,11 @@ export component Libreria inherits Rectangle {
                     chiudi => { root.errore-salvataggio = false; }
                 }
                 if Preferenze.spazio-scarso: Banda {
-                    titolo: Preferenze.elimina-vecchie ? "Le clip superano lo spazio massimo di " + Preferenze.spazio-massimo + " GB"
-                        : "Disco quasi pieno: restano " + Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato)) + " GB";
-                    testo: Preferenze.elimina-vecchie ? "Non ci sono clip automatiche da eliminare. Elimina qualche clip tu, oppure aumenta lo spazio massimo nelle Impostazioni."
-                        : "Elimina qualche clip oppure aumenta lo spazio massimo nelle Impostazioni.";
-                    azione: "Apri Impostazioni";
+                    titolo: Preferenze.elimina-vecchie ? @tr("Le clip superano lo spazio massimo di {} GB", Preferenze.spazio-massimo)
+                        : @tr("Disco quasi pieno: restano {} GB", Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato)));
+                    testo: Preferenze.elimina-vecchie ? @tr("Non ci sono clip automatiche da eliminare. Elimina qualche clip tu, oppure aumenta lo spazio massimo nelle Impostazioni.")
+                        : @tr("Elimina qualche clip oppure aumenta lo spazio massimo nelle Impostazioni.");
+                    azione: @tr("Apri Impostazioni");
                     agisci => { root.apri-impostazioni(); }
                 }
                 griglia := Rectangle {
@@ -299,12 +299,12 @@ export component Libreria inherits Rectangle {
                 if root.totale == 0: Riquadro {
                     height: 330px;
                     icona: @image-url("immagini/mirino.svg");
-                    titolo: "Nessuna clip ancora";
-                    testo: "Il replay è pronto. Quando succede qualcosa da tenere, usa la scorciatoia in gioco: la clip comparirà qui.";
+                    titolo: @tr("Nessuna clip ancora");
+                    testo: @tr("Il replay è pronto. Quando succede qualcosa da tenere, usa la scorciatoia in gioco: la clip comparirà qui.");
                     HorizontalLayout {
                         alignment: center;
                         spacing: 8px;
-                        for nome[i] in ["Salva clip", "Copia l'ultima", "Registra", "Microfono"]: Rectangle {
+                        for nome[i] in [@tr("Salva clip"), @tr("Copia l'ultima"), @tr("Registra"), @tr("Microfono")]: Rectangle {
                             height: 34px;
                             border-radius: Tema.raggio;
                             border-width: 1px;
@@ -323,12 +323,12 @@ export component Libreria inherits Rectangle {
                 if root.totale > 0 && root.elenco.length == 0: Riquadro {
                     height: 230px;
                     icona: @image-url("immagini/cerca.svg");
-                    titolo: "Nessuna clip trovata";
-                    testo: "Nessun risultato" + (root.cerca != "" ? " per “" + root.cerca + "”" : "") + (root.gioco != "" ? " in " + root.gioco : "") + (root.solo-preferite ? " tra le preferite" : "") + (root.solo-automatiche ? " tra le automatiche" : "") + ". Cambia ricerca o togli i filtri.";
+                    titolo: @tr("Nessuna clip trovata");
+                    testo: @tr("Nessun risultato{0}{1}{2}{3}. Cambia ricerca o togli i filtri.", root.cerca != "" ? " " + @tr("per “{}”", root.cerca) : "", root.gioco != "" ? " " + @tr("in {}", root.gioco) : "", root.solo-preferite ? " " + @tr("tra le preferite") : "", root.solo-automatiche ? " " + @tr("tra le automatiche") : "");
                     HorizontalLayout {
                         alignment: center;
                         TastoSecondario {
-                            testo: "Azzera filtri";
+                            testo: @tr("Azzera filtri");
                             premuto => {
                                 root.cerca = "";
                                 root.gioco = "";

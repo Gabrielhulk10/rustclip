@@ -116,7 +116,7 @@ export component Traccia inherits Rectangle {
                 lato-icona: 13px;
                 icona: root.muta ? @image-url("immagini/muto.svg") : @image-url("immagini/volume.svg");
                 attivo: root.attiva;
-                descrizione: (root.muta ? "Riattiva " : "Silenzia ") + root.nome;
+                descrizione: root.muta ? @tr("Riattiva {}", root.nome) : @tr("Silenzia {}", root.nome);
                 fondo: root.muta ? Tema.pericolo-fondo : transparent;
                 orlo: root.muta ? Tema.pericolo-linea : transparent;
                 inchiostro: root.muta ? Tema.pericolo-testo : Tema.tenue;
@@ -127,7 +127,7 @@ export component Traccia inherits Rectangle {
             spacing: 8px;
             Cursore {
                 horizontal-stretch: 1;
-                descrizione: "Volume " + root.nome;
+                descrizione: @tr("Volume {}", root.nome);
                 // 100 è com'era registrato.
                 massimo: 200;
                 tacca: 100;
@@ -137,7 +137,7 @@ export component Traccia inherits Rectangle {
                 spessore: 4px;
                 pomello: 12px;
             }
-            Text { width: 34px; text: root.muta ? "muto" : round(root.volume) + "%"; color: Tema.tenue; font-size: Tema.minuscolo; horizontal-alignment: right; vertical-alignment: center; }
+            Text { width: 34px; text: root.muta ? @tr("muto") : round(root.volume) + "%"; color: Tema.tenue; font-size: Tema.minuscolo; horizontal-alignment: right; vertical-alignment: center; }
         }
     }
 }
@@ -151,10 +151,10 @@ export component AvvisoVolumi inherits HorizontalLayout {
     spacing: 6px;
     Rectangle { horizontal-stretch: 1; min-width: 0px; }
     if root.cambiati && root.si-perde: VerticalLayout { alignment: center; Image { width: 13px; height: 13px; source: @image-url("immagini/attenzione.svg"); colorize: Tema.preferita; } }
-    if root.cambiati && root.si-perde: Text { text: "I suoni di altri programmi non saranno nella clip"; min-width: 60px; color: Tema.attenzione-titolo; font-size: Tema.minuscolo; vertical-alignment: center; overflow: elide; }
+    if root.cambiati && root.si-perde: Text { text: @tr("I suoni di altri programmi non saranno nella clip"); min-width: 60px; color: Tema.attenzione-titolo; font-size: Tema.minuscolo; vertical-alignment: center; overflow: elide; }
     if root.cambiati: VerticalLayout {
         alignment: center;
-        TastoSecondario { height: 24px; corpo: Tema.minuscolo; testo: "Volumi al 100%"; descrizione: "Riporta tutti i volumi al 100%"; premuto => { root.rimetti(); } }
+        TastoSecondario { height: 24px; corpo: Tema.minuscolo; testo: @tr("Volumi al 100%"); descrizione: @tr("Riporta tutti i volumi al 100%"); premuto => { root.rimetti(); } }
     }
 }
 
@@ -259,14 +259,14 @@ export component Palco inherits Rectangle {
         spacing: 8px;
         TastoPrimario {
             width: 104px;
-            testo: Anteprima.in-corso ? "Pausa" : "Riproduci";
+            testo: Anteprima.in-corso ? @tr("Pausa") : @tr("Riproduci");
             icona: Anteprima.in-corso ? @image-url("immagini/pausa.svg") : @image-url("immagini/riproduci.svg");
             lato-icona: 13px;
             premuto => { root.riproduci(); }
         }
         TastoIcona {
             icona: @image-url("immagini/inizio.svg");
-            descrizione: "Torna all'inizio";
+            descrizione: @tr("Torna all'inizio");
             premuto => { root.torna(); }
         }
         Text { text: Formato.tempo-decimi(Anteprima.testa); color: Tema.testo; font-weight: 700; vertical-alignment: center; }
@@ -298,13 +298,13 @@ export component LimiteDiscord inherits Rectangle {
         spacing: 8px;
         HorizontalLayout {
             spacing: 4px;
-            Text { horizontal-stretch: 1; text: root.bassa && root.oltre ? "Oltre il limite" : "Limite Discord"; color: root.oltre ? Tema.pericolo-testo : Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
+            Text { horizontal-stretch: 1; text: root.bassa && root.oltre ? @tr("Oltre il limite") : @tr("Limite Discord"); color: root.oltre ? Tema.pericolo-testo : Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
             TastoSecondario {
                 width: 26px;
                 height: 26px;
                 margine: 0px;
                 testo: "−";
-                descrizione: "Riduci limite";
+                descrizione: @tr("Riduci limite");
                 premuto => { Preferenze.limite-discord = max(5, Preferenze.limite-discord - 5); }
             }
             Text { width: 54px; text: Preferenze.limite-discord + " MB"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
@@ -313,7 +313,7 @@ export component LimiteDiscord inherits Rectangle {
                 height: 26px;
                 margine: 0px;
                 testo: "+";
-                descrizione: "Aumenta limite";
+                descrizione: @tr("Aumenta limite");
                 premuto => { Preferenze.limite-discord = min(500, Preferenze.limite-discord + 5); }
             }
         }
@@ -329,7 +329,7 @@ export component LimiteDiscord inherits Rectangle {
             }
         }
         if !root.bassa: Text {
-            text: root.oltre ? "Supera il limite di " + Formato.mb(root.stima - Preferenze.limite-discord) : "Entro il limite di " + Preferenze.limite-discord + " MB";
+            text: root.oltre ? @tr("Supera il limite di {}", Formato.mb(root.stima - Preferenze.limite-discord)) : @tr("Entro il limite di {} MB", Preferenze.limite-discord);
             color: root.oltre ? Tema.pericolo-testo : Tema.tenue;
             font-size: Tema.minuscolo;
             font-weight: 600;

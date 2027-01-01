@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clip_highlights::Game;
+use clip_lang::{t, LANGUAGES};
 use clip_shared::{AutoClips, Hotkeys, Quality, Settings, Source};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
@@ -40,13 +41,22 @@ fn texts(list: Vec<String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>()))
 }
 
+/// Position in the list of languages: the first line is the language of Windows.
+fn language_position(code: &str) -> i32 {
+    LANGUAGES.iter().position(|(c, _)| *c == code).map_or(0, |i| i as i32 + 1)
+}
+
+fn language_code(position: i32) -> &'static str {
+    usize::try_from(position - 1).ok().and_then(|i| LANGUAGES.get(i)).map_or("", |(code, _)| code)
+}
+
 /// Fills the page.
 pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     let mut choices = Choices { monitors: vec![None], microphones: vec![None] };
     let main = monitors.iter().find(|m| m.main);
     let mut names = vec![
-        "Finestra del gioco".to_string(),
-        main.map_or("Monitor principale".into(), |m| format!("Monitor principale ({}×{})", m.width, m.height)),
+        t("Finestra del gioco").to_string(),
+        main.map_or(t("Monitor principale").into(), |m| format!("{} ({}×{})", t("Monitor principale"), m.width, m.height)),
     ];
     for (i, m) in monitors.iter().filter(|m| !m.main).enumerate() {
         names.push(format!("Monitor {} ({}×{})", i + 2, m.width, m.height));
@@ -55,17 +65,17 @@ pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     // The chosen monitor may be the main one now, or unplugged.
     let chosen = s.monitor.clone().filter(|name| main.is_none_or(|m| m.name != *name));
     if !choices.monitors.contains(&chosen) {
-        names.push("Monitor non collegato".into());
+        names.push(t("Monitor non collegato").into());
         choices.monitors.push(chosen.clone());
     }
     let monitor = choices.monitors.iter().position(|m| *m == chosen).unwrap_or(0);
     page.set_sorgenti(texts(names));
     page.set_sorgente(if s.source == Source::Game { 0 } else { monitor as i32 + 1 });
 
-    let mut devices = vec!["Predefinito di sistema".to_string()];
+    let mut devices = vec![t("Predefinito di sistema").to_string()];
     if s.microphone.is_some() {
         // Its name comes with the list, when the page opens.
-        devices.push("Dispositivo scelto".into());
+        devices.push(t("Dispositivo scelto").into());
         choices.microphones.push(s.microphone.clone());
     }
     page.set_dispositivo(devices.len() as i32 - 1);
@@ -86,6 +96,9 @@ pub fn show(s: &Settings, monitors: &[Monitor], page: &Preferenze) -> Choices {
     page.set_amici(s.voice_on);
     page.set_volume_amici(s.voice_volume.into());
     page.set_tracce_separate(s.separate_tracks);
+    let own_names = LANGUAGES.iter().map(|(_, name)| name.to_string());
+    page.set_lingue(texts(std::iter::once(t("Come Windows").to_string()).chain(own_names).collect()));
+    page.set_lingua(language_position(&s.language));
     page.set_avvio(s.start_with_windows);
     page.set_aggiornamenti(s.auto_update);
     page.set_versione(env!("CARGO_PKG_VERSION").into());
@@ -174,14 +187,14 @@ pub fn show_microphones(found: Vec<(String, String)>, page: &Preferenze, choices
 }
 
 fn microphone_list(found: Vec<(String, String)>, chosen: Option<String>) -> (Vec<Option<String>>, Vec<String>, i32) {
-    let (mut ids, mut names) = (vec![None], vec!["Predefinito di sistema".to_string()]);
+    let (mut ids, mut names) = (vec![None], vec![t("Predefinito di sistema").to_string()]);
     for (id, name) in found {
         ids.push(Some(id));
         names.push(name);
     }
     if !ids.contains(&chosen) {
         ids.push(chosen.clone());
-        names.push("Microfono non collegato".into());
+        names.push(t("Microfono non collegato").into());
     }
     let position = ids.iter().position(|id| *id == chosen).unwrap_or(0) as i32;
     (ids, names, position)
@@ -197,6 +210,7 @@ pub fn read(page: &Preferenze, choices: &Choices, old: &Settings) -> Settings {
     };
     let folder = page.get_cartella();
     Settings {
+        language: language_code(page.get_lingua()).into(),
         replay_secs: page.get_durata() as u32,
         replay_on_disk: page.get_posizione() == 0,
         height: if old.height == 0 && page.get_risoluzione() == 1 {
@@ -259,6 +273,14 @@ mod tests {
         let (ids, names, position) = microphone_list(found(), Some("c".into()));
         assert_eq!((ids[3].as_deref(), names[3].as_str(), position), (Some("c"), "Microfono non collegato", 3));
         assert_eq!(microphone_list(vec![], None).1.len(), 1);
+    }
+
+    #[test]
+    fn a_language_keeps_its_place_in_the_list() {
+        for (code, _) in LANGUAGES {
+            assert_eq!(language_code(language_position(code)), *code);
+        }
+        assert_eq!((language_position(""), language_code(0), language_code(99)), (0, "", ""));
     }
 
     #[test]
