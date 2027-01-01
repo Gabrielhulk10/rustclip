@@ -4,7 +4,9 @@
 
 ## Italiano
 
-> **In sviluppo, non è pronto da usare.** Non ci sono ancora versioni da scaricare. L'app non è stata provata per intero su un PC vero: può bloccarsi o perdere registrazioni.
+**[Scarica l'ultima versione](https://github.com/Gabrielhulk10/rustclip/releases/latest)** per Windows 10 (2004 o successivo) e Windows 11, a 64 bit.
+
+> **Progetto giovane.** La prima versione pubblica è di gennaio 2027 ed è stata provata su pochi PC: può bloccarsi o perdere registrazioni.
 
 Un registratore di clip di gioco per Windows, scritto in Rust e pensato per usare poca memoria. Tiene gli ultimi secondi di gioco e li salva quando premi un tasto. Il nome `rustclip` e il nome «Ciak» che si vede nell'app sono provvisori.
 
@@ -14,7 +16,7 @@ Un registratore di clip di gioco per Windows, scritto in Rust e pensato per usar
 - Audio del PC, del gioco e del microfono su tracce separate
 - Riconoscimento dei giochi e clip automatiche in alcuni di essi
 - Libreria, editor ed esportazione
-- Accesso, amici e condivisione delle clip: scritti, da provare su PC veri
+- Accesso con Discord o Steam, amici e condivisione delle clip, facoltativi
 
 **Com'è organizzato**
 
@@ -48,13 +50,19 @@ lo installa quando non c'è un gioco, un replay o la finestra aperta. Finché `k
 `cargo run -p clip-update --example sign -- new <file>` e sta solo nell'ambiente `release` di GitHub, come `UPDATE_KEY`, e in una copia di
 riserva: se si perde, le app già installate non si aggiornano più.
 
+**Firma e privacy**
+
+Le regole di firma sono in [Code signing policy](CODE_SIGNING.md), in inglese: firma gratuita fornita da SignPath.io, certificato di SignPath Foundation. La richiesta è in corso, per ora i file non sono firmati. Cosa esce dal PC e cosa no: [informativa sulla privacy](PRIVACY.md), in inglese.
+
 **Licenza**
 
 GPL-3.0-only, vedi [`LICENSE`](LICENSE). Parti del codice derivano da [Rewind](https://github.com/BioBuch/Rewind) di BioBuch e collaboratori: l'elenco è in [`NOTICE.md`](NOTICE.md).
 
 ## English
 
-> **In development, not ready to use.** There is nothing to download yet. The app has not been fully tested on a real PC: it may crash or lose recordings.
+**[Download the latest version](https://github.com/Gabrielhulk10/rustclip/releases/latest)** for Windows 10 (2004 or later) and Windows 11, 64-bit. The app is in Italian for now.
+
+> **A young project.** The first public version is from January 2027 and was tried on few PCs: it may crash or lose recordings.
 
 A game clip recorder for Windows, written in Rust and meant to use little memory. It keeps the last seconds of play and saves them when you press a key. The name `rustclip`, and the name "Ciak" shown in the app, are provisional.
 
@@ -64,7 +72,7 @@ A game clip recorder for Windows, written in Rust and meant to use little memory
 - PC, game and microphone sound on separate tracks
 - Game detection, and automatic clips in some games
 - Library, editor and export
-- Sign-in, friends and clip sharing: written, still to be tried on real PCs
+- Sign-in with Discord or Steam, friends and clip sharing, all optional
 
 **Layout**
 
@@ -97,6 +105,10 @@ It tries the installer, waits for the owner's approval, then signs it and publis
 `crates/clip-update/key.pub` and installs it when there is no game, no replay and no open window. While `key.pub` is empty it looks for
 nothing. The secret key is made by `cargo run -p clip-update --example sign -- new <file>` and lives only in the `release` environment of
 GitHub, as `UPDATE_KEY`, and in a backup: without it, the apps already installed no longer update.
+
+**Code signing policy**
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The application is in progress: for now the files are not signed. Team roles and rules are in the [code signing policy](CODE_SIGNING.md). What leaves your PC and what does not is in the [privacy policy](PRIVACY.md).
 
 **License**
 
