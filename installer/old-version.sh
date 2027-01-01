@@ -17,8 +17,12 @@ until [[ ${CIAK_TEST_KEY:-} == /* ]]; do
     CIAK_TEST_KEY=$(sign new "$old/secret")
 done
 export CIAK_TEST_KEY CIAK_TEST_ADDRESS=http://127.0.0.1:8765 CIAK_TEST_VERSION=0.0.1
+real="target/$target/release/clip-update.exe"
+cp "$real" "$old/real.exe"
 cargo build --release --locked --target "$target" -p clip-update --bins
-cp "target/$target/release/clip-update.exe" "$old/"
+cp "$real" "$old/"
+# test.ps1 compares it with the installed one.
+mv "$old/real.exe" "$real"
 
 setup=$(echo target/installer/*-Setup-*.exe)
 version=${setup##*-}

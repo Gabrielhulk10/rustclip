@@ -32,7 +32,6 @@ UninstallDisplayIcon={app}\app.ico
 WizardStyle=modern dynamic
 OutputDir={#Output}
 OutputBaseFilename={#AppName}-Setup-{#AppVersion}
-; Under 10 MB, so that it can be sent on Discord.
 Compression=lzma2/ultra
 SolidCompression=yes
 ; In the temporary folder of the user, to understand problems on other people's PCs.

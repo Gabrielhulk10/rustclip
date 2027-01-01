@@ -57,8 +57,16 @@ def check_moves(program):
     1.101: it lists it among the addresses to correct, as 32-bit ones, which no good 64-bit program has. Such a program
     crashes at once on a real PC, and works under Wine."""
     data = program.read_bytes()
+    bad = SystemExit(f"{program.name} would crash on Windows: use binutils 2.44 or later, or Rust 1.97")
     header = struct.unpack_from("<I", data, 60)[0]
     sections = header + 24 + struct.unpack_from("<H", data, header + 20)[0]
+    # Programs made by Rust 1.97 do not use that storage at all: these are the signs of one that does.
+    for i in range(struct.unpack_from("<H", data, header + 6)[0]):
+        name, size = struct.unpack_from("<8sI", data, sections + 40 * i)
+        if name.rstrip(b"\0") == b".tls" and size != 0x10:
+            raise bad
+    if re.search(rb"\x65[\x48\x4c]\x8b[\x04\x0c\x14\x1c\x24\x2c\x34\x3c]\x25\x58\0\0\0", data):
+        raise bad
     at, size = struct.unpack_from("<II", data, header + 24 + 112 + 5 * 8)
     for i in range(struct.unpack_from("<H", data, header + 6)[0]):
         length, address, _, start = struct.unpack_from("<IIII", data, sections + 40 * i + 8)
@@ -70,7 +78,7 @@ def check_moves(program):
         block = struct.unpack_from("<I", data, at + 4)[0]
         kinds = {entry >> 12 for entry in struct.unpack_from(f"<{(block - 8) // 2}H", data, at + 8)}
         if not kinds <= {0, 10}:
-            raise SystemExit(f"{program.name} would crash on Windows: use binutils 2.44 or later, or Rust 1.97")
+            raise bad
         at += block
 
 
@@ -102,4 +110,5 @@ def main():
     subprocess.run(command, cwd=ROOT / "installer", check=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

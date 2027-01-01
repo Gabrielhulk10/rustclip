@@ -1,7 +1,8 @@
 name: Release
 
 # Publishes the version that is in Cargo.toml: from then on every app out there installs it by itself.
-# Started by hand, on main. The "release" environment holds the key that signs it, and waits for the owner's approval.
+# Started by hand, on main. First it builds and tries the installer, then it waits for the owner's approval: the "release"
+# environment asks for it, and holds the key that signs. Anybody can download the files of a run, also before the approval.
 on:
   workflow_dispatch:
     inputs:
@@ -10,7 +11,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -20,12 +21,13 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  release:
-    name: Build, try, sign, publish
+  build:
+    name: Build and try
     if: github.ref == 'refs/heads/main'
-    environment: release
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,23 +48,45 @@ jobs:
           fi
           test -s crates/clip-update/key.pub
       - uses: ./.github/actions/installer
+      - name: Show what was tried
+        shell: bash
+        run: sha256sum target/installer/*-Setup-*.exe | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: target/installer/*-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Sign and publish
+    needs: build
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: installer-file
+      - name: Build the program that signs
+        run: cargo build --release --locked -p clip-update --example sign
       - name: Sign
-        # Not bash, which on Windows changes a key that starts with "/".
-        shell: pwsh
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          $setup = Get-Item "target/installer/*-Setup-$env:VERSION.exe"
-          cargo run --release --locked --target x86_64-pc-windows-gnu -p clip-update --example sign -- $setup.FullName $env:VERSION target/installer/update.txt
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: target/release/examples/sign installer-file/*-Setup-"$VERSION".exe "$VERSION" installer-file/update.txt
       - name: Publish
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
           NOTES: ${{ inputs.notes }}
         run: >
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest
           --title "$VERSION" --notes "$NOTES"
-          target/installer/*-Setup-"$VERSION".exe target/installer/update.txt
+          installer-file/*-Setup-"$VERSION".exe installer-file/update.txt

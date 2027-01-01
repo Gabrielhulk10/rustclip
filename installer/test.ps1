@@ -64,6 +64,10 @@ Check 'the engine works with nothing to close' ($p.ExitCode -eq 0)
 foreach ($file in 'clip-engine.exe', 'clip-ui.exe', 'clip-export.exe', 'clip-upload.exe', 'clip-update.exe', 'LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY.txt', 'SOURCE.txt') {
     Check "$file is there" (Test-Path "$app\$file")
 }
+foreach ($program in Get-Item "$app\clip-*.exe") {
+    $checked = "$PSScriptRoot\..\target\x86_64-pc-windows-gnu\release\$($program.Name)"
+    Check "$($program.Name) is the one that build.py checked" ((Get-FileHash $program).Hash -eq (Get-FileHash $checked).Hash)
+}
 foreach ($shortcut in $shortcuts) { Check "$shortcut is there" (Test-Path $shortcut) }
 $listed = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like "$name*")
 Check 'Windows lists it once, with its version' ($listed.Count -eq 1 -and $setup.BaseName -eq "$name-Setup-$($listed.DisplayVersion)")

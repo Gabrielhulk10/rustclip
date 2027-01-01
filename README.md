@@ -43,7 +43,7 @@ Con [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 o più recente e Python,
 **Nuove versioni**
 
 Alza `version` in `Cargo.toml`, porta la modifica su `main`, poi avvia a mano il workflow [Release](.github/workflows/release.yml).
-Prova l'installer, lo firma e lo pubblica. L'app installata lo cerca ogni 6 ore, controlla la firma con `crates/clip-update/key.pub` e
+Prova l'installer, aspetta l'approvazione del proprietario, poi lo firma e lo pubblica. L'app installata lo cerca ogni 6 ore, controlla la firma con `crates/clip-update/key.pub` e
 lo installa quando non c'è un gioco, un replay o la finestra aperta. Finché `key.pub` è vuoto non cerca niente. La chiave segreta si crea con
 `cargo run -p clip-update --example sign -- new <file>` e sta solo nell'ambiente `release` di GitHub, come `UPDATE_KEY`, e in una copia di
 riserva: se si perde, le app già installate non si aggiornano più.
@@ -93,7 +93,7 @@ With [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or newer and Python, af
 **New versions**
 
 Raise `version` in `Cargo.toml`, bring the change to `main`, then start the [Release](.github/workflows/release.yml) workflow by hand.
-It tries the installer, signs it and publishes it. The installed app looks for it every 6 hours, checks the signature with
+It tries the installer, waits for the owner's approval, then signs it and publishes it. The installed app looks for it every 6 hours, checks the signature with
 `crates/clip-update/key.pub` and installs it when there is no game, no replay and no open window. While `key.pub` is empty it looks for
 nothing. The secret key is made by `cargo run -p clip-update --example sign -- new <file>` and lives only in the `release` environment of
 GitHub, as `UPDATE_KEY`, and in a backup: without it, the apps already installed no longer update.
