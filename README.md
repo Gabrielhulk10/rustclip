@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" alt="The symbol of Ciak" width="128">
+
 <img src="docs/images/banner.webp" alt="Ciak: a light game clip recorder for Windows, written in Rust. Alt+C saves the last 60 seconds. Below, the sound of the game, the microphone and the friends on separate tracks">
 
 **A light game clip recorder for Windows, written in Rust.**
