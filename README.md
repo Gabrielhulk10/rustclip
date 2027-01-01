@@ -16,7 +16,7 @@ It keeps the last seconds of play, and saves them when you press a key.
 
 > [!WARNING]
 > **A young project.** The first public version is from January 2027 and was tried on few PCs: it may crash or lose recordings.
-> The app you download is in Italian for now. English, as in these pictures, is [on its way](https://github.com/Gabrielhulk10/rustclip/pull/39).
+> The app is in English and Italian. It starts in the language of Windows, and you can change it in the settings.
 
 ## What it does
 

@@ -11,7 +11,7 @@ Tiene gli ultimi secondi di gioco e li salva quando premi un tasto.
 
 > [!WARNING]
 > **Progetto giovane.** La prima versione pubblica è di gennaio 2027 ed è stata provata su pochi PC: può bloccarsi o perdere registrazioni.
-> L'app da scaricare per ora è in italiano. L'inglese, come in queste immagini, è [in arrivo](https://github.com/Gabrielhulk10/rustclip/pull/39).
+> L'app è in italiano e in inglese. Parte nella lingua di Windows e si cambia nelle impostazioni.
 
 ## Cosa fa
 
