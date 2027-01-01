@@ -5,8 +5,9 @@ runs:
   steps:
     - shell: bash
       run: |
-        rustup update stable --no-self-update
-        rustup default stable
+        # The version that made every program tried on a real PC. Change it only together with such a test.
+        rustup toolchain install 1.97.0 --profile minimal --no-self-update
+        rustup default 1.97.0
         rustup target add x86_64-pc-windows-gnu
     - uses: actions/cache@v6
       with:
