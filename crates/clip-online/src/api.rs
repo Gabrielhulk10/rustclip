@@ -17,6 +17,12 @@ pub struct Account {
     pub logins: Vec<String>,
     pub clips: u64,
     pub max_clips: u64,
+    /// Reads the reports. Missing on older servers.
+    #[serde(default)]
+    pub moderator: bool,
+    /// How many things wait for this moderator's decision.
+    #[serde(default)]
+    pub open_reports: u32,
 }
 
 /// Only what is `Some` changes.
@@ -154,6 +160,33 @@ pub enum Reason {
     Copyright,
     Spam,
     Other,
+}
+
+/// Something that others reported, for a moderator.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Reported {
+    /// `clip`, `comment` or `user`.
+    pub kind: String,
+    pub target: String,
+    pub reports: Vec<Report>,
+    /// Who made it.
+    pub handle: String,
+    pub display_name: String,
+    /// The comment, or what a person wrote about themselves.
+    pub text: Option<String>,
+    /// The clip, or the one under which the comment is.
+    pub title: Option<String>,
+    pub game: Option<String>,
+    pub has_thumbnail: bool,
+    pub online: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Report {
+    /// A code: see [`Reason`]. Text, so that an older app can read new ones.
+    pub reason: String,
+    pub note: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -348,5 +381,29 @@ impl Online {
             note: &'a str,
         }
         self.call(Method::POST, "/v1/reports", Some(&Body { target, reason, note }), None).map(|_| ())
+    }
+    /// What waits for a decision. `not_found` for who is not a moderator, like the next three.
+    pub fn reports(&self) -> Result<Vec<Reported>> {
+        self.get("/v1/moderation/reports")
+    }
+
+    /// Closes the reports about one thing, and takes it down if `remove`.
+    pub fn judge(&self, kind: &str, target: &str, remove: bool) -> Result<()> {
+        let body = serde_json::json!({ "kind": kind, "target": target, "remove": remove });
+        self.call(Method::POST, "/v1/moderation/reports", Some(&body), None).map(|_| ())
+    }
+
+    /// The JPEG of a reported clip.
+    pub fn reported_thumbnail(&self, clip: &str) -> Result<Vec<u8>> {
+        self.call::<()>(Method::GET, &format!("/v1/moderation/clips/{}/thumbnail", part(clip)?), None, None)
+    }
+
+    /// Address of the video of a reported clip, for the browser. It lasts an hour.
+    pub fn reported_video(&self, clip: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Link {
+            url: String,
+        }
+        Ok(self.get::<Link>(&format!("/v1/moderation/clips/{}/watch", part(clip)?))?.url)
     }
 }

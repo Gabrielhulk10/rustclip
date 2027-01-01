@@ -5,6 +5,7 @@ use std::env;
 use std::net::SocketAddr;
 
 use url::Url;
+use uuid::Uuid;
 
 pub struct Config {
     pub listen: SocketAddr,
@@ -16,6 +17,8 @@ pub struct Config {
     pub discord: Option<DiscordApp>,
     pub storage: StorageConfig,
     pub limits: Limits,
+    /// Accounts that see the reports in the app and take down what was reported.
+    pub moderators: Vec<Uuid>,
     /// Development only: lets the server run without HTTPS on this computer.
     pub insecure: bool,
 }
@@ -115,6 +118,13 @@ impl Config {
             Some(client_id) => Some(DiscordApp { client_id, client_secret: required("DISCORD_CLIENT_SECRET")? }),
             None => None,
         };
+        let moderators = read("MODERATORS")?
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| id.parse().map_err(|_| format!("MODERATORS: {id} is not the id of an account")))
+            .collect::<Result<_, _>>()?;
         let d = Limits::default();
         Ok(Self {
             listen: read("LISTEN")?
@@ -145,6 +155,7 @@ impl Config {
                 link_views: number("LINK_VIEWS_A_DAY", d.link_views)?,
                 total_views: number("TOTAL_VIEWS_A_DAY", d.total_views)?,
             },
+            moderators,
             insecure,
         })
     }

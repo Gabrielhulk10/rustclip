@@ -43,6 +43,21 @@ export struct Commento {
     si-elimina: bool,
 }
 
+// Una cosa segnalata, per chi gestisce il servizio.
+export struct Segnalata {
+    // clip, comment o user
+    tipo: string,
+    id: string,
+    titolo: string,
+    // Di chi è, e sotto quale clip.
+    di: string,
+    testo: string,
+    motivi: string,
+    grave: bool,
+    anteprima: image,
+    si-guarda: bool,
+}
+
 export enum FaseCaricamento { in-coda, gioco, preparo, carico, fatto, fallito }
 
 export struct Caricamento {
@@ -56,7 +71,7 @@ export struct Caricamento {
 }
 
 export enum StatoSocial { chiuso, fuori, carico, pronto, errore }
-export enum PaginaSocial { clip, guarda, amici, account }
+export enum PaginaSocial { clip, guarda, amici, account, segnalazioni }
 export enum FaseAccesso { chiuso, scelta, sveglio, browser, errore, nome }
 
 export global Social {
@@ -137,6 +152,30 @@ export global Social {
     callback blocca(chi: string, nome: string);
     callback sblocca(chi: string);
     callback copia-nome();
+
+    // Segnalare una clip o un commento
+    in-out property <bool> segnala;
+    in property <bool> segnala-commento;
+    // Il titolo della clip, oppure nome e testo del commento.
+    in property <string> segnala-cosa;
+    // Nell'ordine della finestra, -1 = da scegliere.
+    in-out property <int> motivo: -1;
+    in-out property <string> nota;
+    in property <string> segnala-errore;
+    in property <bool> segnala-occupato;
+    callback segnala-clip(id: string);
+    callback segnala-un-commento(id: string);
+    callback invia-segnalazione();
+
+    // Le segnalazioni, solo per chi gestisce il servizio
+    in property <bool> gestore;
+    in property <int> da-decidere;
+    in property <[Segnalata]> segnalate;
+    in property <bool> leggo-segnalate;
+    callback apri-segnalazioni();
+    callback guarda-segnalata(id: string);
+    callback va-bene(tipo: string, id: string);
+    callback togli-segnalata(tipo: string, id: string);
 
     // Condividere una clip
     in-out property <bool> condividi;

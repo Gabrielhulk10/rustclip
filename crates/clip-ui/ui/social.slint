@@ -3,7 +3,7 @@ import { Tasto, TastoIcona, TastoPrimario, TastoSecondario, Filtro, Cursore } fr
 import { Formato } from "preferenze.slint";
 import { Riquadro, Banda } from "libreria.slint";
 import { Anteprima } from "anteprima.slint";
-import { Social, StatoSocial, PaginaSocial, FaseAccesso, ClipOnline, Persona, Commento } from "sociale.slint";
+import { Social, StatoSocial, PaginaSocial, FaseAccesso, ClipOnline, Persona, Commento, Segnalata } from "sociale.slint";
 import { Campo, Etichetta, Foto, Risveglio, TastoPericolo, Tono } from "parti-social.slint";
 
 component MiPiace inherits Tasto {
@@ -161,6 +161,15 @@ component Elenco inherits VerticalLayout {
             orlo: Social.ricevute.length > 0 ? Tema.preferita-linea : Tema.linea;
             inchiostro: Social.ricevute.length > 0 ? Tema.preferita : Tema.testo;
             premuto => { Social.pagina = PaginaSocial.amici; Social.apri-amici(); }
+        }
+        if Social.gestore: Tasto {
+            testo: Social.da-decidere > 0 ? @tr("Segnalazioni") + " · " + Social.da-decidere : @tr("Segnalazioni");
+            icona: @image-url("immagini/segnala.svg");
+            lato-icona: 14px;
+            fondo: Social.da-decidere > 0 ? Tema.preferita-fondo : Tema.controllo;
+            orlo: Social.da-decidere > 0 ? Tema.preferita-linea : Tema.linea;
+            inchiostro: Social.da-decidere > 0 ? Tema.preferita : Tema.testo;
+            premuto => { Social.pagina = PaginaSocial.segnalazioni; Social.apri-segnalazioni(); }
         }
         Tasto {
             testo: @tr("Account");
@@ -405,6 +414,63 @@ component Account inherits VerticalLayout {
     }
 }
 
+component RigaSegnalata inherits Rectangle {
+    in property <Segnalata> dati;
+    border-radius: Tema.raggio-scheda;
+    border-width: 1px;
+    border-color: root.dati.grave ? Tema.pericolo-linea : Tema.linea;
+    background: Tema.scheda;
+    accessible-role: groupbox;
+    accessible-label: root.dati.titolo;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 14px;
+        if root.dati.tipo == "clip": VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 160px;
+                height: 90px;
+                border-radius: Tema.raggio-etichetta;
+                background: Tema.durata-fondo;
+                clip: true;
+                Image { width: 100%; height: 100%; source: root.dati.anteprima; image-fit: cover; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 6px;
+            Text { text: root.dati.titolo; color: Tema.testo; font-size: Tema.titolo-scheda; font-weight: 700; overflow: elide; }
+            Text { text: root.dati.di; color: Tema.tenue; font-size: Tema.piccolo; overflow: elide; }
+            if root.dati.testo != "": Text { text: root.dati.testo; color: Tema.testo-gioco; wrap: word-wrap; }
+            Text { text: root.dati.motivi; color: root.dati.grave ? Tema.pericolo-testo : Tema.attenzione-titolo; font-size: Tema.piccolo; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                padding-top: 4px;
+                if root.dati.tipo == "clip": TastoSecondario { attivo: root.dati.si-guarda; testo: root.dati.si-guarda ? @tr("Guarda nel browser") : @tr("Video già scaduto"); icona: @image-url("immagini/esterno.svg"); lato-icona: 12px; premuto => { Social.guarda-segnalata(root.dati.id); } }
+                TastoSecondario { testo: @tr("Va bene, resta"); premuto => { Social.va-bene(root.dati.tipo, root.dati.id); } }
+                if root.dati.tipo != "user": TastoPericolo { testo: root.dati.tipo == "clip" ? @tr("Togli la clip") : @tr("Togli il commento"); premuto => { Social.togli-segnalata(root.dati.tipo, root.dati.id); } }
+            }
+        }
+    }
+}
+
+// La vede solo chi gestisce il servizio.
+component Segnalazioni inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    Testata { titolo: @tr("Segnalazioni"); conto: Social.segnalate.length > 0 ? Social.segnalate.length : ""; }
+    Text { text: @tr("Clip e commenti segnalati da altri, i più gravi in cima. Chi ha segnalato non compare."); color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+    for s in Social.segnalate: RigaSegnalata { dati: s; }
+    if Social.segnalate.length == 0: Riquadro {
+        height: 190px;
+        icona: @image-url("immagini/segnala.svg");
+        titolo: Social.leggo-segnalate ? @tr("Carico…") : @tr("Nessuna segnalazione");
+        testo: Social.leggo-segnalate ? "" : @tr("Quando qualcuno segnala una clip o un commento, compare qui.");
+    }
+}
+
 component Guarda inherits Rectangle {
     in property <length> larga;
     property <bool> affiancati: root.larga >= 1020px;
@@ -532,6 +598,7 @@ component Guarda inherits Rectangle {
                     }
                     MiPiace { height: Tema.alto; dati: root.c; }
                     if !root.c.mia: TastoSecondario { attivo: !root.c.scaduta; testo: @tr("Salva"); icona: @image-url("immagini/scarica.svg"); lato-icona: 13px; premuto => { Social.salva(root.c.id); } }
+                    if !root.c.mia: TastoSecondario { testo: @tr("Segnala"); descrizione: @tr("Segnala clip"); icona: @image-url("immagini/segnala.svg"); lato-icona: 13px; premuto => { Social.segnala-clip(root.c.id); } }
                     if root.c.mia && root.c.visibile == 2 && !root.c.scaduta: TastoSecondario { testo: @tr("Copia link"); icona: @image-url("immagini/collegamento.svg"); lato-icona: 13px; premuto => { Social.copia-link(root.c.id); } }
                     if root.c.mia: TastoSecondario { testo: @tr("Gestisci"); premuto => { Social.condividi-online(root.c.id); } }
                 }
@@ -577,6 +644,10 @@ component Guarda inherits Rectangle {
                         }
                         Text { text: m.testo; color: Tema.testo-gioco; font-size: Tema.piccolo; wrap: word-wrap; }
                     }
+                    if m.chi != Social.mio-chi: VerticalLayout {
+                        alignment: start;
+                        TastoIcona { width: 26px; height: 26px; lato-icona: 12px; icona: @image-url("immagini/segnala.svg"); descrizione: @tr("Segnala il commento di {}", m.nome); premuto => { Social.segnala-un-commento(m.id); } }
+                    }
                     if m.si-elimina: VerticalLayout {
                         alignment: start;
                         TastoIcona { width: 26px; height: 26px; lato-icona: 12px; icona: @image-url("immagini/cestino.svg"); descrizione: @tr("Elimina il commento di {}", m.nome); premuto => { Social.elimina-commento(m.id); } }
@@ -618,7 +689,7 @@ export component SchermataSocial inherits Rectangle {
     if Social.stato == StatoSocial.pronto: scorri := Flickable {
         width: 100%;
         height: 100%;
-        property <length> larga: Social.pagina == PaginaSocial.amici || Social.pagina == PaginaSocial.account ? min(860px, self.width - 40px) : self.width - 40px;
+        property <length> larga: Social.pagina != PaginaSocial.clip && Social.pagina != PaginaSocial.guarda ? min(860px, self.width - 40px) : self.width - 40px;
         property <PaginaSocial> ora: Social.pagina;
         changed ora => { self.content-y = 0; }
         content-height: colonna.preferred-height;
@@ -634,6 +705,7 @@ export component SchermataSocial inherits Rectangle {
             if Social.pagina == PaginaSocial.clip: Elenco { larga: scorri.larga; }
             if Social.pagina == PaginaSocial.amici: Amici { }
             if Social.pagina == PaginaSocial.account: Account { }
+            if Social.pagina == PaginaSocial.segnalazioni: Segnalazioni { }
             if Social.pagina == PaginaSocial.guarda: Guarda { larga: scorri.larga; }
         }
     }

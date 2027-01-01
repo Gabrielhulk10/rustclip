@@ -1390,3 +1390,72 @@ msgstr "Sign in"
 
 msgid "Non riesco ad aprire Social"
 msgstr "Can't open Social"
+
+msgid "Segnala"
+msgstr "Report"
+
+msgid "Segnala commento"
+msgstr "Report comment"
+
+msgid "Segnala clip"
+msgstr "Report clip"
+
+msgid "Cosa non va?"
+msgstr "What is wrong?"
+
+msgid "Contenuto illegale"
+msgstr "Illegal content"
+
+msgid "Mette in pericolo un minore"
+msgstr "Puts a minor in danger"
+
+msgid "Insulti, minacce o molestie"
+msgstr "Insults, threats or harassment"
+
+msgid "Usa materiale di altri senza permesso"
+msgstr "Uses someone else's work without permission"
+
+msgid "Spam o truffa"
+msgstr "Spam or scam"
+
+msgid "Altro"
+msgstr "Something else"
+
+msgid "Vuoi aggiungere qualcosa? (facoltativo)"
+msgstr "Anything to add? (optional)"
+
+msgid "La legge chi gestisce Ciak, che può guardare il contenuto e toglierlo. A chi l'ha pubblicato non diciamo chi l'ha segnalato."
+msgstr "It is read by whoever runs Ciak, who can look at the content and take it down. We don't tell who posted it who reported it."
+
+msgid "Invia segnalazione"
+msgstr "Send report"
+
+msgid "Segnalazioni"
+msgstr "Reports"
+
+msgid "Segnala il commento di {}"
+msgstr "Report the comment by {}"
+
+msgid "Guarda nel browser"
+msgstr "Watch in the browser"
+
+msgid "Video già scaduto"
+msgstr "Video already expired"
+
+msgid "Va bene, resta"
+msgstr "It's fine, keep it"
+
+msgid "Togli la clip"
+msgstr "Take the clip down"
+
+msgid "Togli il commento"
+msgstr "Remove the comment"
+
+msgid "Clip e commenti segnalati da altri, i più gravi in cima. Chi ha segnalato non compare."
+msgstr "Clips and comments reported by others, the most serious first. Who reported them is not shown."
+
+msgid "Nessuna segnalazione"
+msgstr "No reports"
+
+msgid "Quando qualcuno segnala una clip o un commento, compare qui."
+msgstr "When someone reports a clip or a comment, it shows up here."

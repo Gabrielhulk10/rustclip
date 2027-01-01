@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use clip_core::SaveOrigin;
 use clip_lang::{say, t};
 use clip_online::upload::{self, Card, Job, Progress, Upload};
-use clip_online::{Cache, Edit, Error, Friend, Online, Provider, Result, Shared, SharedClips, Visibility};
+use clip_online::{
+    Cache, Edit, Error, Friend, Online, Provider, Reason, Reported, Result, Shared, SharedClips, Target, Visibility,
+};
 use clip_shared::{paths, NewClip, APP_NAME};
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
@@ -23,7 +25,7 @@ use crate::windows_api::{self, Com};
 use crate::{export, format};
 use crate::{
     Anteprima, Caricamento, ClipOnline, Commento, FaseAccesso, FaseCaricamento, Finestra, PaginaSocial, Persona,
-    Social, StatoSocial,
+    Segnalata, Social, StatoSocial,
 };
 
 /// The free service goes to sleep after 15 minutes. A little earlier, so that a call never finds it asleep.
@@ -51,6 +53,8 @@ pub enum Sure {
     Remove { handle: String, name: String },
     Block { handle: String, name: String },
     Unshare { clip: String },
+    /// Somebody else's, for who runs the service.
+    TakeDown { kind: String, target: String },
     DeleteAccount,
 }
 
@@ -80,6 +84,20 @@ impl Sure {
                 )
                 .into(),
                 t("Smetti"),
+            ),
+            Self::TakeDown { kind, .. } if kind == "clip" => (
+                t("Togliere questa clip?").into(),
+                t(
+                    "La copia online, il link, i mi piace e i commenti si cancellano per sempre, per tutti. L'originale \
+                     resta sul PC di chi l'ha fatta.",
+                )
+                .into(),
+                t("Togli"),
+            ),
+            Self::TakeDown { .. } => (
+                t("Togliere questo commento?").into(),
+                t("Si cancella per sempre, per tutti.").into(),
+                t("Togli"),
             ),
             Self::DeleteAccount => (
                 t("Eliminare l'account?").into(),
@@ -122,13 +140,15 @@ struct Chosen {
 
 enum Wanted {
     Clip(String),
+    /// Of a clip that only a moderator can see.
+    Reported(String),
     Face(String),
 }
 
 impl Wanted {
     fn key(&self) -> &str {
         match self {
-            Self::Clip(key) | Self::Face(key) => key,
+            Self::Clip(key) | Self::Reported(key) | Self::Face(key) => key,
         }
     }
 }
@@ -164,6 +184,8 @@ pub struct Page {
     /// The copy on the page, once it is all here.
     watched: RefCell<Option<PathBuf>>,
     chosen: RefCell<Option<Chosen>>,
+    /// What the report being written is about: a comment or a clip, by id.
+    reporting: RefCell<String>,
     sending: RefCell<Vec<Sending>>,
     last_number: Cell<i32>,
 }
@@ -230,10 +252,45 @@ fn explain(code: &str) -> &'static str {
         "server_uploads_finished_today" => t("I caricamenti gratuiti di oggi sono finiti: riprova domani."),
         "too_many_views_today" | "server_views_finished_today" => t("Le visioni gratuite di oggi sono finite: torna domani."),
         "expired" => t("La copia online è scaduta."),
+        "bad_note" => t("La nota può avere fino a 500 caratteri."),
         "export" | "not_a_clip" => t("Non riesco a preparare la copia leggera di questa clip."),
         "file" => t("Un file su questo PC non si legge o non si scrive."),
         _ => t("Qualcosa non ha funzionato. Riprova tra poco."),
     }
+}
+
+/// In the order of the window.
+const REASONS: [Reason; 6] =
+    [Reason::Illegal, Reason::MinorSafety, Reason::Harassment, Reason::Copyright, Reason::Spam, Reason::Other];
+
+fn reason(code: &str) -> &'static str {
+    match code {
+        "illegal" => t("Contenuto illegale"),
+        "minor_safety" => t("Mette in pericolo un minore"),
+        "harassment" => t("Insulti, minacce o molestie"),
+        "copyright" => t("Usa materiale di altri senza permesso"),
+        "spam" => t("Spam o truffa"),
+        _ => t("Altro"),
+    }
+}
+
+/// One line for each reason with how many gave it, each followed by what they wrote.
+fn reasons(reports: &[clip_online::Report]) -> String {
+    let mut lines: Vec<(&str, usize, Vec<&str>)> = Vec::new();
+    for r in reports {
+        let at = lines.iter().position(|l| l.0 == r.reason).unwrap_or_else(|| {
+            lines.push((&r.reason, 0, Vec::new()));
+            lines.len() - 1
+        });
+        lines[at].1 += 1;
+        lines[at].2.extend(Some(r.note.as_str()).filter(|n| !n.is_empty()));
+    }
+    let line = |(code, n, notes): &(&str, usize, Vec<&str>)| {
+        let times = if *n > 1 { format!(" × {n}") } else { String::new() };
+        let notes: String = notes.iter().map(|n| format!("\n«{n}»")).collect();
+        format!("{}{times}{notes}", reason(code))
+    };
+    lines.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn friends_who_see(friends: Option<&[Friend]>) -> String {
@@ -348,6 +405,15 @@ pub fn connect(window: &Finestra, app: &Rc<App>) {
     on!(on_rimuovi, |app, who, name| app.ask(Question::Social(Sure::Remove { handle: who.into(), name: name.into() })));
     on!(on_blocca, |app, who, name| app.ask(Question::Social(Sure::Block { handle: who.into(), name: name.into() })));
     on!(on_copia_nome, |app| app.copy_handle());
+    on!(on_segnala_clip, |app, id| app.write_report(&id, false));
+    on!(on_segnala_un_commento, |app, id| app.write_report(&id, true));
+    on!(on_invia_segnalazione, |app| app.send_report());
+    on!(on_apri_segnalazioni, |app| app.load_reported());
+    on!(on_guarda_segnalata, |app, id| app.watch_reported(&id));
+    on!(on_va_bene, |app, kind, target| app.judge(kind.into(), target.into(), false));
+    on!(on_togli_segnalata, |app, kind, target| {
+        app.ask(Question::Social(Sure::TakeDown { kind: kind.into(), target: target.into() }))
+    });
     on!(on_condividi_clip, |app, id| app.share_local(id));
     on!(on_condividi_online, |app, id| app.share_online(&id));
     on!(on_conferma, |app| app.confirm_share());
@@ -531,6 +597,7 @@ impl App {
         page.set_ricevute(ModelRc::default());
         page.set_inviate(ModelRc::default());
         page.set_bloccati(ModelRc::default());
+        page.set_segnalate(ModelRc::default());
         page.set_aperta(ClipOnline::default());
         page.set_mia_foto(Image::default());
         page.set_cerca_esito(SharedString::new());
@@ -671,6 +738,7 @@ impl App {
                 for what in asked {
                     let (bytes, max) = match &what {
                         Wanted::Clip(id) => (online.thumbnail(id), PICTURE),
+                        Wanted::Reported(id) => (online.reported_thumbnail(id), PICTURE),
                         Wanted::Face(address) => (online.picture(address), FACE),
                     };
                     let Some((w, h, rgb)) = bytes.ok().and_then(|b| windows_api::decode_picture(&b, max)) else { continue };
@@ -700,6 +768,9 @@ impl App {
                     open.anteprima = picture;
                     page.set_aperta(open);
                 }
+            }
+            Wanted::Reported(id) => {
+                update(&page.get_segnalate(), |s| s.id == id.as_str(), |s| s.anteprima = picture.clone());
             }
             Wanted::Face(address) => {
                 let whose = self.handles_with(address);
@@ -855,6 +926,8 @@ impl App {
         page.set_mia_foto(self.face(me.avatar_url.as_deref()));
         page.set_con_discord(me.logins.iter().any(|l| l == "discord"));
         page.set_con_steam(me.logins.iter().any(|l| l == "steam"));
+        page.set_gestore(me.moderator);
+        page.set_da_decidere(me.open_reports as i32);
     }
 
     fn save_names(&self) {
@@ -933,7 +1006,9 @@ impl App {
         let Some(w) = self.window() else { return };
         let page = w.global::<Social>();
         page.set_mio_chi(SharedString::new());
+        page.set_gestore(false);
         page.set_condividi(false);
+        page.set_segnala(false);
         if social.shown.get() {
             page.set_stato(StatoSocial::Fuori);
         }
@@ -962,6 +1037,7 @@ impl App {
             Sure::Remove { handle, .. } => self.change_friends(move |o| o.unfriend(&handle)),
             Sure::Block { handle, .. } => self.change_friends(move |o| o.block(&handle)),
             Sure::Unshare { clip } => self.unshare(clip),
+            Sure::TakeDown { kind, target } => self.judge(kind, target, true),
             Sure::DeleteAccount => {
                 self.stop_all_sending();
                 self.request(Online::delete_account, |app, answer| match answer {
@@ -1261,6 +1337,138 @@ impl App {
                 app.load_comments(false);
             }
             Err(e) => app.refused(&e),
+        });
+    }
+
+    // ---- Reports
+
+    fn write_report(&self, id: &str, comment: bool) {
+        let Some(w) = self.window() else { return };
+        let page = w.global::<Social>();
+        let what = if comment {
+            let Some(c) = page.get_commenti().iter().find(|c| c.id == id) else { return };
+            format!("{}: {}", c.nome, c.testo.replace('\n', " ")).into()
+        } else {
+            page.get_aperta().titolo
+        };
+        *self.social.reporting.borrow_mut() = id.to_owned();
+        page.set_segnala_commento(comment);
+        page.set_segnala_cosa(what);
+        page.set_motivo(-1);
+        page.set_nota(SharedString::new());
+        page.set_segnala_errore(SharedString::new());
+        page.set_segnala_occupato(false);
+        page.set_segnala(true);
+    }
+
+    fn send_report(&self) {
+        let Some(w) = self.window() else { return };
+        let page = w.global::<Social>();
+        let Some(reason) = usize::try_from(page.get_motivo()).ok().and_then(|n| REASONS.get(n)).copied() else { return };
+        if page.get_segnala_occupato() {
+            return;
+        }
+        page.set_segnala_errore(SharedString::new());
+        page.set_segnala_occupato(true);
+        let (id, comment, note) = (self.social.reporting.borrow().clone(), page.get_segnala_commento(), page.get_nota());
+        let (asked, note) = (id.clone(), note.trim().to_owned());
+        let work = move |o: &Online| {
+            o.report(if comment { Target::Comment(&asked) } else { Target::Clip(&asked) }, reason, &note)
+        };
+        self.request(work, move |app, answer| {
+            let Some(w) = app.window() else { return };
+            let page = w.global::<Social>();
+            // The person may have closed the dialog, or be reporting something else now.
+            let here = page.get_segnala() && *app.social.reporting.borrow() == id;
+            if here {
+                page.set_segnala_occupato(false);
+            }
+            match answer {
+                Ok(()) => {
+                    if here {
+                        page.set_segnala(false);
+                    }
+                    app.say(t("Segnalazione inviata. Grazie: la guarderemo appena possibile"));
+                }
+                Err(e) if here => page.set_segnala_errore(explain(e.code()).into()),
+                Err(e) => app.refused(&e),
+            }
+        });
+    }
+
+    fn load_reported(&self) {
+        let Some(w) = self.window() else { return };
+        w.global::<Social>().set_leggo_segnalate(true);
+        let visit = self.social.visit.get();
+        self.request(Online::reports, move |app, answer| {
+            let Some(w) = app.window() else { return };
+            w.global::<Social>().set_leggo_segnalate(false);
+            if app.social.visit.get() != visit {
+                return;
+            }
+            match answer {
+                Ok(list) => app.show_reported(&list),
+                Err(e) => app.refused(&e),
+            }
+        });
+    }
+
+    fn show_reported(&self, list: &[Reported]) {
+        let Some(w) = self.window() else { return };
+        let page = w.global::<Social>();
+        let rows = list.iter().map(|r| {
+            let by = format!("{} (@{})", r.display_name, r.handle);
+            let clip = r.title.as_deref().unwrap_or_default();
+            let (title, of) = match (r.kind.as_str(), r.game.as_deref().unwrap_or_default()) {
+                ("clip", "") => (clip.to_owned(), by),
+                ("clip", game) => (clip.to_owned(), format!("{by} · {game}")),
+                ("comment", _) => (say!("Commento di {name}", name = r.display_name), say!("@{handle}, sotto «{clip}»", handle = r.handle, clip)),
+                _ => (say!("Profilo di {name}", name = r.display_name), format!("@{}", r.handle)),
+            };
+            Segnalata {
+                tipo: r.kind.as_str().into(),
+                id: r.target.as_str().into(),
+                titolo: title.into(),
+                di: of.into(),
+                testo: r.text.as_deref().unwrap_or_default().into(),
+                motivi: reasons(&r.reports).into(),
+                grave: r.reports.iter().any(|r| r.reason == "illegal" || r.reason == "minor_safety"),
+                anteprima: if r.has_thumbnail { self.wanted(Wanted::Reported(r.target.clone())) } else { Image::default() },
+                si_guarda: r.online,
+            }
+        });
+        page.set_segnalate(ModelRc::new(VecModel::from(rows.collect::<Vec<_>>())));
+        page.set_da_decidere(list.len() as i32);
+    }
+
+    /// In the browser, so that no copy stays on this PC.
+    fn watch_reported(&self, id: &str) {
+        let id = id.to_owned();
+        self.request(move |o| Ok(clip_online::open_browser(&o.reported_video(&id)?)?), |app, answer| {
+            if let Err(e) = answer {
+                app.refused(&e);
+            }
+        });
+    }
+
+    fn judge(&self, kind: String, target: String, remove: bool) {
+        let asked = target.clone();
+        self.request(move |o| o.judge(&kind, &asked, remove).and_then(|()| o.reports()), move |app, answer| match answer {
+            Ok(list) => {
+                if remove {
+                    app.social.clips.borrow_mut().retain(|c| c.id != target);
+                    app.show_feed();
+                }
+                app.show_reported(&list);
+                app.say(if remove { t("Tolto: non lo vede più nessuno") } else { t("Segnalazione chiusa: resta online") });
+            }
+            Err(e) => {
+                app.refused(&e);
+                // Somebody decided already, or its owner removed it.
+                if e.code() == "not_found" {
+                    app.load_reported();
+                }
+            }
         });
     }
 
@@ -1846,6 +2054,13 @@ mod tests {
         assert_eq!(label(&shared(Visibility::Link, Some(7200)), 0), ("Con link · Scade tra 2 ore".into(), 3));
         assert_eq!(label(&shared(Visibility::Link, Some(5)), 9), ("Scaduta".into(), 4));
         assert_eq!(label(&shared(Visibility::Private, Some(day)), 0).0, "Privata");
+    }
+
+    #[test]
+    fn reasons_are_counted_with_their_notes() {
+        let report = |reason: &str, note: &str| clip_online::Report { reason: reason.into(), note: note.into(), created_at: 0 };
+        let all = [report("spam", "link strani"), report("illegal", ""), report("spam", ""), report("new_one", "boh")];
+        assert_eq!(reasons(&all), "Spam o truffa × 2\n«link strani»\nContenuto illegale\nAltro\n«boh»");
     }
 
     #[test]
