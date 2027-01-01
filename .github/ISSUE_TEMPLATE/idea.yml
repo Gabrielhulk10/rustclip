@@ -1,0 +1,14 @@
+name: Idea
+description: Something Ciak could do. English or Italian. / Qualcosa che Ciak potrebbe fare.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do that you can't do now? / Cosa vorresti fare che ora non puoi?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How do you imagine it? / Come la immagini?

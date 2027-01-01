@@ -1,115 +1,80 @@
-# rustclip
+<div align="center">
 
-[Italiano](#italiano) · [English](#english)
+<img src="docs/images/icon.png" alt="" width="88">
 
-## Italiano
+# Ciak
 
-**[Scarica l'ultima versione](https://github.com/Gabrielhulk10/rustclip/releases/latest)** per Windows 10 (2004 o successivo) e Windows 11, a 64 bit.
+**A light game clip recorder for Windows, written in Rust.**
+It keeps the last seconds of play, and saves them when you press a key.
 
-> **Progetto giovane.** La prima versione pubblica è di gennaio 2027 ed è stata provata su pochi PC: può bloccarsi o perdere registrazioni.
+[![Latest version](https://img.shields.io/github/v/release/Gabrielhulk10/rustclip?label=version&color=3bd686)](https://github.com/Gabrielhulk10/rustclip/releases/latest)
+[![Installer downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FGabrielhulk10%2Frustclip%2Fbadges%2Fdownloads.json)](https://github.com/Gabrielhulk10/rustclip/releases)
+[![Check](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml)
+[![License: GPL-3.0](https://img.shields.io/github/license/Gabrielhulk10/rustclip?color=3bd686)](LICENSE)
 
-Un registratore di clip di gioco per Windows, scritto in Rust e pensato per usare poca memoria. Tiene gli ultimi secondi di gioco e li salva quando premi un tasto. Il nome `rustclip` e il nome «Ciak» che si vede nell'app sono provvisori.
+**[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
 
-**Cosa c'è nel codice**
+</div>
 
-- Replay con salvataggio rapido e registrazioni lunghe con segnalibri
-- Audio del PC, del gioco e del microfono su tracce separate
-- Riconoscimento dei giochi e clip automatiche in alcuni di essi
-- Libreria, editor ed esportazione
-- Accesso con Discord o Steam, amici e condivisione delle clip, facoltativi
+![The library of Ciak, with nine clips from four games](docs/images/library.webp)
 
-**Com'è organizzato**
-
-| Cartella | Contenuto |
-|---|---|
-| `crates/` | L'app: il motore che registra (`clip-engine`), la finestra (`clip-ui`) e i loro moduli |
-| `server/` | Il servizio online, facoltativo, e lo scambio di clip tra PC. Si compilano a parte |
-| [`ARCHITETTURA.md`](ARCHITETTURA.md) | Come sono divisi i moduli e le regole comuni |
-
-**Compilare**
-
-Servono Rust 1.92 o più recente e un compilatore C per MinGW-w64.
-
-```
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --target x86_64-pc-windows-gnu
-```
-
-I programmi si trovano in `target/x86_64-pc-windows-gnu/release`. Per il servizio online vedi [`server/README.md`](server/README.md). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) descrive una configurazione particolare senza compilatore C, con file che non sono in questo repository: di norma non serve.
-
-**Installer**
-
-Con [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 o più recente e Python, dopo la compilazione: `python installer/build.py`. Il file finisce in
-`target/installer`. Non è firmato, quindi Windows avvisa chi lo apre.
-
-**Nuove versioni**
-
-Alza `version` in `Cargo.toml`, porta la modifica su `main`, poi avvia a mano il workflow [Release](.github/workflows/release.yml).
-Prova l'installer, aspetta l'approvazione del proprietario, poi lo firma e lo pubblica. L'app installata lo cerca ogni 6 ore, controlla la firma con `crates/clip-update/key.pub` e
-lo installa quando non c'è un gioco, un replay o la finestra aperta. Finché `key.pub` è vuoto non cerca niente. La chiave segreta si crea con
-`cargo run -p clip-update --example sign -- new <file>` e sta solo nell'ambiente `release` di GitHub, come `UPDATE_KEY`, e in una copia di
-riserva: se si perde, le app già installate non si aggiornano più.
-
-**Firma e privacy**
-
-I file pubblicati non hanno una firma per Windows, che quindi avvisa chi li apre: [come vengono costruiti](CODE_SIGNING.md), in inglese. Cosa esce dal PC e cosa no: [informativa sulla privacy](PRIVACY.md), in inglese.
-
-**Licenza**
-
-GPL-3.0-only, vedi [`LICENSE`](LICENSE). Parti del codice derivano da [Rewind](https://github.com/BioBuch/Rewind) di BioBuch e collaboratori: l'elenco è in [`NOTICE.md`](NOTICE.md).
-
-## English
-
-**[Download the latest version](https://github.com/Gabrielhulk10/rustclip/releases/latest)** for Windows 10 (2004 or later) and Windows 11, 64-bit. The app is in Italian for now.
-
+> [!WARNING]
 > **A young project.** The first public version is from January 2027 and was tried on few PCs: it may crash or lose recordings.
+> The app you download is in Italian for now. English, as in these pictures, is [on its way](https://github.com/Gabrielhulk10/rustclip/pull/39).
 
-A game clip recorder for Windows, written in Rust and meant to use little memory. It keeps the last seconds of play and saves them when you press a key. The name `rustclip`, and the name "Ciak" shown in the app, are provisional.
+## What it does
 
-**What the code contains**
+- **Instant replay.** Keeps the last 15 seconds to 10 minutes, on disk or in RAM. `Alt+C` saves them.
+- **Long recordings**, with bookmarks for the moments you want to find again.
+- **Separate sound.** The game, your microphone and your friends on Discord are on tracks of their own, so you can change their volume after the match.
+- **Automatic clips** of kills, wins and goals in Counter-Strike 2, Dota 2, League of Legends and Rocket League, and of some moments in Minecraft Java. This part is new: not every game was tried in a real match yet.
+- **Copy for Discord.** One button makes a copy that fits the size limit and puts it on the clipboard.
+- **Editor.** Cut, join clips, add text, music and transitions, make a vertical video.
+- **Sharing, if you want it.** Sign in with Discord or Steam to show clips to your friends. The online copy disappears after 7 days, the original stays on your PC.
 
-- Instant replay, and long recordings with bookmarks
-- PC, game and microphone sound on separate tracks
-- Game detection, and automatic clips in some games
-- Library, editor and export
-- Sign-in with Discord or Steam, friends and clip sharing, all optional
-
-**Layout**
-
-| Folder | Content |
+| | |
 |---|---|
-| `crates/` | The app: the engine that records (`clip-engine`), the window (`clip-ui`) and their modules |
-| `server/` | The optional online service, and clip exchange between PCs. Built separately |
-| [`ARCHITETTURA.md`](ARCHITETTURA.md) | How the modules are split and the shared rules (in Italian) |
+| ![The editor: a clip being cut, with the tracks of game, microphone and friends](docs/images/editor.webp) | ![The settings of the automatic clips](docs/images/automatic-clips.webp) |
+| **Editor**, with a track for each voice | **Automatic clips**, game by game |
+| ![The clips shared by friends](docs/images/social.webp) | ![The settings of the replay and of the video](docs/images/settings.webp) |
+| **Social**, optional | **Settings** that apply right away |
 
-**Building**
+<sub>The pictures show the real app with made-up games, clips and people.</sub>
 
-You need Rust 1.92 or newer and a MinGW-w64 C compiler.
+## Made to stay out of the way
 
-```
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --target x86_64-pc-windows-gnu
-```
+- **Two programs.** A small engine records. The window is a separate program, and uses no memory while it is closed.
+- **About 70 to 77 MB of memory** for the engine while it recorded Minecraft, on the one PC where we measured it closely. Most of it belongs to the graphics driver. Yours will differ.
+- **The graphics card does the encoding**, and the pictures stay on it.
+- **Nothing is injected into games**, and their memory is never read.
+- **No account needed, no ads, no analytics.** By itself the app only asks GitHub for new versions, and you can turn that off. Details in the [privacy policy](PRIVACY.md).
 
-The programs end up in `target/x86_64-pc-windows-gnu/release`. For the online service see [`server/README.md`](server/README.md) (in Italian). [`COMPILARE.md`](crates/clip-ui/COMPILARE.md) describes one particular setup without a C compiler, which relies on files that are not in this repository: you normally don't need it.
+## Install
 
-**Installer**
+1. Get `Ciak-Setup` from the [latest release](https://github.com/Gabrielhulk10/rustclip/releases/latest). You need 64-bit Windows 11, or Windows 10 version 2004 or later.
+2. Windows will warn you, because the file [has no Windows signature](CODE_SIGNING.md). If you trust it, choose **More info**, then **Run anyway**. Smart App Control, where it is on, blocks it with no way around.
+3. Start a game and press `Alt+C`.
 
-With [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or newer and Python, after building: `python installer/build.py`. The file ends up in
-`target/installer`. It is not signed, so Windows warns whoever opens it.
+It installs for your user only and doesn't ask for administrator rights. New versions install themselves while you are not playing.
 
-**New versions**
+| Key | What it does |
+|---|---|
+| `Alt+C` | Save the replay |
+| `Alt+D` | Copy the last clip for Discord |
+| `Alt+V` | Start or stop a long recording |
+| `Alt+B` | Add a bookmark to it |
+| `Alt+M` | Turn the microphone on or off |
 
-Raise `version` in `Cargo.toml`, bring the change to `main`, then start the [Release](.github/workflows/release.yml) workflow by hand.
-It tries the installer, waits for the owner's approval, then signs it and publishes it. The installed app looks for it every 6 hours, checks the signature with
-`crates/clip-update/key.pub` and installs it when there is no game, no replay and no open window. While `key.pub` is empty it looks for
-nothing. The secret key is made by `cargo run -p clip-update --example sign -- new <file>` and lives only in the `release` environment of
-GitHub, as `UPDATE_KEY`, and in a backup: without it, the apps already installed no longer update.
+You can change them all in the settings.
 
-**Signing and privacy**
+## Help the project
 
-The released files have no Windows signature, so Windows warns whoever opens them: [how they are made](CODE_SIGNING.md). What leaves your PC and what does not is in the [privacy policy](PRIVACY.md).
+The most useful thing right now is to **try it on your PC and [tell us what happened](https://github.com/Gabrielhulk10/rustclip/issues/new/choose)**, above all with an Intel graphics card, which nobody has tried yet. If you like the idea, a star helps other players find it.
 
-**License**
+To change the code, start from [CONTRIBUTING.md](CONTRIBUTING.md): how to build it, where things are, and some ideas.
+
+## Name and license
+
+The names "Ciak" and `rustclip` are provisional.
 
 GPL-3.0-only, see [`LICENSE`](LICENSE). Parts of the code come from [Rewind](https://github.com/BioBuch/Rewind) by BioBuch and contributors: the list is in [`NOTICE.md`](NOTICE.md).
