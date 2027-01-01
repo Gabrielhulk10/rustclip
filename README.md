@@ -52,7 +52,7 @@ riserva: se si perde, le app già installate non si aggiornano più.
 
 **Firma e privacy**
 
-Le regole di firma sono in [Code signing policy](CODE_SIGNING.md), in inglese: firma gratuita fornita da SignPath.io, certificato di SignPath Foundation. La richiesta è in corso, per ora i file non sono firmati. Cosa esce dal PC e cosa no: [informativa sulla privacy](PRIVACY.md), in inglese.
+I file pubblicati non hanno una firma per Windows, che quindi avvisa chi li apre: [come vengono costruiti](CODE_SIGNING.md), in inglese. Cosa esce dal PC e cosa no: [informativa sulla privacy](PRIVACY.md), in inglese.
 
 **Licenza**
 
@@ -106,9 +106,9 @@ It tries the installer, waits for the owner's approval, then signs it and publis
 nothing. The secret key is made by `cargo run -p clip-update --example sign -- new <file>` and lives only in the `release` environment of
 GitHub, as `UPDATE_KEY`, and in a backup: without it, the apps already installed no longer update.
 
-**Code signing policy**
+**Signing and privacy**
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The application is in progress: for now the files are not signed. Team roles and rules are in the [code signing policy](CODE_SIGNING.md). What leaves your PC and what does not is in the [privacy policy](PRIVACY.md).
+The released files have no Windows signature, so Windows warns whoever opens them: [how they are made](CODE_SIGNING.md). What leaves your PC and what does not is in the [privacy policy](PRIVACY.md).
 
 **License**
 

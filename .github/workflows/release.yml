@@ -86,11 +86,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
-          # SignPath Foundation asks for these links on the download page.
-          POLICIES: >-
-            [Code signing policy](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md) ·
-            [Privacy policy](https://github.com/${{ github.repository }}/blob/main/PRIVACY.md)
+          PRIVACY: "[Privacy policy](https://github.com/${{ github.repository }}/blob/main/PRIVACY.md)"
         run: >
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest
-          --title "$VERSION" --notes "$NOTES"$'\n\n'"$POLICIES"
+          --title "$VERSION" --notes "$NOTES"$'\n\n'"$PRIVACY"
           installer-file/*-Setup-"$VERSION".exe installer-file/update.txt
