@@ -10,7 +10,7 @@ component MiPiace inherits Tasto {
     in property <ClipOnline> dati;
     height: 30px;
     testo: root.dati.piace;
-    descrizione: (root.dati.mi-piace ? "Togli mi piace, " : "Mi piace, ") + root.dati.piace;
+    descrizione: (root.dati.mi-piace ? @tr("Togli mi piace") : @tr("Mi piace")) + ", " + root.dati.piace;
     icona: root.dati.mi-piace ? @image-url("immagini/cuore-pieno.svg") : @image-url("immagini/cuore.svg");
     lato-icona: 13px;
     fondo: root.dati.mi-piace ? Tema.accento-fondo : Tema.controllo;
@@ -24,7 +24,7 @@ component MiPiace inherits Tasto {
 component Visibilita inherits Etichetta {
     in property <int> valore;
     con-icona: true;
-    testo: root.valore == 2 ? "Con link" : root.valore == 1 ? "Amici" : "Privata";
+    testo: root.valore == 2 ? @tr("Con link") : root.valore == 1 ? @tr("Amici") : @tr("Privata");
     tono: root.valore == 2 ? Tono.link : root.valore == 1 ? Tono.amici : Tono.neutro;
     icona: root.valore == 2 ? @image-url("immagini/collegamento.svg") : root.valore == 1 ? @image-url("immagini/amici.svg") : @image-url("immagini/lucchetto.svg");
 }
@@ -55,8 +55,8 @@ component SchedaOnline inherits Rectangle {
             if root.dati.scaduta: VerticalLayout {
                 alignment: center;
                 spacing: 6px;
-                Text { text: "Scaduta"; color: Tema.testo; font-weight: 700; horizontal-alignment: center; }
-                Text { text: "La copia online non c'è più"; color: Tema.testo-gioco; font-size: Tema.piccolo; horizontal-alignment: center; }
+                Text { text: @tr("Scaduta"); color: Tema.testo; font-weight: 700; horizontal-alignment: center; }
+                Text { text: @tr("La copia online non c'è più"); color: Tema.testo-gioco; font-size: Tema.piccolo; horizontal-alignment: center; }
             }
             Rectangle {
                 x: parent.width - self.width - 8px;
@@ -85,7 +85,7 @@ component SchedaOnline inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 VerticalLayout { alignment: center; Foto { lato: 22px; foto: root.dati.foto; iniziali: root.dati.iniziali; } }
-                Text { horizontal-stretch: 1; text: root.dati.mia ? "Tu" : root.dati.autore; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { horizontal-stretch: 1; text: root.dati.mia ? @tr("Tu") : root.dati.autore; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 Text { text: root.dati.quando; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
             }
             HorizontalLayout {
@@ -94,7 +94,7 @@ component SchedaOnline inherits Rectangle {
                 Tasto {
                     height: 30px;
                     testo: root.dati.commenti;
-                    descrizione: "Commenti, " + root.dati.commenti;
+                    descrizione: @tr("Commenti") + ", " + root.dati.commenti;
                     icona: @image-url("immagini/commento.svg");
                     lato-icona: 13px;
                     fondo: Tema.controllo;
@@ -105,8 +105,8 @@ component SchedaOnline inherits Rectangle {
                 if !root.dati.mia: Tasto {
                     height: 30px;
                     attivo: !root.dati.scaduta;
-                    testo: "Salva";
-                    descrizione: "Salva sul PC " + root.dati.titolo;
+                    testo: @tr("Salva");
+                    descrizione: @tr("Salva sul PC {}", root.dati.titolo);
                     icona: @image-url("immagini/scarica.svg");
                     lato-icona: 13px;
                     fondo: self.attivo ? Tema.controllo : Tema.spento-fondo;
@@ -115,7 +115,7 @@ component SchedaOnline inherits Rectangle {
                 }
                 if root.dati.mia: Tasto {
                     height: 30px;
-                    testo: root.dati.scaduta ? "Condividi di nuovo" : "Gestisci";
+                    testo: root.dati.scaduta ? @tr("Condividi di nuovo") : @tr("Gestisci");
                     fondo: root.dati.scaduta ? Tema.accento-fondo : Tema.controllo;
                     orlo: root.dati.scaduta ? Tema.accento-linea : Tema.linea;
                     inchiostro: root.dati.scaduta ? Tema.accento-testo : Tema.testo-gioco;
@@ -145,16 +145,16 @@ component Elenco inherits VerticalLayout {
     alignment: start;
     HorizontalLayout {
         spacing: 8px;
-        VerticalLayout { alignment: center; Text { text: "Clip condivise"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; } }
+        VerticalLayout { alignment: center; Text { text: @tr("Clip condivise"); color: Tema.testo; font-size: Tema.titolo; font-weight: 700; } }
         Rectangle { width: 6px; }
-        Filtro { testo: "Tutte"; scelto: Social.filtro == 0; premuto => { Social.filtro = 0; Social.filtra(); } }
-        Filtro { testo: "Disponibili"; scelto: Social.filtro == 1; premuto => { Social.filtro = 1; Social.filtra(); } }
-        Filtro { testo: "Le mie"; scelto: Social.filtro == 2; premuto => { Social.filtro = 2; Social.filtra(); } }
+        Filtro { testo: @tr("Tutte"); scelto: Social.filtro == 0; premuto => { Social.filtro = 0; Social.filtra(); } }
+        Filtro { testo: @tr("Disponibili"); scelto: Social.filtro == 1; premuto => { Social.filtro = 1; Social.filtra(); } }
+        Filtro { testo: @tr("Le mie"); scelto: Social.filtro == 2; premuto => { Social.filtro = 2; Social.filtra(); } }
         Rectangle { horizontal-stretch: 1; }
-        TastoSecondario { testo: Social.aggiorno ? "Aggiorno…" : "Aggiorna"; attivo: !Social.aggiorno; icona: @image-url("immagini/aggiorna.svg"); lato-icona: 13px; premuto => { Social.apri(); } }
+        TastoSecondario { testo: Social.aggiorno ? @tr("Aggiorno…") : @tr("Aggiorna"); attivo: !Social.aggiorno; icona: @image-url("immagini/aggiorna.svg"); lato-icona: 13px; premuto => { Social.apri(); } }
         Tasto {
-            testo: Social.ricevute.length > 0 ? "Amici · " + Social.ricevute.length : "Amici";
-            descrizione: Social.ricevute.length > 0 ? "Amici, richieste ricevute: " + Social.ricevute.length : "Amici";
+            testo: Social.ricevute.length > 0 ? @tr("Amici") + " · " + Social.ricevute.length : @tr("Amici");
+            descrizione: Social.ricevute.length > 0 ? @tr("Amici, richieste ricevute: {}", Social.ricevute.length) : @tr("Amici");
             icona: @image-url("immagini/amici.svg");
             lato-icona: 14px;
             fondo: Social.ricevute.length > 0 ? Tema.preferita-fondo : Tema.controllo;
@@ -163,7 +163,7 @@ component Elenco inherits VerticalLayout {
             premuto => { Social.pagina = PaginaSocial.amici; Social.apri-amici(); }
         }
         Tasto {
-            testo: "Account";
+            testo: @tr("Account");
             icona: @image-url("immagini/persona.svg");
             lato-icona: 14px;
             fondo: Tema.controllo;
@@ -189,29 +189,29 @@ component Elenco inherits VerticalLayout {
     if Social.elenco.length == 0 && Social.filtro == 0: Riquadro {
         height: 300px;
         icona: @image-url("immagini/amici.svg");
-        titolo: "Ancora nessuna clip";
-        testo: Social.amici.length == 0 ? "Aggiungi un amico, oppure condividi una clip dalla Libreria: compariranno qui." : "Quando tu o un tuo amico condividete una clip, compare qui.";
-        HorizontalLayout { alignment: center; TastoPrimario { height: Tema.alto-grande; testo: "Aggiungi amici"; icona: @image-url("immagini/aggiungi-persona.svg"); lato-icona: 14px; premuto => { Social.pagina = PaginaSocial.amici; Social.apri-amici(); } } }
+        titolo: @tr("Ancora nessuna clip");
+        testo: Social.amici.length == 0 ? @tr("Aggiungi un amico, oppure condividi una clip dalla Libreria: compariranno qui.") : @tr("Quando tu o un tuo amico condividete una clip, compare qui.");
+        HorizontalLayout { alignment: center; TastoPrimario { height: Tema.alto-grande; testo: @tr("Aggiungi amici"); icona: @image-url("immagini/aggiungi-persona.svg"); lato-icona: 14px; premuto => { Social.pagina = PaginaSocial.amici; Social.apri-amici(); } } }
     }
     if Social.elenco.length == 0 && Social.filtro != 0: Riquadro {
         height: 220px;
         icona: @image-url("immagini/cerca.svg");
-        titolo: "Nessuna clip qui";
-        testo: Social.filtro == 1 ? "Le copie online che potevi guardare sono scadute." : "Non hai ancora condiviso clip. Puoi farlo dalla Libreria.";
-        HorizontalLayout { alignment: center; TastoSecondario { testo: "Mostra tutte"; premuto => { Social.filtro = 0; Social.filtra(); } } }
+        titolo: @tr("Nessuna clip qui");
+        testo: Social.filtro == 1 ? @tr("Le copie online che potevi guardare sono scadute.") : @tr("Non hai ancora condiviso clip. Puoi farlo dalla Libreria.");
+        HorizontalLayout { alignment: center; TastoSecondario { testo: @tr("Mostra tutte"); premuto => { Social.filtro = 0; Social.filtra(); } } }
     }
-    if Social.altre: HorizontalLayout { alignment: center; TastoSecondario { height: Tema.alto-grande; attivo: !Social.aggiorno; testo: Social.aggiorno ? "Carico…" : "Carica altre"; premuto => { Social.carica-altre(); } } }
+    if Social.altre: HorizontalLayout { alignment: center; TastoSecondario { height: Tema.alto-grande; attivo: !Social.aggiorno; testo: Social.aggiorno ? @tr("Carico…") : @tr("Carica altre"); premuto => { Social.carica-altre(); } } }
 }
 
 component Testata inherits HorizontalLayout {
     in property <string> titolo;
     in property <string> conto;
     spacing: 12px;
-    TastoSecondario { testo: "Social"; descrizione: "Torna a Social"; icona: @image-url("immagini/indietro.svg"); lato-icona: 12px; premuto => { Social.torna(); } }
+    TastoSecondario { testo: @tr("Social"); descrizione: @tr("Torna a Social"); icona: @image-url("immagini/indietro.svg"); lato-icona: 12px; premuto => { Social.torna(); } }
     Text { text: root.titolo; color: Tema.testo; font-size: 18px; font-weight: 700; vertical-alignment: center; }
     if root.conto != "": VerticalLayout { alignment: center; Contatore { testo: root.conto; } }
     Rectangle { horizontal-stretch: 1; }
-    if Social.mio-chi != "": Tasto { testo: "Il tuo nome utente: @" + Social.mio-chi; descrizione: "Copia il tuo nome utente"; icona: @image-url("immagini/copia.svg"); lato-icona: 12px; premuto => { Social.copia-nome(); } }
+    if Social.mio-chi != "": Tasto { testo: @tr("Il tuo nome utente: @{}", Social.mio-chi); descrizione: @tr("Copia il tuo nome utente"); icona: @image-url("immagini/copia.svg"); lato-icona: 12px; premuto => { Social.copia-nome(); } }
 }
 
 component RigaPersona inherits Rectangle {
@@ -251,7 +251,7 @@ component Sezione inherits HorizontalLayout {
 component Amici inherits VerticalLayout {
     spacing: 16px;
     alignment: start;
-    Testata { titolo: "Amici"; conto: Social.amici.length == 1 ? "1 amico" : Social.amici.length + " amici"; }
+    Testata { titolo: @tr("Amici"); conto: Social.amici.length == 1 ? @tr("1 amico") : @tr("{} amici", Social.amici.length); }
     Rectangle {
         border-radius: Tema.raggio-scheda;
         border-width: 1px;
@@ -260,48 +260,48 @@ component Amici inherits VerticalLayout {
         VerticalLayout {
             padding: 16px;
             spacing: 9px;
-            Text { text: "Aggiungi un amico con il suo nome utente esatto"; color: Tema.testo; font-weight: 700; }
+            Text { text: @tr("Aggiungi un amico con il suo nome utente esatto"); color: Tema.testo; font-weight: 700; }
             HorizontalLayout {
                 spacing: 8px;
                 Campo { horizontal-stretch: 1; testo <=> Social.cerca-chi; prefisso: "@"; suggerimento: "nome_utente"; massimo: 21; sbagliato: Social.cerca-errore; invio => { Social.chiedi-amicizia(); } }
-                TastoPrimario { height: Tema.alto-grande; attivo: !Social.cerco; testo: Social.cerco ? "Invio…" : "Invia richiesta"; icona: @image-url("immagini/aggiungi-persona.svg"); lato-icona: 14px; premuto => { Social.chiedi-amicizia(); } }
+                TastoPrimario { height: Tema.alto-grande; attivo: !Social.cerco; testo: Social.cerco ? @tr("Invio…") : @tr("Invia richiesta"); icona: @image-url("immagini/aggiungi-persona.svg"); lato-icona: 14px; premuto => { Social.chiedi-amicizia(); } }
             }
             if Social.cerca-esito != "": Text { text: Social.cerca-esito; color: Social.cerca-errore ? Tema.pericolo-testo : Tema.accento-testo; font-size: Tema.piccolo; wrap: word-wrap; }
-            Text { text: "Gli amici vedono le clip che condividi con «Amici»: accetta solo persone che conosci."; color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+            Text { text: @tr("Gli amici vedono le clip che condividi con «Amici»: accetta solo persone che conosci."); color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
         }
     }
     if Social.ricevute.length > 0: VerticalLayout {
         spacing: 8px;
-        Sezione { titolo: "Richieste ricevute"; conto: Social.ricevute.length; acceso: true; }
+        Sezione { titolo: @tr("Richieste ricevute"); conto: Social.ricevute.length; acceso: true; }
         for p in Social.ricevute: RigaPersona {
             dati: p;
             in-evidenza: true;
-            TastoPrimario { height: 30px; testo: "Accetta"; descrizione: "Accetta " + p.nome; premuto => { Social.accetta(p.chi); } }
-            TastoSecondario { height: 30px; testo: "Rifiuta"; descrizione: "Rifiuta " + p.nome; premuto => { Social.rifiuta(p.chi); } }
-            Tasto { height: 30px; testo: "Blocca"; descrizione: "Blocca " + p.nome; premuto => { Social.blocca(p.chi, p.nome); } }
+            TastoPrimario { height: 30px; testo: @tr("Accetta"); descrizione: @tr("Accetta {}", p.nome); premuto => { Social.accetta(p.chi); } }
+            TastoSecondario { height: 30px; testo: @tr("Rifiuta"); descrizione: @tr("Rifiuta {}", p.nome); premuto => { Social.rifiuta(p.chi); } }
+            Tasto { height: 30px; testo: @tr("Blocca"); descrizione: @tr("Blocca {}", p.nome); premuto => { Social.blocca(p.chi, p.nome); } }
         }
     }
     VerticalLayout {
         spacing: 8px;
-        Sezione { titolo: "I tuoi amici"; conto: Social.amici.length; }
+        Sezione { titolo: @tr("I tuoi amici"); conto: Social.amici.length; }
         for p in Social.amici: RigaPersona {
             dati: p;
-            Tasto { height: 30px; testo: "Rimuovi"; descrizione: "Rimuovi " + p.nome; premuto => { Social.rimuovi(p.chi, p.nome); } }
-            Tasto { height: 30px; testo: "Blocca"; descrizione: "Blocca " + p.nome; premuto => { Social.blocca(p.chi, p.nome); } }
+            Tasto { height: 30px; testo: @tr("Rimuovi"); descrizione: @tr("Rimuovi {}", p.nome); premuto => { Social.rimuovi(p.chi, p.nome); } }
+            Tasto { height: 30px; testo: @tr("Blocca"); descrizione: @tr("Blocca {}", p.nome); premuto => { Social.blocca(p.chi, p.nome); } }
         }
         if Social.amici.length == 0: Riquadro {
             height: 190px;
             icona: @image-url("immagini/amici.svg");
-            titolo: "Nessun amico aggiunto";
-            testo: "Chiedi a chi conosci il suo nome utente e invia una richiesta da qui sopra. Il tuo è @" + Social.mio-chi + ".";
+            titolo: @tr("Nessun amico aggiunto");
+            testo: @tr("Chiedi a chi conosci il suo nome utente e invia una richiesta da qui sopra. Il tuo è @{}.", Social.mio-chi);
         }
     }
     if Social.inviate.length > 0: VerticalLayout {
         spacing: 8px;
-        Sezione { titolo: "Richieste inviate"; conto: Social.inviate.length; }
+        Sezione { titolo: @tr("Richieste inviate"); conto: Social.inviate.length; }
         for p in Social.inviate: RigaPersona {
             dati: p;
-            TastoSecondario { height: 30px; testo: "Annulla"; descrizione: "Annulla la richiesta a " + p.nome; premuto => { Social.rifiuta(p.chi); } }
+            TastoSecondario { height: 30px; testo: @tr("Annulla"); descrizione: @tr("Annulla la richiesta a {}", p.nome); premuto => { Social.rifiuta(p.chi); } }
         }
     }
 }
@@ -342,9 +342,9 @@ component RigaAccount inherits HorizontalLayout {
 component Account inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
-    Testata { titolo: "Account"; }
+    Testata { titolo: @tr("Account"); }
     Gruppo {
-        titolo: "Come ti vedono gli amici";
+        titolo: @tr("Come ti vedono gli amici");
         HorizontalLayout {
             spacing: 12px;
             VerticalLayout { alignment: end; padding-bottom: 1px; Foto { lato: 36px; foto: Social.mia-foto; iniziali: Social.mie-iniziali; } }
@@ -352,14 +352,14 @@ component Account inherits VerticalLayout {
                 horizontal-stretch: 1;
                 preferred-width: 0;
                 spacing: 5px;
-                Text { text: "Nome visibile"; color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
-                Campo { testo <=> Social.nuovo-nome; suggerimento: "Come ti chiamano"; massimo: 32; invio => { Social.salva-profilo(); } }
+                Text { text: @tr("Nome visibile"); color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
+                Campo { testo <=> Social.nuovo-nome; suggerimento: @tr("Come ti chiamano"); massimo: 32; invio => { Social.salva-profilo(); } }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
                 preferred-width: 0;
                 spacing: 5px;
-                Text { text: "Nome utente"; color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
+                Text { text: @tr("Nome utente"); color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
                 Campo { testo <=> Social.nuovo-chi; prefisso: "@"; suggerimento: "nome_utente"; massimo: 20; sbagliato: Social.nome-errore != ""; invio => { Social.salva-profilo(); } }
             }
             VerticalLayout {
@@ -367,7 +367,7 @@ component Account inherits VerticalLayout {
                 TastoPrimario {
                     height: Tema.alto-grande;
                     attivo: !Social.nome-occupato && (Social.nuovo-nome != Social.mio-nome || Social.nuovo-chi != Social.mio-chi);
-                    testo: "Salva";
+                    testo: @tr("Salva");
                     premuto => { Social.salva-profilo(); }
                 }
             }
@@ -375,15 +375,15 @@ component Account inherits VerticalLayout {
         if Social.nome-errore != "": Text { text: Social.nome-errore; color: Tema.pericolo-testo; font-size: Tema.piccolo; wrap: word-wrap; }
     }
     Gruppo {
-        titolo: "Accessi collegati";
-        nota: "Puoi entrare con Discord o con Steam. Almeno uno deve restare collegato.";
+        titolo: @tr("Accessi collegati");
+        nota: @tr("Puoi entrare con Discord o con Steam. Almeno uno deve restare collegato.");
         for steam in [false, true]: RigaAccount {
             property <bool> collegato: steam ? Social.con-steam : Social.con-discord;
             nome: steam ? "Steam" : "Discord";
-            nota: self.collegato ? "Collegato" : "Non collegato";
+            nota: self.collegato ? @tr("Collegato") : @tr("Non collegato");
             TastoSecondario {
                 attivo: !parent.collegato || (Social.con-steam && Social.con-discord);
-                testo: parent.collegato ? "Scollega" : "Collega";
+                testo: parent.collegato ? @tr("Scollega") : @tr("Collega");
                 descrizione: self.testo + (steam ? " Steam" : " Discord");
                 premuto => {
                     if (parent.collegato) { Social.scollega(steam); } else { Social.collega(steam); }
@@ -392,16 +392,16 @@ component Account inherits VerticalLayout {
         }
     }
     if Social.bloccati.length > 0: Gruppo {
-        titolo: "Persone bloccate";
-        nota: "Non possono mandarti richieste né vedere le tue clip.";
-        for p in Social.bloccati: RigaPersona { dati: p; TastoSecondario { height: 30px; testo: "Sblocca"; descrizione: "Sblocca " + p.nome; premuto => { Social.sblocca(p.chi); } } }
+        titolo: @tr("Persone bloccate");
+        nota: @tr("Non possono mandarti richieste né vedere le tue clip.");
+        for p in Social.bloccati: RigaPersona { dati: p; TastoSecondario { height: 30px; testo: @tr("Sblocca"); descrizione: @tr("Sblocca {}", p.nome); premuto => { Social.sblocca(p.chi); } } }
     }
     Gruppo {
-        titolo: "Dati e accesso";
-        RigaAccount { nome: "Esci"; nota: "Chiude l'accesso su questo PC. Le clip restano nella Libreria."; TastoSecondario { testo: "Esci"; premuto => { Social.esci(); } } }
-        RigaAccount { nome: "Altri dispositivi"; nota: "Chiude l'accesso su tutti gli altri PC."; TastoSecondario { testo: "Chiudi tutti gli altri"; premuto => { Social.esci-altrove(); } } }
-        RigaAccount { nome: "I miei dati"; nota: "Salva in un file tutto quello che il servizio sa di te."; TastoSecondario { testo: "Scarica i miei dati"; premuto => { Social.scarica-dati(); } } }
-        RigaAccount { nome: "Elimina account"; nota: "Cancella profilo, amici, commenti e copie online. Le clip sul PC restano."; TastoPericolo { testo: "Elimina account"; premuto => { Social.elimina-account(); } } }
+        titolo: @tr("Dati e accesso");
+        RigaAccount { nome: @tr("account" => "Esci"); nota: @tr("Chiude l'accesso su questo PC. Le clip restano nella Libreria."); TastoSecondario { testo: @tr("account" => "Esci"); premuto => { Social.esci(); } } }
+        RigaAccount { nome: @tr("Altri dispositivi"); nota: @tr("Chiude l'accesso su tutti gli altri PC."); TastoSecondario { testo: @tr("Chiudi tutti gli altri"); premuto => { Social.esci-altrove(); } } }
+        RigaAccount { nome: @tr("I miei dati"); nota: @tr("Salva in un file tutto quello che il servizio sa di te."); TastoSecondario { testo: @tr("Scarica i miei dati"); premuto => { Social.scarica-dati(); } } }
+        RigaAccount { nome: @tr("Elimina account"); nota: @tr("Cancella profilo, amici, commenti e copie online. Le clip sul PC restano."); TastoPericolo { testo: @tr("Elimina account"); premuto => { Social.elimina-account(); } } }
     }
 }
 
@@ -423,7 +423,7 @@ component Guarda inherits Rectangle {
         Anteprima.riproduci(Anteprima.in-corso);
     }
 
-    indietro := TastoSecondario { x: 0; y: 0; width: self.preferred-width; testo: "Torna a Social"; icona: @image-url("immagini/indietro.svg"); lato-icona: 12px; premuto => { Social.torna(); } }
+    indietro := TastoSecondario { x: 0; y: 0; width: self.preferred-width; testo: @tr("Torna a Social"); icona: @image-url("immagini/indietro.svg"); lato-icona: 12px; premuto => { Social.torna(); } }
     sinistra := VerticalLayout {
         x: 0;
         y: indietro.height + 14px;
@@ -456,7 +456,7 @@ component Guarda inherits Rectangle {
                 if !root.si-guarda && Social.non-si-vede == "": VerticalLayout {
                     alignment: center;
                     spacing: 10px;
-                    Text { text: Social.scaricata >= 0 ? Social.scaricata + "%" : "Apro la clip…"; color: Tema.testo; font-size: Social.scaricata >= 0 ? 24px : Tema.titolo; font-weight: 700; horizontal-alignment: center; }
+                    Text { text: Social.scaricata >= 0 ? Social.scaricata + "%" : @tr("Apro la clip…"); color: Tema.testo; font-size: Social.scaricata >= 0 ? 24px : Tema.titolo; font-weight: 700; horizontal-alignment: center; }
                     HorizontalLayout {
                         alignment: center;
                         Rectangle { width: 240px; height: 5px; border-radius: 2.5px; background: Tema.controllo-sopra; Rectangle { x: 0; width: parent.width * clamp(Social.scaricata / 100, 0, 1); border-radius: 2.5px; background: Tema.info; } }
@@ -466,7 +466,7 @@ component Guarda inherits Rectangle {
                     alignment: center;
                     spacing: 12px;
                     Text { text: Social.non-si-vede; color: Tema.testo; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
-                    if !root.c.scaduta: HorizontalLayout { alignment: center; TastoSecondario { testo: Social.solo-fuori ? "Apri nel lettore del PC" : "Riprova"; premuto => { if (Social.solo-fuori) { Social.apri-fuori(); } else { Social.riprova-guarda(); } } } }
+                    if !root.c.scaduta: HorizontalLayout { alignment: center; TastoSecondario { testo: Social.solo-fuori ? @tr("Apri nel lettore del PC") : @tr("Riprova"); premuto => { if (Social.solo-fuori) { Social.apri-fuori(); } else { Social.riprova-guarda(); } } } }
                 }
             }
             HorizontalLayout {
@@ -481,7 +481,7 @@ component Guarda inherits Rectangle {
                 TastoIcona {
                     attivo: root.si-guarda;
                     icona: Anteprima.in-corso ? @image-url("immagini/pausa.svg") : @image-url("immagini/riproduci.svg");
-                    descrizione: Anteprima.in-corso ? "Pausa" : "Riproduci";
+                    descrizione: Anteprima.in-corso ? @tr("Pausa") : @tr("Riproduci");
                     premuto => { root.gira(); }
                 }
                 Text { text: Formato.tempo(Anteprima.testa) + " / " + root.c.durata; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
@@ -494,7 +494,7 @@ component Guarda inherits Rectangle {
                         passo: 0.05;
                         spessore: 5px;
                         pomello: 14px;
-                        descrizione: "Posizione nel video";
+                        descrizione: @tr("Posizione nel video");
                         valore <=> Anteprima.testa;
                         cambiato => { Anteprima.vai(Anteprima.testa); }
                     }
@@ -531,9 +531,9 @@ component Guarda inherits Rectangle {
                         Text { text: "@" + root.c.chi; color: Tema.tenue; font-size: Tema.piccolo; overflow: elide; }
                     }
                     MiPiace { height: Tema.alto; dati: root.c; }
-                    if !root.c.mia: TastoSecondario { attivo: !root.c.scaduta; testo: "Salva"; icona: @image-url("immagini/scarica.svg"); lato-icona: 13px; premuto => { Social.salva(root.c.id); } }
-                    if root.c.mia && root.c.visibile == 2 && !root.c.scaduta: TastoSecondario { testo: "Copia link"; icona: @image-url("immagini/collegamento.svg"); lato-icona: 13px; premuto => { Social.copia-link(root.c.id); } }
-                    if root.c.mia: TastoSecondario { testo: "Gestisci"; premuto => { Social.condividi-online(root.c.id); } }
+                    if !root.c.mia: TastoSecondario { attivo: !root.c.scaduta; testo: @tr("Salva"); icona: @image-url("immagini/scarica.svg"); lato-icona: 13px; premuto => { Social.salva(root.c.id); } }
+                    if root.c.mia && root.c.visibile == 2 && !root.c.scaduta: TastoSecondario { testo: @tr("Copia link"); icona: @image-url("immagini/collegamento.svg"); lato-icona: 13px; premuto => { Social.copia-link(root.c.id); } }
+                    if root.c.mia: TastoSecondario { testo: @tr("Gestisci"); premuto => { Social.condividi-online(root.c.id); } }
                 }
             }
         }
@@ -554,7 +554,7 @@ component Guarda inherits Rectangle {
             alignment: start;
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: "Commenti"; color: Tema.testo; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("Commenti"); color: Tema.testo; font-weight: 700; vertical-alignment: center; }
                 Contatore { testo: root.c.commenti; }
                 Rectangle { horizontal-stretch: 1; }
             }
@@ -579,16 +579,16 @@ component Guarda inherits Rectangle {
                     }
                     if m.si-elimina: VerticalLayout {
                         alignment: start;
-                        TastoIcona { width: 26px; height: 26px; lato-icona: 12px; icona: @image-url("immagini/cestino.svg"); descrizione: "Elimina il commento di " + m.nome; premuto => { Social.elimina-commento(m.id); } }
+                        TastoIcona { width: 26px; height: 26px; lato-icona: 12px; icona: @image-url("immagini/cestino.svg"); descrizione: @tr("Elimina il commento di {}", m.nome); premuto => { Social.elimina-commento(m.id); } }
                     }
                 }
             }
-            if root.c.commenti == 0: Text { text: "Ancora nessun commento."; color: Tema.tenue; font-size: Tema.piccolo; }
-            if Social.altri-commenti: TastoSecondario { testo: "Carica altri"; premuto => { Social.carica-altri-commenti(); } }
-            Campo { testo <=> Social.nuovo-commento; suggerimento: "Scrivi un commento…"; massimo: 500; invio => { Social.commenta(); } }
+            if root.c.commenti == 0: Text { text: @tr("Ancora nessun commento."); color: Tema.tenue; font-size: Tema.piccolo; }
+            if Social.altri-commenti: TastoSecondario { testo: @tr("Carica altri"); premuto => { Social.carica-altri-commenti(); } }
+            Campo { testo <=> Social.nuovo-commento; suggerimento: @tr("Scrivi un commento…"); massimo: 500; invio => { Social.commenta(); } }
             HorizontalLayout {
                 Text { horizontal-stretch: 1; text: Social.nuovo-commento.character-count + " / 500"; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
-                TastoPrimario { attivo: !Social.commento-in-invio && Social.nuovo-commento != ""; testo: "Invia"; premuto => { Social.commenta(); } }
+                TastoPrimario { attivo: !Social.commento-in-invio && Social.nuovo-commento != ""; testo: @tr("Invia"); premuto => { Social.commenta(); } }
             }
         }
     }
@@ -601,20 +601,20 @@ export component SchermataSocial inherits Rectangle {
         width: min(620px, parent.width - 40px);
         height: 300px;
         icona: @image-url("immagini/amici.svg");
-        titolo: "Le clip dei tuoi amici, qui";
-        testo: "Accedi con Discord o Steam per aggiungere amici, guardare le loro clip e condividere le tue. Non serve per registrare.";
-        HorizontalLayout { alignment: center; TastoPrimario { height: Tema.alto-grande; margine: 18px; testo: "Accedi"; premuto => { Social.accesso = FaseAccesso.scelta; } } }
+        titolo: @tr("Le clip dei tuoi amici, qui");
+        testo: @tr("Accedi con Discord o Steam per aggiungere amici, guardare le loro clip e condividere le tue. Non serve per registrare.");
+        HorizontalLayout { alignment: center; TastoPrimario { height: Tema.alto-grande; margine: 18px; testo: @tr("Accedi"); premuto => { Social.accesso = FaseAccesso.scelta; } } }
     }
     if Social.stato == StatoSocial.errore: Riquadro {
         width: min(620px, parent.width - 40px);
         height: 300px;
         icona: @image-url("immagini/attenzione.svg");
-        titolo: "Non riesco ad aprire Social";
+        titolo: @tr("Non riesco ad aprire Social");
         testo: Social.errore;
-        HorizontalLayout { alignment: center; TastoSecondario { height: Tema.alto-grande; testo: "Riprova"; premuto => { Social.apri(); } } }
+        HorizontalLayout { alignment: center; TastoSecondario { height: Tema.alto-grande; testo: @tr("Riprova"); premuto => { Social.apri(); } } }
     }
     if Social.stato == StatoSocial.carico && Social.sveglio: Risveglio { width: min(520px, parent.width - 40px); height: self.preferred-height; attesa: Social.attesa; }
-    if Social.stato == StatoSocial.carico && !Social.sveglio: Text { text: "Carico…"; color: Tema.tenue; }
+    if Social.stato == StatoSocial.carico && !Social.sveglio: Text { text: @tr("Carico…"); color: Tema.tenue; }
     if Social.stato == StatoSocial.pronto: scorri := Flickable {
         width: 100%;
         height: 100%;

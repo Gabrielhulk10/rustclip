@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
 use serde::Deserializer;
 
+use clip_lang::say;
+
 use super::{Moment, Source};
 use crate::places::entries;
 use crate::tail::{newest, text, Tail};
@@ -224,8 +226,8 @@ impl Messages {
         Some(match kind {
             Kind::Kill => Moment::Kill,
             Kind::Death => Moment::Death,
-            Kind::Advancement => Moment::Special(format!("Progresso: {title}")),
-            Kind::Challenge => Moment::Special(format!("Sfida completata: {title}")),
+            Kind::Advancement => Moment::Special(say!("Progresso: {title}", title)),
+            Kind::Challenge => Moment::Special(say!("Sfida completata: {title}", title)),
         })
     }
 }

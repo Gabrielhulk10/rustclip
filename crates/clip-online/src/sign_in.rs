@@ -11,6 +11,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use clip_lang::t;
 use ureq::http::Method;
 
 use crate::http::part;
@@ -109,21 +110,21 @@ impl Online {
                 continue;
             };
             let Some(code) = read_code(&mut browser, port) else {
-                respond(&mut browser, "404 Not Found", "Pagina non trovata", "");
+                respond(&mut browser, "404 Not Found", t("Pagina non trovata"), "");
                 continue;
             };
             match redeem(&code, &verifier) {
                 Ok(done) => {
-                    respond(&mut browser, "200 OK", "Fatto", "Puoi chiudere questa pagina e tornare all'app.");
+                    respond(&mut browser, "200 OK", t("Fatto"), t("Puoi chiudere questa pagina e tornare all'app."));
                     return Ok(done);
                 }
                 // A page open in the browser could send invented codes here: they are
                 // worth nothing without the verifier, and must not end the real sign-in.
                 Err(Error::SignedOut) => {
-                    respond(&mut browser, "400 Bad Request", "Accesso non riuscito", "Torna nell'app e riprova.");
+                    respond(&mut browser, "400 Bad Request", t("Accesso non riuscito"), t("Torna nell'app e riprova."));
                 }
                 Err(e) => {
-                    respond(&mut browser, "400 Bad Request", "Accesso non riuscito", "Torna nell'app e riprova.");
+                    respond(&mut browser, "400 Bad Request", t("Accesso non riuscito"), t("Torna nell'app e riprova."));
                     return Err(e);
                 }
             }

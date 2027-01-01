@@ -51,7 +51,7 @@ pub enum ExportProgress {
         bytes: u64,
         copied: bool,
     },
-    /// Italian text for the player.
+    /// A text for the player, in the language of the app.
     Failed {
         reason: String,
     },

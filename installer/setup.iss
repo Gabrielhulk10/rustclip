@@ -51,8 +51,8 @@ it.FinishedLabel=[name] resta vicino all'orologio. Mentre giochi, Alt+C salva l'
 [CustomMessages]
 en.NoMedia=Windows is missing its media components, and {#AppName} cannot record without them.%n%nIf you have an "N" edition of Windows, add "Media Feature Pack" in Settings, Optional features, restart the PC, then open this file again.
 it.NoMedia=In questo Windows mancano i componenti multimediali, e senza {#AppName} non può registrare.%n%nSe hai un'edizione "N" di Windows, aggiungi "Media Feature Pack" da Impostazioni, Funzionalità facoltative, riavvia il PC, poi riapri questo file.
-en.EngineOpen={#AppName} is still running. Close it with "Esci" in its menu, near the clock, then try again.%n%nIf the icon is not there, end "{#Engine}" in Task Manager or restart the PC.
-it.EngineOpen={#AppName} è ancora in funzione. Chiudilo con "Esci" dal suo menu, vicino all'orologio, poi riprova.%n%nSe l'icona non c'è, termina "{#Engine}" da Gestione attività o riavvia il PC.
+en.EngineOpen={#AppName} is still running. Close it with "Quit" ("Esci" in Italian) in its menu, near the clock, then try again.%n%nIf the icon is not there, end "{#Engine}" in Task Manager or restart the PC.
+it.EngineOpen={#AppName} è ancora in funzione. Chiudilo con "Esci" ("Quit" in inglese) dal suo menu, vicino all'orologio, poi riprova.%n%nSe l'icona non c'è, termina "{#Engine}" da Gestione attività o riavvia il PC.
 en.Broken={#AppName} does not start on this PC (code %1), so it was not installed. Please report it.
 it.Broken={#AppName} non parte su questo PC (codice %1), quindi non è stato installato. Segnalacelo.
 en.TryAgain=To try again, choose Back, then Next.

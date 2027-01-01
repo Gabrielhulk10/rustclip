@@ -1,0 +1,705 @@
+# Texts written by the programs: notifications, menu near the clock, messages.
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Il replay è spento"
+msgstr "The replay is off"
+
+msgid "Non c'è nessun gioco da registrare"
+msgstr "There is no game to record"
+
+msgid "Non c'è ancora nessuna clip"
+msgstr "There are no clips yet"
+
+msgid "Non riesco a leggere la libreria"
+msgstr "Can't read the library"
+
+msgid "Desktop"
+msgstr "Desktop"
+
+msgid "Serve una registrazione in corso"
+msgstr "This needs a recording in progress"
+
+msgid "La registrazione è appena iniziata"
+msgstr "The recording has only just started"
+
+msgid "Non riesco a scrivere nella libreria"
+msgstr "Can't write to the library"
+
+msgid "Sto ancora preparando un'altra clip"
+msgstr "Still preparing another clip"
+
+msgid "Il file della clip non c'è più"
+msgstr "The clip's file is gone"
+
+msgid "Windows non ha copiato la clip negli appunti"
+msgstr "Windows didn't copy the clip to the clipboard"
+
+msgid "Nessun gioco riconosciuto (Impostazioni > Sorgente)"
+msgstr "No game recognized (Settings > Source)"
+
+msgid "Non c'è ancora niente da salvare"
+msgstr "There is nothing to save yet"
+
+msgid "Non riesco a scrivere il file"
+msgstr "Can't write the file"
+
+msgid "Salvataggio non riuscito"
+msgstr "Saving failed"
+
+msgid "Non riesco a preparare la clip"
+msgstr "Can't prepare the clip"
+
+msgid "Uccisione"
+msgstr "Kill"
+
+msgid "Doppia uccisione"
+msgstr "Double kill"
+
+msgid "Tripla uccisione"
+msgstr "Triple kill"
+
+msgid "Quadrupla uccisione"
+msgstr "Quadruple kill"
+
+msgid "{n} uccisioni"
+msgstr "{n} kills"
+
+msgid "Gol"
+msgstr "Goal"
+
+msgid "{n} gol"
+msgstr "{n} goals"
+
+msgid "{main} e vittoria"
+msgstr "{main} and victory"
+
+msgid "Vittoria"
+msgstr "Victory"
+
+msgid "Morte"
+msgstr "Death"
+
+msgid "Drago rubato"
+msgstr "Dragon stolen"
+
+msgid "Araldo rubato"
+msgstr "Herald stolen"
+
+msgid "Barone rubato"
+msgstr "Baron stolen"
+
+msgid "Progresso: {title}"
+msgstr "Advancement: {title}"
+
+msgid "Sfida completata: {title}"
+msgstr "Challenge completed: {title}"
+
+msgid "Momento"
+msgstr "Moment"
+
+msgid "Parata epica"
+msgstr "Epic save"
+
+msgid "Tripletta"
+msgstr "Hat trick"
+
+msgid "Esportazione non riuscita: richiesta non valida."
+msgstr "Export failed: invalid request."
+
+msgid "Non riesco a leggere o scrivere il file. Controlla che ci sia spazio sul disco."
+msgstr "Can't read or write the file. Check that there is space on the disk."
+
+msgid "Non riesco ad aprire la musica. Prova con un file MP3, M4A o WAV."
+msgstr "Can't open the music. Try an MP3, M4A or WAV file."
+
+msgid "La clip è troppo lunga per questa dimensione. Accorciala o scegli un limite più alto."
+msgstr "The clip is too long for this size. Shorten it or choose a higher limit."
+
+msgid "La parte scelta è troppo corta."
+msgstr "The chosen part is too short."
+
+msgid "Questo PC non riesce a convertire la clip."
+msgstr "This PC can't convert the clip."
+
+msgid "La scheda video ha smesso di rispondere. Riprova."
+msgstr "The graphics card stopped responding. Try again."
+
+msgid "Esportazione non riuscita. La clip originale è intatta."
+msgstr "Export failed. The original clip is intact."
+
+msgid "Pagina non trovata"
+msgstr "Page not found"
+
+msgid "Fatto"
+msgstr "Done"
+
+msgid "Puoi chiudere questa pagina e tornare all'app."
+msgstr "You can close this page and go back to the app."
+
+msgid "Accesso non riuscito"
+msgstr "Sign-in failed"
+
+msgid "Torna nell'app e riprova."
+msgstr "Go back to the app and try again."
+
+msgid "Preparo la clip…"
+msgstr "Preparing the clip…"
+
+msgid "Copiata per Discord"
+msgstr "Copied for Discord"
+
+msgid "Clip non salvata"
+msgstr "Clip not saved"
+
+msgid "Copia non riuscita"
+msgstr "Copy failed"
+
+msgid "{key} per fermare"
+msgstr "{key} to stop"
+
+msgid "Registrazione avviata"
+msgstr "Recording started"
+
+msgid "Registrazione salvata"
+msgstr "Recording saved"
+
+msgid "Replay attivo"
+msgstr "Replay on"
+
+msgid "Replay spento"
+msgstr "Replay off"
+
+msgid "Microfono spento"
+msgstr "Microphone off"
+
+msgid "Microfono attivo"
+msgstr "Microphone on"
+
+msgid "Segnalibro aggiunto"
+msgstr "Bookmark added"
+
+msgid "Apri {app} per attivarle in {game}"
+msgstr "Open {app} to turn them on in {game}"
+
+msgid "Clip automatiche"
+msgstr "Automatic clips"
+
+msgid "Aggiornamento installato"
+msgstr "Update installed"
+
+msgid "Segnalibro non aggiunto"
+msgstr "Bookmark not added"
+
+msgid "Clip salvata"
+msgstr "Clip saved"
+
+msgid "Copia per Discord"
+msgstr "Copy for Discord"
+
+msgid "Copiata"
+msgstr "Copied"
+
+msgid "Gioco"
+msgstr "Game"
+
+msgid ","
+msgstr "."
+
+msgid "Registrazione in corso"
+msgstr "Recording"
+
+msgid "Salva clip"
+msgstr "Save clip"
+
+msgid "Ferma registrazione"
+msgstr "Stop recording"
+
+msgid "Registra"
+msgstr "Record"
+
+msgid "Replay"
+msgstr "Replay"
+
+msgid "Microfono"
+msgstr "Microphone"
+
+msgid "Apri libreria"
+msgstr "Open library"
+
+msgid "Impostazioni"
+msgstr "Settings"
+
+msgid "Esci"
+msgstr "Quit"
+
+msgid "Libreria non leggibile: {reason}"
+msgstr "Can't read the library: {reason}"
+
+msgid "Prova: il motore che registra non è ancora collegato"
+msgstr "Demo: the recording engine isn't connected yet"
+
+msgid "Prova: la copia per Discord arriva con il motore"
+msgstr "Demo: copying for Discord comes with the engine"
+
+msgid "Prova: l'esportazione arriva con il motore"
+msgstr "Demo: exporting comes with the engine"
+
+msgid "Prova: con le clip vere qui si sceglie la cartella"
+msgstr "Demo: with real clips, this is where you choose the folder"
+
+msgid "Il file della clip non si apre: forse è stato spostato"
+msgstr "The clip's file doesn't open: it may have been moved"
+
+msgid "Modifica non salvata: {e}"
+msgstr "Change not saved: {e}"
+
+msgid "Clip salvata nella Libreria"
+msgstr "Clip saved to the Library"
+
+msgid "L'anteprima del montaggio non parte: controlla che le clip e la musica ci siano ancora"
+msgstr "The montage preview doesn't start: check that the clips and the music are still there"
+
+msgid "Impostazioni non salvate: {e}"
+msgstr "Settings not saved: {e}"
+
+msgid "Attivare le clip automatiche in {name}?"
+msgstr "Turn on automatic clips in {name}?"
+
+msgid "Ciak cambia una piccola impostazione del gioco. Puoi annullarla quando vuoi."
+msgstr "Ciak changes a small setting of the game. You can undo it whenever you want."
+
+msgid "Attiva"
+msgstr "Turn on"
+
+msgid "No"
+msgstr "No"
+
+msgid "Clip automatiche attivate"
+msgstr "Automatic clips turned on"
+
+msgid "Se {name} è aperto, chiudilo e riaprilo perché funzionino."
+msgstr "If {name} is open, close it and open it again for them to work."
+
+msgid "Ho capito"
+msgstr "Got it"
+
+msgid "Annulla"
+msgstr "Cancel"
+
+msgid "Eliminare per sempre 1 clip automatica ({size})?"
+msgstr "Delete 1 automatic clip forever ({size})?"
+
+msgid "Eliminare per sempre {count} clip automatiche ({size})?"
+msgstr "Delete {count} automatic clips forever ({size})?"
+
+msgid "Con un limite di {gb} GB, Ciak la elimina al prossimo salvataggio o al prossimo avvio, senza passare dal Cestino. Continuerà poi con le clip automatiche più vecchie ogni volta che si supera il limite."
+msgstr "With a limit of {gb} GB, Ciak deletes it at the next save or the next start, without using the Recycle Bin. From then on it deletes the oldest automatic clips every time the limit is exceeded."
+
+msgid "Con un limite di {gb} GB, Ciak le elimina al prossimo salvataggio o al prossimo avvio, senza passare dal Cestino. Continuerà poi con le clip automatiche più vecchie ogni volta che si supera il limite."
+msgstr "With a limit of {gb} GB, Ciak deletes them at the next save or the next start, without using the Recycle Bin. From then on it deletes the oldest automatic clips every time the limit is exceeded."
+
+msgid "Elimina"
+msgstr "Delete"
+
+msgid "Il motore di Ciak non è acceso: avvialo dalla Libreria"
+msgstr "Ciak's engine isn't running: start it from the Library"
+
+msgid "Il motore non è ancora installato: manca clip-engine.exe"
+msgstr "The engine isn't installed yet: clip-engine.exe is missing"
+
+msgid "Avvio il motore..."
+msgstr "Starting the engine..."
+
+msgid "Il motore non parte: {e}"
+msgstr "The engine doesn't start: {e}"
+
+msgid "Ciak è spento: la finestra si chiude quando l'esportazione è finita"
+msgstr "Ciak is off: the window closes when the export is done"
+
+msgid "Ciak è spento: chiudi tu la finestra quando hai finito qui"
+msgstr "Ciak is off: close the window yourself when you're done here"
+
+msgid "Clip automatica salvata"
+msgstr "Automatic clip saved"
+
+msgid "Riduco la clip per farla stare nel limite..."
+msgstr "Shrinking the clip to fit the limit..."
+
+msgid "Clip copiata: incollala in Discord con Ctrl+V"
+msgstr "Clip copied: paste it in Discord with Ctrl+V"
+
+msgid "Copia non riuscita: {reason}"
+msgstr "Copy failed: {reason}"
+
+msgid "L'audio si è interrotto: provo a riprenderlo"
+msgstr "The audio stopped: trying to restart it"
+
+msgid "La cattura si è interrotta: provo a riprenderla"
+msgstr "The capture stopped: trying to restart it"
+
+msgid "Un componente si è interrotto: provo a riprenderlo"
+msgstr "A component stopped: trying to restart it"
+
+msgid "Eliminata 1 vecchia clip automatica"
+msgstr "Deleted 1 old automatic clip"
+
+msgid "Eliminate {n} vecchie clip automatiche"
+msgstr "Deleted {n} old automatic clips"
+
+msgid "Segnalibro non aggiunto: {reason}"
+msgstr "Bookmark not added: {reason}"
+
+msgid "La clip non è più nella libreria"
+msgstr "The clip is no longer in the library"
+
+msgid "L'esportazione non è ancora installata: manca clip-export.exe"
+msgstr "Exporting isn't installed yet: clip-export.exe is missing"
+
+msgid "taglio"
+msgstr "cut"
+
+msgid "Esportazione non riuscita: {reason}"
+msgstr "Export failed: {reason}"
+
+msgid "“{name}” non c'è più sul disco: togli quel pezzo"
+msgstr "“{name}” is no longer on the disk: remove that piece"
+
+msgid "La musica non c'è più sul disco: cambiala o toglila"
+msgstr "The music is no longer on the disk: change it or remove it"
+
+msgid "montaggio"
+msgstr "montage"
+
+msgid "Esportazione non riuscita: il programma si è chiuso"
+msgstr "Export failed: the program closed"
+
+msgid "Il file è pronto, ma gli appunti di Windows non l'hanno accettato"
+msgstr "The file is ready, but the Windows clipboard didn't accept it"
+
+msgid "Clip salvata nella libreria"
+msgstr "Clip saved to the library"
+
+msgid "gen feb mar apr mag giu lug ago set ott nov dic"
+msgstr "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+
+msgid "Oggi, {time}"
+msgstr "Today, {time}"
+
+msgid "Ieri, {time}"
+msgstr "Yesterday, {time}"
+
+msgid "Adesso"
+msgstr "Just now"
+
+msgid "{n} min fa"
+msgstr "{n} min ago"
+
+msgid "1 ora fa"
+msgstr "1 hour ago"
+
+msgid "{n} ore fa"
+msgstr "{n} hours ago"
+
+msgid "Ieri"
+msgstr "Yesterday"
+
+msgid "{n} giorni fa"
+msgstr "{n} days ago"
+
+msgid "Scaduta"
+msgstr "Expired"
+
+msgid "Scade a momenti"
+msgstr "Expires any moment"
+
+msgid "Scade tra 1 ora"
+msgstr "Expires in 1 hour"
+
+msgid "Scade tra {n} ore"
+msgstr "Expires in {n} hours"
+
+msgid "Scade tra 1 giorno"
+msgstr "Expires in 1 day"
+
+msgid "Scade tra {n} giorni"
+msgstr "Expires in {n} days"
+
+msgid "Nuovo testo"
+msgstr "New text"
+
+msgid "La clip non si legge: il file è stato spostato?"
+msgstr "Can't read the clip: was the file moved?"
+
+msgid "Troppo vicino a un bordo: sposta il cursore e riprova"
+msgstr "Too close to an edge: move the cursor and try again"
+
+msgid "Questa musica non si apre: prova con un MP3, M4A, WAV, FLAC o WMA"
+msgstr "This music doesn't open: try an MP3, M4A, WAV, FLAC or WMA"
+
+msgid "Finestra del gioco"
+msgstr "Game window"
+
+msgid "Monitor principale"
+msgstr "Main monitor"
+
+msgid "Monitor non collegato"
+msgstr "Monitor not connected"
+
+msgid "Predefinito di sistema"
+msgstr "System default"
+
+msgid "Dispositivo scelto"
+msgstr "Chosen device"
+
+msgid "Come Windows"
+msgstr "Same as Windows"
+
+msgid "Microfono non collegato"
+msgstr "Microphone not connected"
+
+msgid "Togliere {name} dagli amici?"
+msgstr "Remove {name} from your friends?"
+
+msgid "Non vedrete più le clip l'uno dell'altro. Potrete tornare amici con una nuova richiesta."
+msgstr "You won't see each other's clips any more. You can become friends again with a new request."
+
+msgid "Togli"
+msgstr "Remove"
+
+msgid "Bloccare {name}?"
+msgstr "Block {name}?"
+
+msgid "Non potrà mandarti richieste né vedere le tue clip con «Amici», e non saprà di essere bloccato. Se ha già salvato una tua clip, quella resta sul suo PC. Puoi sbloccarlo dalla pagina Account."
+msgstr "They won't be able to send you requests or see your clips shared with “Friends”, and they won't know they are blocked. If they have already saved one of your clips, it stays on their PC. You can unblock them from the Account page."
+
+msgid "Blocca"
+msgstr "Block"
+
+msgid "Smettere di condividere?"
+msgstr "Stop sharing?"
+
+msgid "La copia online, il link, i mi piace e i commenti si cancellano per sempre. L'originale resta sul tuo PC. Per nasconderla senza perdere mi piace e commenti, scegli «Privata»."
+msgstr "The online copy, the link, the likes and the comments are deleted forever. The original stays on your PC. To hide it without losing likes and comments, choose “Private”."
+
+msgid "Smetti"
+msgstr "Stop"
+
+msgid "Eliminare l'account?"
+msgstr "Delete your account?"
+
+msgid "Si cancellano per sempre profilo, amici, commenti e copie online delle clip. I video sul tuo PC restano nella Libreria."
+msgstr "Your profile, friends, comments and online copies of clips are deleted forever. The videos on your PC stay in the Library."
+
+msgid "Elimina account"
+msgstr "Delete account"
+
+msgid "Il servizio non risponde. Controlla la connessione e riprova tra poco."
+msgstr "The service isn't responding. Check your connection and try again shortly."
+
+msgid "L'accesso è scaduto: accedi di nuovo."
+msgstr "Your sign-in has expired: sign in again."
+
+msgid "Per sicurezza serve un accesso recente: accedi di nuovo e ripeti."
+msgstr "For security this needs a recent sign-in: sign in again and repeat."
+
+msgid "Questo account è sospeso."
+msgstr "This account is suspended."
+
+msgid "Non c'è più, oppure non è più condivisa con te."
+msgstr "It's gone, or it's no longer shared with you."
+
+msgid "Troppe richieste di fila: aspetta un momento e riprova."
+msgstr "Too many requests in a row: wait a moment and try again."
+
+msgid "Hai raggiunto il numero massimo di amici e richieste."
+msgstr "You've reached the maximum number of friends and requests."
+
+msgid "Questo nome utente è già preso: scegline un altro."
+msgstr "This username is already taken: choose another one."
+
+msgid "Il nome utente va da 3 a 20 caratteri: lettere senza accenti, numeri e _."
+msgstr "Usernames have 3 to 20 characters: letters without accents, numbers and _."
+
+msgid "Il nome visibile va da 1 a 32 caratteri."
+msgstr "Display names have 1 to 32 characters."
+
+msgid "Scrivi un titolo, fino a 100 caratteri."
+msgstr "Write a title, up to 100 characters."
+
+msgid "Il commento va da 1 a 500 caratteri."
+msgstr "Comments have 1 to 500 characters."
+
+msgid "La clip è troppo lunga: online si arriva a 3 minuti."
+msgstr "The clip is too long: online the limit is 3 minutes."
+
+msgid "Il tuo spazio online è pieno: smetti di condividere qualche clip e riprova."
+msgstr "Your online space is full: stop sharing some clips and try again."
+
+msgid "Hai raggiunto il numero massimo di clip online: togline qualcuna e riprova."
+msgstr "You've reached the maximum number of online clips: remove some and try again."
+
+msgid "Lo spazio gratuito di tutti è pieno: riprova più tardi."
+msgstr "The free space shared by everyone is full: try again later."
+
+msgid "C'è già un caricamento in corso: riprova quando ha finito."
+msgstr "An upload is already in progress: try again when it's done."
+
+msgid "Hai raggiunto i caricamenti di oggi: riprova domani."
+msgstr "You've reached today's uploads: try again tomorrow."
+
+msgid "I caricamenti gratuiti di oggi sono finiti: riprova domani."
+msgstr "Today's free uploads are used up: try again tomorrow."
+
+msgid "Le visioni gratuite di oggi sono finite: torna domani."
+msgstr "Today's free views are used up: come back tomorrow."
+
+msgid "La copia online è scaduta."
+msgstr "The online copy has expired."
+
+msgid "Non riesco a preparare la copia leggera di questa clip."
+msgstr "Can't prepare the light copy of this clip."
+
+msgid "Un file su questo PC non si legge o non si scrive."
+msgstr "A file on this PC can't be read or written."
+
+msgid "Qualcosa non ha funzionato. Riprova tra poco."
+msgstr "Something didn't work. Try again shortly."
+
+msgid "La possono guardare solo i tuoi amici confermati."
+msgstr "Only your confirmed friends can watch it."
+
+msgid "Per ora non la vede nessuno: non hai ancora amici confermati. Chi lo diventa potrà guardarla."
+msgstr "Nobody can see it for now: you have no confirmed friends yet. Anyone who becomes one will be able to watch it."
+
+msgid "La può guardare il tuo unico amico: {listed}. Anche chi diventa tuo amico più avanti."
+msgstr "Your only friend can watch it: {listed}. So can anyone who becomes your friend later."
+
+msgid "La possono guardare i tuoi {n} amici: {listed} e altri {more}. Anche chi diventa tuo amico più avanti."
+msgstr "Your {n} friends can watch it: {listed} and {more} more. So can anyone who becomes your friend later."
+
+msgid "La possono guardare i tuoi {n} amici: {listed}. Anche chi diventa tuo amico più avanti."
+msgstr "Your {n} friends can watch it: {listed}. So can anyone who becomes your friend later."
+
+msgid "Privata"
+msgstr "Private"
+
+msgid "Con link"
+msgstr "With link"
+
+msgid "Amici"
+msgstr "Friends"
+
+msgid "Accesso chiuso su tutti gli altri dispositivi"
+msgstr "Signed out on all other devices"
+
+msgid "Windows non mi restituisce l'accesso salvato."
+msgstr "Windows isn't giving back the saved sign-in."
+
+msgid "La conferma nel browser non è arrivata in tempo. Puoi riprovare quando vuoi."
+msgstr "The confirmation in the browser didn't arrive in time. You can try again whenever you want."
+
+msgid "Questo accesso appartiene già a un altro account."
+msgstr "This sign-in already belongs to another account."
+
+msgid "Il browser non ha confermato l'accesso. Riprova, oppure usa l'altro servizio."
+msgstr "The browser didn't confirm the sign-in. Try again, or use the other service."
+
+msgid "Accesso riuscito"
+msgstr "Signed in"
+
+msgid "Profilo salvato"
+msgstr "Profile saved"
+
+msgid "Nome utente copiato: mandalo a chi vuoi come amico"
+msgstr "Username copied: send it to whoever you want as a friend"
+
+msgid "Sei uscito dall'account su questo PC"
+msgstr "You've signed out on this PC"
+
+msgid "I miei dati online.json"
+msgstr "My online data.json"
+
+msgid "Dati salvati in {file}"
+msgstr "Data saved to {file}"
+
+msgid "Account eliminato. Le clip sul PC sono rimaste"
+msgstr "Account deleted. The clips on your PC are still there"
+
+msgid "Ora tu e @{handle} siete amici"
+msgstr "You and @{handle} are now friends"
+
+msgid "Richiesta inviata a @{handle}"
+msgstr "Request sent to @{handle}"
+
+msgid "Nessuna persona con questo nome utente"
+msgstr "Nobody has this username"
+
+msgid "Questo è il tuo nome utente"
+msgstr "This is your own username"
+
+msgid "La copia online è scaduta. Con «Gestisci» puoi condividerla di nuovo."
+msgstr "The online copy has expired. You can share it again with “Manage”."
+
+msgid "Questa clip non si vede qui dentro."
+msgstr "This clip can't be shown in here."
+
+msgid "Il video non si apre"
+msgstr "The video doesn't open"
+
+msgid "Salvo la clip sul tuo PC…"
+msgstr "Saving the clip to your PC…"
+
+msgid "Prova: con le clip vere qui si condivide"
+msgstr "Demo: with real clips, this is where you share"
+
+msgid "Questa clip si sta già caricando"
+msgstr "This clip is already uploading"
+
+msgid "Scegli prima chi può vederla: «Amici» o «Con link»."
+msgstr "First choose who can see it: “Friends” or “With link”."
+
+msgid "Ora la vedi solo tu"
+msgstr "Now only you can see it"
+
+msgid "Ora la vedono i tuoi amici"
+msgstr "Now your friends can see it"
+
+msgid "Ora la vede chi ha il link"
+msgstr "Now anyone with the link can see it"
+
+msgid "Non è più online. L'originale è ancora sul tuo PC"
+msgstr "It's no longer online. The original is still on your PC"
+
+msgid "Link copiato: chi lo riceve può guardare la clip"
+msgstr "Link copied: whoever gets it can watch the clip"
+
+msgid "Gli appunti di Windows non hanno accettato il link: riprova"
+msgstr "The Windows clipboard didn't accept the link: try again"
+
+msgid "Questa clip non ha un link"
+msgstr "This clip has no link"
+
+msgid "Manca clip-upload.exe: reinstalla Ciak."
+msgstr "clip-upload.exe is missing: reinstall Ciak."
+
+msgid "Il caricamento non parte: {e}"
+msgstr "The upload doesn't start: {e}"
+
+msgid "Ciak si è chiuso prima della fine: condividila di nuovo."
+msgstr "Ciak closed before the end: share it again."
+
+msgid "Il caricamento si è interrotto: riprova."
+msgstr "The upload was interrupted: try again."
+
+msgid "Cartella delle clip"
+msgstr "Clips folder"
+
+msgid "Scegli la musica"
+msgstr "Choose the music"
+
+msgid "Musica"
+msgstr "Music"

@@ -32,7 +32,7 @@ pub const BEFORE: Duration = Duration::from_secs(15);
 /// "Save the last `length` of the replay now."
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Highlight {
-    /// What happened, in Italian, to use as the title: `Tripla uccisione e vittoria`.
+    /// What happened, in the language of the app, to use as the title: `Tripla uccisione e vittoria`.
     pub label: String,
     pub length: Ticks,
 }

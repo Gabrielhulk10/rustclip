@@ -3,7 +3,8 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use windows::core::{w, Interface, PCWSTR};
+use clip_lang::t;
+use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{BOOL, FILETIME, HANDLE, HWND, LPARAM, RECT, SIZE, SYSTEMTIME, TRUE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
@@ -218,25 +219,26 @@ pub fn copy_text(owner: isize, text: &str) -> bool {
 
 /// Asks for a folder. `None` when the person cancels.
 pub fn pick_folder(owner: isize) -> Option<PathBuf> {
-    pick(owner, w!("Cartella delle clip"), true)
+    pick(owner, t("Cartella delle clip"), true)
 }
 
 /// Asks for a song.
 pub fn pick_song(owner: isize) -> Option<PathBuf> {
-    pick(owner, w!("Scegli la musica"), false)
+    pick(owner, t("Scegli la musica"), false)
 }
 
-fn pick(owner: isize, title: PCWSTR, folder: bool) -> Option<PathBuf> {
+fn pick(owner: isize, title: &str, folder: bool) -> Option<PathBuf> {
     // SAFETY: COM is ready on the window's thread; the returned string is copied and freed once.
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let what = if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
         dialog.SetOptions(dialog.GetOptions().ok()? | what | FOS_FORCEFILESYSTEM).ok()?;
         if !folder {
-            let songs = COMDLG_FILTERSPEC { pszName: w!("Musica"), pszSpec: w!("*.mp3;*.m4a;*.wav;*.flac;*.wma;*.aac") };
+            let music = HSTRING::from(t("Musica"));
+            let songs = COMDLG_FILTERSPEC { pszName: PCWSTR(music.as_ptr()), pszSpec: w!("*.mp3;*.m4a;*.wav;*.flac;*.wma;*.aac") };
             dialog.SetFileTypes(&[songs]).ok()?;
         }
-        dialog.SetTitle(title).ok()?;
+        dialog.SetTitle(&HSTRING::from(title)).ok()?;
         dialog.Show(HWND(owner as *mut _)).ok()?;
         let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = name.to_string().ok();

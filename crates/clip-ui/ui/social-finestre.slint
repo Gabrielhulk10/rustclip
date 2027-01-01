@@ -41,63 +41,63 @@ component Avvertenza inherits Rectangle {
 
 // Accesso con Discord o Steam, e il nome al primo accesso.
 export component Accesso inherits Dialogo {
-    titolo: Social.accesso == FaseAccesso.nome ? "Come ti vedranno gli amici" : "Accedi per la parte social";
+    titolo: Social.accesso == FaseAccesso.nome ? @tr("Come ti vedranno gli amici") : @tr("Accedi per la parte social");
     chiudi => { Social.annulla-accesso(); }
 
     if Social.accesso == FaseAccesso.scelta: VerticalLayout {
         spacing: 12px;
-        Text { text: "Scegli come entrare per aggiungere amici, commentare e condividere le clip."; color: Tema.tenue; wrap: word-wrap; }
-        Fornitore { testo: "Continua con Discord"; premuto => { Social.accedi(false); } }
-        Fornitore { testo: "Continua con Steam"; premuto => { Social.accedi(true); } }
-        Spiega { icona: @image-url("immagini/lucchetto.svg"); testo: "Si apre il browser per confermare: Ciak non vede la password."; }
-        Spiega { icona: @image-url("immagini/video.svg"); testo: "L'originale resta sul tuo PC. Online va solo una copia leggera delle clip che scegli tu, fino a 7 giorni."; }
-        Text { text: "Registrazione e libreria funzionano anche senza account."; color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+        Text { text: @tr("Scegli come entrare per aggiungere amici, commentare e condividere le clip."); color: Tema.tenue; wrap: word-wrap; }
+        Fornitore { testo: @tr("Continua con Discord"); premuto => { Social.accedi(false); } }
+        Fornitore { testo: @tr("Continua con Steam"); premuto => { Social.accedi(true); } }
+        Spiega { icona: @image-url("immagini/lucchetto.svg"); testo: @tr("Si apre il browser per confermare: Ciak non vede la password."); }
+        Spiega { icona: @image-url("immagini/video.svg"); testo: @tr("L'originale resta sul tuo PC. Online va solo una copia leggera delle clip che scegli tu, fino a 7 giorni."); }
+        Text { text: @tr("Registrazione e libreria funzionano anche senza account."); color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
     }
     if Social.accesso == FaseAccesso.sveglio: VerticalLayout {
         spacing: 14px;
-        Risveglio { attesa: Social.attesa; dopo: ": appena è pronto si apre il browser"; }
-        HorizontalLayout { alignment: end; TastoSecondario { height: Tema.alto-grande; testo: "Annulla"; premuto => { Social.annulla-accesso(); } } }
+        Risveglio { attesa: Social.attesa; dopo: @tr(": appena è pronto si apre il browser"); }
+        HorizontalLayout { alignment: end; TastoSecondario { height: Tema.alto-grande; testo: @tr("Annulla"); premuto => { Social.annulla-accesso(); } } }
     }
     if Social.accesso == FaseAccesso.browser: VerticalLayout {
         spacing: 14px;
-        Spiega { icona: @image-url("immagini/esterno.svg"); tinta: Tema.info; testo: "Completa l'accesso nel browser, poi torna qui: Ciak se ne accorge da solo."; }
-        Text { text: "Non vedi la pagina? Puoi riaprirla."; color: Tema.tenue; font-size: Tema.piccolo; }
+        Spiega { icona: @image-url("immagini/esterno.svg"); tinta: Tema.info; testo: @tr("Completa l'accesso nel browser, poi torna qui: Ciak se ne accorge da solo."); }
+        Text { text: @tr("Non vedi la pagina? Puoi riaprirla."); color: Tema.tenue; font-size: Tema.piccolo; }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            TastoSecondario { height: Tema.alto-grande; testo: "Annulla"; premuto => { Social.annulla-accesso(); } }
-            TastoSecondario { height: Tema.alto-grande; testo: "Riapri il browser"; premuto => { Social.riapri-browser(); } }
+            TastoSecondario { height: Tema.alto-grande; testo: @tr("Annulla"); premuto => { Social.annulla-accesso(); } }
+            TastoSecondario { height: Tema.alto-grande; testo: @tr("Riapri il browser"); premuto => { Social.riapri-browser(); } }
         }
     }
     if Social.accesso == FaseAccesso.errore: VerticalLayout {
         spacing: 14px;
         Avvertenza { grave: true; testo: Social.accesso-errore; }
-        Text { text: "Le clip sul PC e la registrazione funzionano come sempre."; color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+        Text { text: @tr("Le clip sul PC e la registrazione funzionano come sempre."); color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            TastoSecondario { height: Tema.alto-grande; testo: "Chiudi"; premuto => { Social.annulla-accesso(); } }
-            TastoPrimario { height: Tema.alto-grande; testo: "Riprova"; premuto => { Social.accesso = FaseAccesso.scelta; } }
+            TastoSecondario { height: Tema.alto-grande; testo: @tr("Chiudi"); premuto => { Social.annulla-accesso(); } }
+            TastoPrimario { height: Tema.alto-grande; testo: @tr("Riprova"); premuto => { Social.accesso = FaseAccesso.scelta; } }
         }
     }
     if Social.accesso == FaseAccesso.nome: VerticalLayout {
         spacing: 12px;
-        Text { text: "Gli amici ti trovano con il nome utente esatto. Puoi cambiarli quando vuoi."; color: Tema.tenue; wrap: word-wrap; }
+        Text { text: @tr("Gli amici ti trovano con il nome utente esatto. Puoi cambiarli quando vuoi."); color: Tema.tenue; wrap: word-wrap; }
         VerticalLayout {
             spacing: 6px;
-            Text { text: "Nome utente"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+            Text { text: @tr("Nome utente"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
             Campo { testo <=> Social.nuovo-chi; prefisso: "@"; suggerimento: "nome_utente"; massimo: 20; sbagliato: Social.nome-errore != ""; invio => { Social.salva-nome(); } }
-            Text { text: "Da 3 a 20 caratteri: lettere senza accenti, numeri e _"; color: Tema.tenue; font-size: Tema.minuscolo; }
+            Text { text: @tr("Da 3 a 20 caratteri: lettere senza accenti, numeri e _"); color: Tema.tenue; font-size: Tema.minuscolo; }
         }
         VerticalLayout {
             spacing: 6px;
-            Text { text: "Nome visibile"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
-            Campo { testo <=> Social.nuovo-nome; suggerimento: "Come ti chiamano"; massimo: 32; invio => { Social.salva-nome(); } }
+            Text { text: @tr("Nome visibile"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+            Campo { testo <=> Social.nuovo-nome; suggerimento: @tr("Come ti chiamano"); massimo: 32; invio => { Social.salva-nome(); } }
         }
         if Social.nome-errore != "": Avvertenza { grave: true; testo: Social.nome-errore; }
         HorizontalLayout {
             alignment: end;
-            TastoPrimario { height: Tema.alto-grande; attivo: !Social.nome-occupato; testo: Social.nome-occupato ? "Salvo…" : "Va bene così"; premuto => { Social.salva-nome(); } }
+            TastoPrimario { height: Tema.alto-grande; attivo: !Social.nome-occupato; testo: Social.nome-occupato ? @tr("Salvo…") : @tr("Va bene così"); premuto => { Social.salva-nome(); } }
         }
     }
 }
@@ -149,7 +149,7 @@ component Scelta inherits Rectangle {
 export component Condividi inherits Dialogo {
     property <bool> cambiata: Social.titolo != Social.scelta.titolo || Social.visibile != Social.scelta.visibile;
     largo: 560px;
-    titolo: Social.gia-online ? "Clip condivisa" : "Condividi clip";
+    titolo: Social.gia-online ? @tr("Clip condivisa") : @tr("Condividi clip");
     chiudi => { Social.condividi = false; }
 
     HorizontalLayout {
@@ -169,7 +169,7 @@ export component Condividi inherits Dialogo {
             alignment: center;
             spacing: 6px;
             Text { text: Social.scelta.gioco + " · " + Social.scelta.durata; color: Tema.testo-gioco; font-weight: 600; overflow: elide; }
-            if !Social.gia-online: Text { text: "Va online una copia leggera, fino a 720p e 20 MB. L'originale resta sul tuo PC."; color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
+            if !Social.gia-online: Text { text: @tr("Va online una copia leggera, fino a 720p e 20 MB. L'originale resta sul tuo PC."); color: Tema.tenue; font-size: Tema.piccolo; wrap: word-wrap; }
             if Social.gia-online: HorizontalLayout {
                 alignment: start;
                 Etichetta { testo: Social.scelta.scadenza; tono: Social.scelta.scaduta ? Tono.spento : Social.scelta.scade-oggi ? Tono.avviso : Tono.neutro; }
@@ -178,29 +178,29 @@ export component Condividi inherits Dialogo {
     }
     if Social.troppo-lunga && !Social.gia-online: VerticalLayout {
         spacing: 14px;
-        Avvertenza { testo: "Online si possono mettere clip fino a 3 minuti. Taglia la parte che vuoi far vedere, salvala e condividi quella."; }
+        Avvertenza { testo: @tr("Online si possono mettere clip fino a 3 minuti. Taglia la parte che vuoi far vedere, salvala e condividi quella."); }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            TastoSecondario { height: Tema.alto-grande; testo: "Annulla"; premuto => { Social.condividi = false; } }
-            TastoPrimario { height: Tema.alto-grande; testo: "Apri nell'editor"; premuto => { Social.taglia(); } }
+            TastoSecondario { height: Tema.alto-grande; testo: @tr("Annulla"); premuto => { Social.condividi = false; } }
+            TastoPrimario { height: Tema.alto-grande; testo: @tr("Apri nell'editor"); premuto => { Social.taglia(); } }
         }
     }
     if !Social.troppo-lunga || Social.gia-online: VerticalLayout {
         spacing: 14px;
         VerticalLayout {
             spacing: 6px;
-            Text { text: "Titolo"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
-            Campo { testo <=> Social.titolo; suggerimento: "Dai un titolo alla clip"; massimo: 100; }
+            Text { text: @tr("Titolo"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+            Campo { testo <=> Social.titolo; suggerimento: @tr("Dai un titolo alla clip"); massimo: 100; }
         }
         VerticalLayout {
             spacing: 6px;
-            Text { text: "Chi può vederla"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+            Text { text: @tr("Chi può vederla"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
             HorizontalLayout {
                 spacing: 8px;
-                Scelta { valore: 1; titolo: "Amici"; nota: "Solo amici confermati"; icona: @image-url("immagini/amici.svg"); }
-                Scelta { valore: 2; titolo: "Con link"; nota: "Chiunque abbia il link"; icona: @image-url("immagini/collegamento.svg"); }
-                if Social.gia-online: Scelta { valore: 0; titolo: "Privata"; nota: "Solo tu"; icona: @image-url("immagini/lucchetto.svg"); }
+                Scelta { valore: 1; titolo: @tr("Amici"); nota: @tr("Solo amici confermati"); icona: @image-url("immagini/amici.svg"); }
+                Scelta { valore: 2; titolo: @tr("Con link"); nota: @tr("Chiunque abbia il link"); icona: @image-url("immagini/collegamento.svg"); }
+                if Social.gia-online: Scelta { valore: 0; titolo: @tr("Privata"); nota: @tr("Solo tu"); icona: @image-url("immagini/lucchetto.svg"); }
             }
             Rectangle {
                 border-radius: Tema.raggio;
@@ -209,8 +209,8 @@ export component Condividi inherits Dialogo {
                     padding: 11px;
                     Text {
                         text: Social.visibile == 1 ? Social.vedono-amici
-                            : Social.visibile == 2 ? "La può guardare chiunque abbia il link, dal browser e senza account. Compare anche nella sezione Social dei tuoi amici."
-                            : "La vedi solo tu. Mi piace e commenti restano, e puoi riaprirla agli amici quando vuoi.";
+                            : Social.visibile == 2 ? @tr("La può guardare chiunque abbia il link, dal browser e senza account. Compare anche nella sezione Social dei tuoi amici.")
+                            : @tr("La vedi solo tu. Mi piace e commenti restano, e puoi riaprirla agli amici quando vuoi.");
                         color: Tema.testo-gioco;
                         font-size: Tema.piccolo;
                         wrap: word-wrap;
@@ -221,7 +221,7 @@ export component Condividi inherits Dialogo {
         if Social.sveglio: Risveglio { attesa: Social.attesa; }
         if Social.condividi-errore != "": Avvertenza { grave: true; testo: Social.condividi-errore; }
         if !Social.gia-online: Text {
-            text: "Resta online fino a 7 giorni, meno se lo spazio gratuito finisce. Chi la salva può tenerla anche dopo.";
+            text: @tr("Resta online fino a 7 giorni, meno se lo spazio gratuito finisce. Chi la salva può tenerla anche dopo.");
             color: Tema.tenue;
             font-size: Tema.minuscolo;
             wrap: word-wrap;
@@ -229,18 +229,18 @@ export component Condividi inherits Dialogo {
         if Social.gia-online: HorizontalLayout {
             alignment: start;
             spacing: 8px;
-            if Social.scelta.visibile == 2 && !Social.scelta.scaduta: TastoSecondario { testo: "Copia link"; icona: @image-url("immagini/collegamento.svg"); lato-icona: 13px; premuto => { Social.copia-link(Social.scelta.id); } }
-            if Social.file-presente: TastoSecondario { testo: "Condividi di nuovo"; icona: @image-url("immagini/aggiorna.svg"); lato-icona: 13px; premuto => { Social.di-nuovo(); } }
-            TastoPericolo { testo: "Smetti di condividere"; premuto => { Social.smetti(); } }
+            if Social.scelta.visibile == 2 && !Social.scelta.scaduta: TastoSecondario { testo: @tr("Copia link"); icona: @image-url("immagini/collegamento.svg"); lato-icona: 13px; premuto => { Social.copia-link(Social.scelta.id); } }
+            if Social.file-presente: TastoSecondario { testo: @tr("Condividi di nuovo"); icona: @image-url("immagini/aggiorna.svg"); lato-icona: 13px; premuto => { Social.di-nuovo(); } }
+            TastoPericolo { testo: @tr("Smetti di condividere"); premuto => { Social.smetti(); } }
         }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            TastoSecondario { height: Tema.alto-grande; testo: Social.gia-online ? "Chiudi" : "Annulla"; premuto => { Social.condividi = false; } }
+            TastoSecondario { height: Tema.alto-grande; testo: Social.gia-online ? @tr("Chiudi") : @tr("Annulla"); premuto => { Social.condividi = false; } }
             TastoPrimario {
                 height: Tema.alto-grande;
                 attivo: !Social.condividi-occupato && (!Social.gia-online || root.cambiata);
-                testo: Social.condividi-occupato ? "Un momento…" : Social.gia-online ? "Salva modifiche" : "Condividi";
+                testo: Social.condividi-occupato ? @tr("Un momento…") : Social.gia-online ? @tr("Salva modifiche") : @tr("Condividi");
                 premuto => { Social.conferma(); }
             }
         }
@@ -270,18 +270,18 @@ component Riga-caricamento inherits Rectangle {
                 margine: 0px;
                 icona: @image-url("immagini/chiudi.svg");
                 lato-icona: 10px;
-                descrizione: "Chiudi";
+                descrizione: @tr("Chiudi");
                 fondo: transparent;
                 orlo: transparent;
                 premuto => { Social.togli-caricamento(root.dati.numero); }
             }
         }
         Text {
-            text: root.dati.fase == FaseCaricamento.in-coda ? "In coda: parte dopo quella che sta caricando"
-                : root.dati.fase == FaseCaricamento.gioco ? "Aspetto la fine del gioco per non rallentarlo"
-                : root.dati.fase == FaseCaricamento.preparo ? "Preparo la copia leggera: " + root.dati.percento + "%"
-                : root.dati.fase == FaseCaricamento.carico ? "Carico: " + root.dati.percento + "%"
-                : root.dati.fase == FaseCaricamento.fatto ? "È online" : root.dati.motivo;
+            text: root.dati.fase == FaseCaricamento.in-coda ? @tr("In coda: parte dopo quella che sta caricando")
+                : root.dati.fase == FaseCaricamento.gioco ? @tr("Aspetto la fine del gioco per non rallentarlo")
+                : root.dati.fase == FaseCaricamento.preparo ? @tr("Preparo la copia leggera: {}%", root.dati.percento)
+                : root.dati.fase == FaseCaricamento.carico ? @tr("Carico: {}%", root.dati.percento)
+                : root.dati.fase == FaseCaricamento.fatto ? @tr("È online") : root.dati.motivo;
             color: root.dati.fase == FaseCaricamento.fallito ? Tema.pericolo-testo : root.dati.fase == FaseCaricamento.fatto ? Tema.accento-testo : Tema.tenue;
             font-size: Tema.piccolo;
             wrap: word-wrap;
@@ -301,9 +301,9 @@ component Riga-caricamento inherits Rectangle {
         if !root.finito || root.dati.link: HorizontalLayout {
             alignment: end;
             spacing: 6px;
-            if root.dati.fase == FaseCaricamento.gioco: Tasto { height: 28px; testo: "Condividi subito"; fondo: Tema.controllo; premuto => { Social.subito(root.dati.numero); } }
-            if !root.finito: Tasto { height: 28px; testo: "Annulla"; fondo: Tema.controllo; premuto => { Social.annulla-caricamento(root.dati.numero); } }
-            if root.dati.link && root.finito: TastoPrimario { height: 28px; testo: "Copia link"; premuto => { Social.link-caricamento(root.dati.numero); } }
+            if root.dati.fase == FaseCaricamento.gioco: Tasto { height: 28px; testo: @tr("Condividi subito"); fondo: Tema.controllo; premuto => { Social.subito(root.dati.numero); } }
+            if !root.finito: Tasto { height: 28px; testo: @tr("Annulla"); fondo: Tema.controllo; premuto => { Social.annulla-caricamento(root.dati.numero); } }
+            if root.dati.link && root.finito: TastoPrimario { height: 28px; testo: @tr("Copia link"); premuto => { Social.link-caricamento(root.dati.numero); } }
         }
     }
 }

@@ -11,6 +11,7 @@ name = "clip-export"
 path = "src/main.rs"
 
 [dependencies]
+clip-lang.workspace = true
 clip-core.workspace = true
 clip-shared.workspace = true
 clip-storage.workspace = true

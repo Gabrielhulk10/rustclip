@@ -126,10 +126,10 @@ export component Finestra inherits Window {
                     spacing: 4px;
                     alignment: start;
                     horizontal-stretch: 100;
-                    Voce { testo: "Libreria"; scelta: root.vista != Vista.impostazioni && root.vista != Vista.social; icona: @image-url("immagini/libreria.svg"); premuto => { root.vista = Vista.libreria; } }
-                    Voce { testo: "Social"; scelta: root.vista == Vista.social; icona: @image-url("immagini/amici.svg"); premuto => { root.vista = Vista.social; } }
+                    Voce { testo: @tr("Libreria"); scelta: root.vista != Vista.impostazioni && root.vista != Vista.social; icona: @image-url("immagini/libreria.svg"); premuto => { root.vista = Vista.libreria; } }
+                    Voce { testo: @tr("Social"); scelta: root.vista == Vista.social; icona: @image-url("immagini/amici.svg"); premuto => { root.vista = Vista.social; } }
                     Voce {
-                        testo: "Impostazioni";
+                        testo: @tr("Impostazioni");
                         scelta: root.vista == Vista.impostazioni;
                         icona: @image-url("immagini/impostazioni.svg");
                         premuto => { root.vista = Vista.impostazioni; }
@@ -145,7 +145,7 @@ export component Finestra inherits Window {
                     TastoPrimario {
                         height: Tema.alto-grande;
                         attivo: root.replay-attivo;
-                        testo: "Salva " + Formato.durata(Preferenze.durata);
+                        testo: @tr("Salva {}", Formato.durata(Preferenze.durata));
                         icona: @image-url("immagini/salva.svg");
                         lato-icona: 14px;
                         margine: 12px;
@@ -252,10 +252,10 @@ export component Finestra inherits Window {
             padding: 8px;
             padding-left: 14px;
             spacing: 8px;
-            Text { text: "“" + root.eliminata + "” eliminata"; color: Tema.testo; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Text { text: @tr("“{}” eliminata", root.eliminata); color: Tema.testo; font-weight: 600; vertical-alignment: center; overflow: elide; }
             Rectangle { width: 4px; }
             Tasto {
-                testo: "Annulla";
+                testo: @tr("Annulla");
                 fondo: Tema.accento-fondo;
                 fondo-sopra: Tema.accento-fondo;
                 orlo: Tema.accento-linea;
@@ -272,7 +272,7 @@ export component Finestra inherits Window {
                 margine: 0px;
                 icona: @image-url("immagini/chiudi.svg");
                 lato-icona: 12px;
-                descrizione: "Chiudi";
+                descrizione: @tr("Chiudi");
                 fondo: transparent;
                 orlo: transparent;
                 premuto => { root.eliminata = ""; }
@@ -298,7 +298,7 @@ export component Finestra inherits Window {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 6px;
-                Text { text: "Esportazione " + root.esportazione + "%"; color: Tema.testo; font-weight: 600; }
+                Text { text: @tr("Esportazione {}%", root.esportazione); color: Tema.testo; font-weight: 600; }
                 Rectangle {
                     height: 5px;
                     border-radius: 2.5px;
@@ -306,7 +306,7 @@ export component Finestra inherits Window {
                     Rectangle { x: 0; width: parent.width * clamp(root.esportazione / 100, 0, 1); border-radius: 2.5px; background: Tema.accento; }
                 }
             }
-            Tasto { testo: "Annulla"; premuto => { root.annulla-esportazione(); } }
+            Tasto { testo: @tr("Annulla"); premuto => { root.annulla-esportazione(); } }
         }
     }
 

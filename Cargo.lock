@@ -737,6 +737,7 @@ dependencies = [
  "clip-audio",
  "clip-core",
  "clip-highlights",
+ "clip-lang",
  "clip-shared",
  "clip-storage",
  "clip-system",
@@ -751,16 +752,22 @@ name = "clip-highlights"
 version = "0.1.6"
 dependencies = [
  "clip-core",
+ "clip-lang",
  "serde",
  "serde_json",
  "windows 0.58.0",
 ]
 
 [[package]]
+name = "clip-lang"
+version = "0.1.6"
+
+[[package]]
 name = "clip-media"
 version = "0.1.6"
 dependencies = [
  "clip-core",
+ "clip-lang",
  "clip-shared",
  "clip-storage",
  "clip-system",
@@ -775,6 +782,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "clip-core",
+ "clip-lang",
  "clip-shared",
  "getrandom 0.3.4",
  "serde",
@@ -808,6 +816,7 @@ name = "clip-system"
 version = "0.1.6"
 dependencies = [
  "clip-core",
+ "clip-lang",
  "windows 0.58.0",
 ]
 
@@ -818,6 +827,7 @@ dependencies = [
  "clip-audio",
  "clip-core",
  "clip-highlights",
+ "clip-lang",
  "clip-media",
  "clip-online",
  "clip-shared",

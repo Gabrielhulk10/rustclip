@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use clip_lang::{say, t};
+
 /// A moment in local time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Local {
@@ -12,16 +14,16 @@ pub struct Local {
     pub minute: u16,
 }
 
-const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
-
 /// `Oggi, 21:14`, `Ieri, 23:08`, `14 mag` or, in another year, `14 mag 2025`.
 pub fn date(then: Local, today: Local, yesterday: Local) -> String {
     let same_day = |other: Local| (then.year, then.month, then.day) == (other.year, other.month, other.day);
-    let month = MONTHS.get(usize::from(then.month).wrapping_sub(1)).unwrap_or(&"");
+    let time = format!("{:02}:{:02}", then.hour, then.minute);
+    let months = t("gen feb mar apr mag giu lug ago set ott nov dic");
+    let month = months.split(' ').nth(usize::from(then.month).wrapping_sub(1)).unwrap_or_default();
     if same_day(today) {
-        format!("Oggi, {:02}:{:02}", then.hour, then.minute)
+        say!("Oggi, {time}", time)
     } else if same_day(yesterday) {
-        format!("Ieri, {:02}:{:02}", then.hour, then.minute)
+        say!("Ieri, {time}", time)
     } else if then.year == today.year {
         format!("{} {month}", then.day)
     } else {
@@ -36,7 +38,7 @@ pub fn megabytes(bytes: u64) -> f32 {
 pub fn size(bytes: u64) -> String {
     let mb = bytes as f64 / f64::from(1 << 20);
     let text = if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0) } else { format!("{mb:.1} MB") };
-    text.replace('.', ",")
+    text.replace('.', t(","))
 }
 
 /// `00:42`, or `1:02:03` for a long recording.
@@ -52,12 +54,12 @@ pub fn duration(d: Duration) -> String {
 /// `Adesso`, `12 min fa`, `3 ore fa`, `Ieri`, `5 giorni fa`.
 pub fn ago(then: i64, now: i64) -> String {
     match (now - then).max(0) {
-        s if s < 60 => "Adesso".into(),
-        s if s < 3600 => format!("{} min fa", s / 60),
-        s if s < 7200 => "1 ora fa".into(),
-        s if s < 86_400 => format!("{} ore fa", s / 3600),
-        s if s < 2 * 86_400 => "Ieri".into(),
-        s => format!("{} giorni fa", s / 86_400),
+        s if s < 60 => t("Adesso").into(),
+        s if s < 3600 => say!("{n} min fa", n = s / 60),
+        s if s < 7200 => t("1 ora fa").into(),
+        s if s < 86_400 => say!("{n} ore fa", n = s / 3600),
+        s if s < 2 * 86_400 => t("Ieri").into(),
+        s => say!("{n} giorni fa", n = s / 86_400),
     }
 }
 
@@ -71,16 +73,16 @@ pub struct Expiry {
 
 pub fn expiry(at: Option<i64>, now: i64) -> Expiry {
     let Some(left) = at.map(|at| at - now).filter(|left| *left > 0) else {
-        return Expiry { text: "Scaduta".into(), soon: false, over: true };
+        return Expiry { text: t("Scaduta").into(), soon: false, over: true };
     };
     let text = match left {
-        s if s < 3600 => "Scade a momenti".into(),
-        s if s < 7200 => "Scade tra 1 ora".into(),
-        s if s < 86_400 => format!("Scade tra {} ore", s / 3600),
+        s if s < 3600 => t("Scade a momenti").into(),
+        s if s < 7200 => t("Scade tra 1 ora").into(),
+        s if s < 86_400 => say!("Scade tra {n} ore", n = s / 3600),
         // Rounded: a copy just put online has seven days, less some seconds.
         s => match (s + 43_200) / 86_400 {
-            1 => "Scade tra 1 giorno".into(),
-            days => format!("Scade tra {days} giorni"),
+            1 => t("Scade tra 1 giorno").into(),
+            days => say!("Scade tra {n} giorni", n = days),
         },
     };
     Expiry { text, soon: left < 86_400, over: false }

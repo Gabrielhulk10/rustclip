@@ -100,7 +100,7 @@ export component Scheda inherits Rectangle {
                 border-radius: Tema.raggio-etichetta;
                 background: Tema.accento;
                 nuova := Text {
-                    text: "APPENA ARRIVATA";
+                    text: @tr("APPENA ARRIVATA");
                     color: Tema.su-accento;
                     font-size: Tema.minuscolo;
                     font-weight: 700;
@@ -140,8 +140,8 @@ export component Scheda inherits Rectangle {
                 height: 21px;
                 spacing: 6px;
                 alignment: start;
-                if root.dati.automatica: Segno { icona: @image-url("immagini/automatica.svg"); testo: "Automatica"; }
-                if root.dati.segnalibri > 0: Segno { icona: @image-url("immagini/segnalibro.svg"); testo: root.dati.segnalibri; descrizione: root.dati.segnalibri == 1 ? "1 segnalibro" : root.dati.segnalibri + " segnalibri"; }
+                if root.dati.automatica: Segno { icona: @image-url("immagini/automatica.svg"); testo: @tr("Automatica"); }
+                if root.dati.segnalibri > 0: Segno { icona: @image-url("immagini/segnalibro.svg"); testo: root.dati.segnalibri; descrizione: root.dati.segnalibri == 1 ? @tr("1 segnalibro") : @tr("{} segnalibri", root.dati.segnalibri); }
             }
             TouchArea {
                 mouse-cursor: pointer;
@@ -175,7 +175,7 @@ export component Scheda inherits Rectangle {
                 spacing: 6px;
                 Tasto {
                     horizontal-stretch: 1;
-                    testo: "Copia per Discord";
+                    testo: @tr("Copia per Discord");
                     icona: @image-url("immagini/copia.svg");
                     lato-icona: 13px;
                     peso: 700;
@@ -190,12 +190,12 @@ export component Scheda inherits Rectangle {
                 }
                 TastoIcona {
                     icona: @image-url("immagini/apri.svg");
-                    descrizione: "Apri " + root.dati.titolo;
+                    descrizione: @tr("Apri {}", root.dati.titolo);
                     premuto => { root.apri(); }
                 }
                 TastoIcona {
                     icona: @image-url("immagini/amici.svg");
-                    descrizione: (root.dati.online != "" ? "Gestisci la condivisione di " : "Condividi ") + root.dati.titolo;
+                    descrizione: root.dati.online != "" ? @tr("Gestisci la condivisione di {}", root.dati.titolo) : @tr("Condividi {}", root.dati.titolo);
                     fondo: root.dati.online != "" ? Tema.info-fondo : Tema.controllo;
                     orlo: root.dati.online != "" ? Tema.info-linea : Tema.linea;
                     inchiostro: root.dati.online != "" ? Tema.info : Tema.tenue;
@@ -203,7 +203,7 @@ export component Scheda inherits Rectangle {
                 }
                 TastoIcona {
                     icona: root.dati.preferita ? @image-url("immagini/stella-piena.svg") : @image-url("immagini/stella.svg");
-                    descrizione: root.dati.preferita ? "Togli dalle preferite" : "Aggiungi alle preferite";
+                    descrizione: root.dati.preferita ? @tr("Togli dalle preferite") : @tr("Aggiungi alle preferite");
                     fondo: root.dati.preferita ? Tema.preferita-fondo : Tema.controllo;
                     fondo-sopra: root.dati.preferita ? Tema.preferita-fondo : Tema.controllo-sopra;
                     orlo: root.dati.preferita ? Tema.preferita-linea : Tema.linea;
@@ -214,7 +214,7 @@ export component Scheda inherits Rectangle {
                 }
                 TastoIcona {
                     icona: @image-url("immagini/cestino.svg");
-                    descrizione: "Elimina " + root.dati.titolo;
+                    descrizione: @tr("Elimina {}", root.dati.titolo);
                     fondo-sopra: Tema.pericolo-fondo;
                     orlo-sopra: Tema.pericolo-linea;
                     inchiostro-sopra: Tema.pericolo-testo;

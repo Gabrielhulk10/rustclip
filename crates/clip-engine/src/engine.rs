@@ -11,6 +11,7 @@ use clip_core::{
     OpenTarget, PacketKind, ReplayStore, Result, SaveOrigin, Status, StreamInfo, Ticks, TrackInfo, VideoConfig,
     VideoPipeline, TICKS_PER_SEC,
 };
+use clip_lang::t;
 use clip_shared::{paths, ExportJob, ExportSize, Library, NewClip, Settings};
 
 use crate::export::Exporter;
@@ -457,7 +458,7 @@ impl<O: Outside> Engine<O> {
         match command {
             Command::SaveReplay { origin } => {
                 if !self.settings.replay_on {
-                    self.emit(&Event::SaveFailed { reason: "Il replay è spento".into() });
+                    self.emit(&Event::SaveFailed { reason: t("Il replay è spento").into() });
                 } else if self.to_save.iter().all(|s| s.origin == SaveOrigin::Auto) {
                     // Otherwise it is a second press within the wait: the same clip.
                     self.save_soon(origin, self.replay_length(), None);
@@ -489,7 +490,7 @@ impl<O: Outside> Engine<O> {
                 if starting && self.session.is_none() {
                     // Say so instead of waiting in silence.
                     self.recording = None;
-                    self.emit(&Event::SaveFailed { reason: "Non c'è nessun gioco da registrare".into() });
+                    self.emit(&Event::SaveFailed { reason: t("Non c'è nessun gioco da registrare").into() });
                 }
             }
             Command::ToggleMicrophone => {
@@ -509,10 +510,10 @@ impl<O: Outside> Engine<O> {
             Command::GetStatus => self.send_status(true),
             Command::CopyLastClip => match self.library.latest() {
                 Ok(Some(clip)) => self.copy(clip.path),
-                Ok(None) => self.copy_failed("Non c'è ancora nessuna clip"),
+                Ok(None) => self.copy_failed(t("Non c'è ancora nessuna clip")),
                 Err(e) => {
                     log::write(&format!("library: {e}"));
-                    self.copy_failed("Non riesco a leggere la libreria");
+                    self.copy_failed(t("Non riesco a leggere la libreria"));
                 }
             },
             Command::CopyClip(path) => self.copy(path),
@@ -660,7 +661,7 @@ impl<O: Outside> Engine<O> {
         // Packets before `begin` are gone, the first keyframe among them.
         self.modules.video.request_keyframe();
 
-        let game = self.game.as_ref().map_or_else(|| "Desktop".into(), |g| g.name.clone());
+        let game = self.game.as_ref().map_or_else(|| t("Desktop").into(), |g| g.name.clone());
         self.saved_info = Some((info.clone(), game.clone()));
         self.session = Some(Session { plan, info, game, since: Instant::now(), dropped: 0, logged: None });
         self.give_back_at = Some(Instant::now() + SETTLED_AFTER);
@@ -814,11 +815,11 @@ impl<O: Outside> Engine<O> {
 
     fn add_bookmark(&mut self, label: Option<String>) {
         let path = self.recording.as_ref().and_then(|r| r.path.clone());
-        let added = path.ok_or("Serve una registrazione in corso").and_then(|path| {
-            let at = self.hub.position().map_err(|_| "La registrazione è appena iniziata")?;
+        let added = path.ok_or(t("Serve una registrazione in corso")).and_then(|path| {
+            let at = self.hub.position().map_err(|_| t("La registrazione è appena iniziata"))?;
             self.library.add_bookmark(&path, to_duration(at), label.as_deref()).map_err(|e| {
                 log::write(&format!("bookmark: {e}"));
-                "Non riesco a scrivere nella libreria"
+                t("Non riesco a scrivere nella libreria")
             })?;
             Ok((path, at))
         });
@@ -839,11 +840,11 @@ impl<O: Outside> Engine<O> {
     fn copy(&mut self, path: PathBuf) {
         match &self.copying {
             Some(p) if *p == path => return,
-            Some(_) => return self.copy_failed("Sto ancora preparando un'altra clip"),
+            Some(_) => return self.copy_failed(t("Sto ancora preparando un'altra clip")),
             None => {}
         }
         let Ok(file) = std::fs::metadata(&path) else {
-            return self.copy_failed("Il file della clip non c'è più");
+            return self.copy_failed(t("Il file della clip non c'è più"));
         };
         let limit = u64::from(self.settings.discord_limit_mb) * 1_000_000;
         let shrink = (file.len() > limit).then(|| (self.modules.exporter.clone(), self.files.copies.clone()));
@@ -860,7 +861,7 @@ impl<O: Outside> Engine<O> {
             let result = file.and_then(|f| {
                 copy(&f).map_err(|e| {
                     log::write(&format!("copy: {e}"));
-                    "Windows non ha copiato la clip negli appunti".into()
+                    t("Windows non ha copiato la clip negli appunti").into()
                 })
             });
             let _ = tx.send(Message::Copied(path, result));
@@ -874,7 +875,7 @@ impl<O: Outside> Engine<O> {
             Err(e) => {
                 log::write(&format!("copy: {e}"));
                 self.copying = None;
-                self.copy_failed("Windows non ha copiato la clip negli appunti");
+                self.copy_failed(t("Windows non ha copiato la clip negli appunti"));
             }
         }
     }
@@ -889,12 +890,12 @@ impl<O: Outside> Engine<O> {
         let reason = match e {
             // The most useful thing to know when the key seems not to work.
             Error::NothingToSave if self.settings.target(self.game.as_ref()).is_none() => {
-                "Nessun gioco riconosciuto (Impostazioni > Sorgente)".into()
+                t("Nessun gioco riconosciuto (Impostazioni > Sorgente)").into()
             }
-            Error::NothingToSave => "Non c'è ancora niente da salvare".into(),
-            Error::Io(detail) => format!("Non riesco a scrivere il file ({detail})"),
+            Error::NothingToSave => t("Non c'è ancora niente da salvare").into(),
+            Error::Io(detail) => format!("{} ({detail})", t("Non riesco a scrivere il file")),
             // The details are in English, so only in the log.
-            _ => "Salvataggio non riuscito".into(),
+            _ => t("Salvataggio non riuscito").into(),
         };
         self.emit(&Event::SaveFailed { reason });
     }
@@ -1037,7 +1038,7 @@ fn small_copy(exporter: &dyn Exporter, dir: &Path, clip: &Path, limit: u64) -> s
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).map_err(|e| {
         log::write(&format!("copies: {e}"));
-        "Non riesco a scrivere il file".to_owned()
+        t("Non riesco a scrivere il file").to_owned()
     })?;
     let job = ExportJob {
         source: clip.to_owned(),

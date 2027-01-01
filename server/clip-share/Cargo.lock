@@ -472,11 +472,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "clip-lang"
+version = "0.1.6"
+
+[[package]]
 name = "clip-online"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "clip-core",
+ "clip-lang",
  "clip-shared",
  "getrandom 0.3.4",
  "serde",

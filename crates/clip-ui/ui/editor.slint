@@ -181,7 +181,7 @@ export component Editor inherits Rectangle {
                     padding-bottom: 8px;
                     spacing: 12px;
                     Tasto {
-                        testo: "Libreria";
+                        testo: @tr("Libreria");
                         icona: @image-url("immagini/indietro.svg");
                         lato-icona: 14px;
                         premuto => { root.indietro(); }
@@ -205,7 +205,7 @@ export component Editor inherits Rectangle {
                             vertical-alignment: center;
                             selection-background-color: Tema.accento;
                             selection-foreground-color: Tema.su-accento;
-                            accessible-label: "Rinomina clip";
+                            accessible-label: @tr("Rinomina clip");
                             accepted => { tasti.focus(); }
                             key-pressed(e) => {
                                 if (e.text == Key.Escape) {
@@ -235,9 +235,9 @@ export component Editor inherits Rectangle {
                     }
                     Text { text: root.dati.gioco; color: Tema.testo-gioco; font-size: Tema.piccolo; font-weight: 700; vertical-alignment: center; }
                     Text { horizontal-stretch: 1; text: "·  " + root.dati.data; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
-                    TastoSecondario { testo: "Montaggio"; descrizione: "Apri il montaggio: più pezzi, transizioni e formato"; premuto => { root.monta(); } }
-                    VerticalLayout { alignment: center; Etichetta { nome: "Originale"; valore: root.dati.durata; } }
-                    VerticalLayout { alignment: center; Etichetta { nome: "Taglio"; valore: Formato.tempo(root.taglio); in-vista: root.tagliata; } }
+                    TastoSecondario { testo: @tr("Montaggio"); descrizione: @tr("Apri il montaggio: più pezzi, transizioni e formato"); premuto => { root.monta(); } }
+                    VerticalLayout { alignment: center; Etichetta { nome: @tr("Originale"); valore: root.dati.durata; } }
+                    VerticalLayout { alignment: center; Etichetta { nome: @tr("Taglio"); valore: Formato.tempo(root.taglio); in-vista: root.tagliata; } }
                 }
             }
 
@@ -252,7 +252,7 @@ export component Editor inherits Rectangle {
                 Palco {
                     riserva: root.dati.anteprima;
                     durata: root.dati.secondi;
-                    suggerimento: root.riproducibile ? "Spazio per riprodurre · Trascina le maniglie verdi per tagliare" : "Il video si apre nel lettore del PC · Trascina le maniglie verdi per tagliare";
+                    suggerimento: root.riproducibile ? @tr("Spazio per riprodurre · Trascina le maniglie verdi per tagliare") : @tr("Il video si apre nel lettore del PC · Trascina le maniglie verdi per tagliare");
                     riproduci => { root.riproduci(); }
                     torna => { root.porta-testa(root.inizio); }
                 }
@@ -270,19 +270,19 @@ export component Editor inherits Rectangle {
                             spacing: root.bassa ? 7px : 10px;
                             alignment: start;
                             HorizontalLayout {
-                                Text { horizontal-stretch: 1; text: "Esportazione"; color: Tema.testo; font-size: Tema.marchio; font-weight: 700; }
+                                Text { horizontal-stretch: 1; text: @tr("Esportazione"); color: Tema.testo; font-size: Tema.marchio; font-weight: 700; }
                                 Text { text: Formato.tempo-decimi(root.taglio); color: Tema.tenue; font-size: Tema.piccolo; font-weight: 600; vertical-alignment: center; }
                             }
                             VerticalLayout {
                                 spacing: root.bassa ? 4px : 6px;
-                                Profilo { basso: root.bassa; nome: "Per Discord"; nota: "Sempre entro il limite"; peso: Formato.mb(root.stime[0]); scelto: root.profilo == 0; premuto => { root.profilo = 0; } }
-                                Profilo { basso: root.bassa; nome: "Originale"; nota: "Qualità registrata"; peso: Formato.mb(root.stime[1]); scelto: root.profilo == 1; premuto => { root.profilo = 1; } }
-                                Profilo { basso: root.bassa; nome: "Leggera"; nota: "Peso minimo"; peso: Formato.mb(root.stime[2]); scelto: root.profilo == 2; premuto => { root.profilo = 2; } }
+                                Profilo { basso: root.bassa; nome: @tr("Per Discord"); nota: @tr("Sempre entro il limite"); peso: Formato.mb(root.stime[0]); scelto: root.profilo == 0; premuto => { root.profilo = 0; } }
+                                Profilo { basso: root.bassa; nome: @tr("Originale"); nota: @tr("Qualità registrata"); peso: Formato.mb(root.stime[1]); scelto: root.profilo == 1; premuto => { root.profilo = 1; } }
+                                Profilo { basso: root.bassa; nome: @tr("Leggera"); nota: @tr("Peso minimo"); peso: Formato.mb(root.stime[2]); scelto: root.profilo == 2; premuto => { root.profilo = 2; } }
                             }
                             LimiteDiscord { stima: root.stima; bassa: root.bassa; }
                             // Da bassa il peso si legge già nel profilo scelto.
                             if !root.bassa: HorizontalLayout {
-                                Text { horizontal-stretch: 1; text: "Dimensione stimata"; color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
+                                Text { horizontal-stretch: 1; text: @tr("Dimensione stimata"); color: Tema.tenue; font-size: Tema.piccolo; vertical-alignment: center; }
                                 Text { text: Formato.mb(root.stima); color: root.oltre ? Tema.pericolo-testo : Tema.testo; font-size: Tema.titolo; font-weight: 700; vertical-alignment: center; }
                             }
                             HorizontalLayout {
@@ -291,7 +291,7 @@ export component Editor inherits Rectangle {
                                     height: Tema.alto-grande;
                                     horizontal-stretch: 1;
                                     attivo: !root.occupato;
-                                    testo: "Copia";
+                                    testo: @tr("Copia");
                                     icona: @image-url("immagini/copia.svg");
                                     lato-icona: 13px;
                                     premuto => { root.esporta-ora(true); }
@@ -300,7 +300,7 @@ export component Editor inherits Rectangle {
                                     height: Tema.alto-grande;
                                     horizontal-stretch: 1;
                                     attivo: !root.occupato;
-                                    testo: "Salva";
+                                    testo: @tr("Salva");
                                     icona: @image-url("immagini/scarica.svg");
                                     lato-icona: 13px;
                                     premuto => { root.esporta-ora(false); }
@@ -326,12 +326,12 @@ export component Editor inherits Rectangle {
                         padding-left: 14px;
                         padding-right: Tema.margine;
                         spacing: 6px;
-                        Text { text: "Linea del tempo"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; vertical-alignment: center; }
+                        Text { text: @tr("Linea del tempo"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; vertical-alignment: center; }
                         Rectangle { width: 8px; }
                         for v in [
-                            { nome: "Inizio", s: root.inizio },
-                            { nome: "·  Fine", s: root.fine },
-                            { nome: "·  Taglio", s: root.taglio },
+                            { nome: @tr("Inizio"), s: root.inizio },
+                            { nome: "·  " + @tr("Fine"), s: root.fine },
+                            { nome: "·  " + @tr("Taglio"), s: root.taglio },
                         ]: HorizontalLayout {
                             spacing: 5px;
                             Text { text: v.nome; color: Tema.tenue; font-size: Tema.minuscolo; vertical-alignment: center; }
@@ -346,13 +346,13 @@ export component Editor inherits Rectangle {
                                 alignment: center;
                                 HorizontalLayout {
                                     spacing: 4px;
-                                    TastoPrimario { height: 24px; corpo: Tema.minuscolo; testo: "Taglia qui"; descrizione: "Taglia da 20 secondi prima a 5 dopo il segnalibro"; premuto => { root.taglia-qui(); } }
+                                    TastoPrimario { height: 24px; corpo: Tema.minuscolo; testo: @tr("Taglia qui"); descrizione: @tr("Taglia da 20 secondi prima a 5 dopo il segnalibro"); premuto => { root.taglia-qui(); } }
                                     TastoIcona {
                                         width: 26px;
                                         height: 24px;
                                         lato-icona: 12px;
                                         icona: @image-url("immagini/cestino.svg");
-                                        descrizione: "Togli segnalibro";
+                                        descrizione: @tr("Togli segnalibro");
                                         fondo: transparent;
                                         orlo: transparent;
                                         premuto => {
@@ -367,8 +367,8 @@ export component Editor inherits Rectangle {
                             alignment: center;
                             Tasto {
                                 height: 24px;
-                                testo: root.c-e-scelto ? "" : "Segnalibro";
-                                descrizione: "Aggiungi segnalibro qui";
+                                testo: root.c-e-scelto ? "" : @tr("Segnalibro");
+                                descrizione: @tr("Aggiungi segnalibro qui");
                                 icona: @image-url("immagini/segnalibro.svg");
                                 lato-icona: 12px;
                                 corpo: Tema.minuscolo;
@@ -383,7 +383,7 @@ export component Editor inherits Rectangle {
                             Tasto {
                                 height: 24px;
                                 attivo: root.tagliata;
-                                testo: "Reimposta taglio";
+                                testo: @tr("Reimposta taglio");
                                 corpo: Tema.minuscolo;
                                 fondo: transparent;
                                 orlo: transparent;
@@ -403,18 +403,18 @@ export component Editor inherits Rectangle {
                         height: parent.height - 34px;
                         Rectangle {
                             height: root.righello;
-                            Text { x: 14px; text: "Tracce"; color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
+                            Text { x: 14px; text: @tr("Tracce"); color: Tema.tenue; font-size: Tema.minuscolo; font-weight: 600; }
                             Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
                         }
                         Rectangle {
                             height: root.video;
                             Rectangle { x: 14px; width: 7px; height: 7px; border-radius: 3.5px; background: Tema.accento; }
-                            Text { x: 28px; text: "Fotogrammi"; color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; }
+                            Text { x: 28px; text: @tr("Fotogrammi"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 600; }
                             Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
                         }
-                        Traccia { height: root.audio; nome: "Gioco"; tinta: Tema.onda-gioco; volume <=> root.volume-gioco; muta <=> root.muto-gioco; }
-                        Traccia { height: root.audio; nome: "Microfono"; scorciatoia: Anteprima.microfono ? Preferenze.tasti[3] : "non registrato"; tinta: Tema.onda-microfono; volume <=> root.volume-microfono; muta <=> root.muto-microfono; }
-                        if root.con-voci: Traccia { height: root.audio; nome: "Amici"; attiva: !Anteprima.voci-silenziose; scorciatoia: Anteprima.voci-silenziose ? "nessuna voce" : "Discord"; tinta: Tema.onda-voci; volume <=> root.volume-voci; muta <=> root.muto-voci; }
+                        Traccia { height: root.audio; nome: @tr("Gioco"); tinta: Tema.onda-gioco; volume <=> root.volume-gioco; muta <=> root.muto-gioco; }
+                        Traccia { height: root.audio; nome: @tr("Microfono"); scorciatoia: Anteprima.microfono ? Preferenze.tasti[3] : @tr("non registrato"); tinta: Tema.onda-microfono; volume <=> root.volume-microfono; muta <=> root.muto-microfono; }
+                        if root.con-voci: Traccia { height: root.audio; nome: @tr("Amici"); attiva: !Anteprima.voci-silenziose; scorciatoia: Anteprima.voci-silenziose ? @tr("nessuna voce") : "Discord"; tinta: Tema.onda-voci; volume <=> root.volume-voci; muta <=> root.muto-voci; }
                     }
                     // Corsie
                     corsie := Rectangle {
@@ -495,7 +495,7 @@ export component Editor inherits Rectangle {
                                 y: 0;
                                 width: 14px;
                                 accessible-role: button;
-                                accessible-label: "Segnalibro " + Formato.tempo(s.secondi) + (s.nome != "" ? ", " + s.nome : "");
+                                accessible-label: @tr("Segnalibro {}", Formato.tempo(s.secondi)) + (s.nome != "" ? ", " + s.nome : "");
                                 accessible-action-default => { root.vai-a-segnalibro(i); }
                                 Rectangle { y: root.righello; width: 1px; height: parent.height - root.righello; background: Tema.accento; opacity: parent.scelto ? 0.9 : 0.45; }
                                 Rectangle {
@@ -520,7 +520,7 @@ export component Editor inherits Rectangle {
                                 x: root.inizio * rotaia.al-secondo - self.width;
                                 y: root.righello;
                                 height: parent.height - root.righello;
-                                descrizione: "Inizio del taglio";
+                                descrizione: @tr("Inizio del taglio");
                                 secondi: root.inizio;
                                 trascinata(px) => { root.porta-inizio(root.inizio + px / rotaia.al-secondo); }
                                 spostata(s) => { root.porta-inizio(root.inizio + s); }
@@ -529,7 +529,7 @@ export component Editor inherits Rectangle {
                                 x: root.fine * rotaia.al-secondo;
                                 y: root.righello;
                                 height: parent.height - root.righello;
-                                descrizione: "Fine del taglio";
+                                descrizione: @tr("Fine del taglio");
                                 secondi: root.fine;
                                 trascinata(px) => { root.porta-fine(root.fine + px / rotaia.al-secondo); }
                                 spostata(s) => { root.porta-fine(root.fine + s); }

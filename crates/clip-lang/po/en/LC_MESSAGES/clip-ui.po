@@ -1,0 +1,1392 @@
+# Texts of the window. Slint reads this file when clip-ui is built.
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Replay"
+msgstr "Replay"
+
+msgid "Replay attivo"
+msgstr "Replay on"
+
+msgid "Replay spento"
+msgstr "Replay off"
+
+msgid "Cerca clip o gioco..."
+msgstr "Search clips or games..."
+
+msgid "Cerca clip o gioco"
+msgstr "Search clips or games"
+
+msgid "Libreria"
+msgstr "Library"
+
+msgid "Rinomina clip"
+msgstr "Rename clip"
+
+msgid "Montaggio"
+msgstr "Montage"
+
+msgid "Apri il montaggio: più pezzi, transizioni e formato"
+msgstr "Open the montage: several pieces, transitions and format"
+
+msgid "Originale"
+msgstr "Original"
+
+msgid "Taglio"
+msgstr "Cut"
+
+msgid "Spazio per riprodurre · Trascina le maniglie verdi per tagliare"
+msgstr "Space to play · Drag the green handles to cut"
+
+msgid "Il video si apre nel lettore del PC · Trascina le maniglie verdi per tagliare"
+msgstr "The video opens in the PC's player · Drag the green handles to cut"
+
+msgid "Esportazione"
+msgstr "Export"
+
+msgid "Per Discord"
+msgstr "For Discord"
+
+msgid "Sempre entro il limite"
+msgstr "Always within the limit"
+
+msgid "Qualità registrata"
+msgstr "Recorded quality"
+
+msgid "Leggera"
+msgstr "Light"
+
+msgid "Peso minimo"
+msgstr "Smallest size"
+
+msgid "Dimensione stimata"
+msgstr "Estimated size"
+
+msgid "Copia"
+msgstr "Copy"
+
+msgid "Salva"
+msgstr "Save"
+
+msgid "Linea del tempo"
+msgstr "Timeline"
+
+msgid "Inizio"
+msgstr "Start"
+
+msgid "Fine"
+msgstr "End"
+
+msgid "Taglia qui"
+msgstr "Cut here"
+
+msgid "Taglia da 20 secondi prima a 5 dopo il segnalibro"
+msgstr "Cut from 20 seconds before the bookmark to 5 after"
+
+msgid "Togli segnalibro"
+msgstr "Remove bookmark"
+
+msgid "Segnalibro"
+msgstr "Bookmark"
+
+msgid "Aggiungi segnalibro qui"
+msgstr "Add a bookmark here"
+
+msgid "Reimposta taglio"
+msgstr "Reset cut"
+
+msgid "Tracce"
+msgstr "Tracks"
+
+msgid "Fotogrammi"
+msgstr "Frames"
+
+msgid "Gioco"
+msgstr "Game"
+
+msgid "Microfono"
+msgstr "Microphone"
+
+msgid "non registrato"
+msgstr "not recorded"
+
+msgid "Amici"
+msgstr "Friends"
+
+msgid "nessuna voce"
+msgstr "no voice"
+
+msgid "Segnalibro {}"
+msgstr "Bookmark {}"
+
+msgid "Inizio del taglio"
+msgstr "Start of the cut"
+
+msgid "Fine del taglio"
+msgstr "End of the cut"
+
+msgid "Social"
+msgstr "Social"
+
+msgid "Impostazioni"
+msgstr "Settings"
+
+msgid "Salva {}"
+msgstr "Save {}"
+
+msgid "“{}” eliminata"
+msgstr "“{}” deleted"
+
+msgid "Annulla"
+msgstr "Cancel"
+
+msgid "Chiudi"
+msgstr "Close"
+
+msgid "Esportazione {}%"
+msgstr "Exporting {}%"
+
+msgid "Volume {}"
+msgstr "Volume {}"
+
+msgid "Salva clip"
+msgstr "Save clip"
+
+msgid "Copia l'ultima per Discord"
+msgstr "Copy the last one for Discord"
+
+msgid "Registra"
+msgstr "Record"
+
+msgid "Aggiungi segnalibro"
+msgstr "Add bookmark"
+
+msgid "Usa Ctrl o Alt con una lettera o un numero, oppure un tasto F"
+msgstr "Use Ctrl or Alt with a letter or a number, or an F key"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Clip automatiche"
+msgstr "Automatic clips"
+
+msgid "Scorciatoie"
+msgstr "Shortcuts"
+
+msgid "Sistema e archivio"
+msgstr "System and storage"
+
+msgid "Le modifiche si applicano subito"
+msgstr "Changes apply right away"
+
+msgid "Replay: {} su disco"
+msgstr "Replay: {} on disk"
+
+msgid "Replay: {} in RAM"
+msgstr "Replay: {} in RAM"
+
+msgid "Da 15 s a 10 min"
+msgstr "From 15 s to 10 min"
+
+msgid "Durata del replay"
+msgstr "Replay length"
+
+msgid "Quanto viene salvato quando premi {}"
+msgstr "How much is saved when you press {}"
+
+msgid "Durata del replay in secondi"
+msgstr "Replay length in seconds"
+
+msgid "Posizione del replay"
+msgstr "Replay location"
+
+msgid "Dove tenere gli ultimi secondi mentre giochi"
+msgstr "Where to keep the last seconds while you play"
+
+msgid "Su disco"
+msgstr "On disk"
+
+msgid "In RAM"
+msgstr "In RAM"
+
+msgid "Consumo elevato in RAM: valuta una durata minore o il replay su disco."
+msgstr "High RAM use: consider a shorter length or the replay on disk."
+
+msgid "Consumo stimato in RAM: nessuna scrittura continua su disco mentre giochi."
+msgstr "Estimated RAM use: nothing is written to disk all the time while you play."
+
+msgid "Spazio temporaneo su disco: scrittura media di circa {} MB/s."
+msgstr "Temporary disk space: about {} MB/s written on average."
+
+msgid "Video e qualità"
+msgstr "Video and quality"
+
+msgid "Fino a {} Mbps, di più su schermi larghi"
+msgstr "Up to {} Mbps, more on wide screens"
+
+msgid "Sorgente"
+msgstr "Source"
+
+msgid "Con la finestra del gioco non si registra nulla fuori dal gioco"
+msgstr "With the game window, nothing outside the game is recorded"
+
+msgid "Risoluzione"
+msgstr "Resolution"
+
+msgid "Dimensione video delle clip"
+msgstr "Video size of the clips"
+
+msgid "Fotogrammi al secondo"
+msgstr "Frames per second"
+
+msgid "60 fps bilancia fluidità e dimensione del file"
+msgstr "60 fps balances smoothness and file size"
+
+msgid "Qualità"
+msgstr "Quality"
+
+msgid "Più dettaglio nell'immagine, più spazio occupato"
+msgstr "More detail in the picture, more space used"
+
+msgid "Bassa"
+msgstr "Low"
+
+msgid "Media"
+msgstr "Medium"
+
+msgid "Alta"
+msgstr "High"
+
+msgid "Limite dimensione per Discord"
+msgstr "Size limit for Discord"
+
+msgid "Peso massimo usato da Copia per Discord"
+msgstr "Maximum size used by Copy for Discord"
+
+msgid "Limite per Discord in MB"
+msgstr "Limit for Discord in MB"
+
+msgid "Si sentono la tua voce e gli amici"
+msgstr "Your voice and your friends are heard"
+
+msgid "Si sente solo la tua voce"
+msgstr "Only your voice is heard"
+
+msgid "Si sentono solo gli amici"
+msgstr "Only your friends are heard"
+
+msgid "Nessuna voce"
+msgstr "No voices"
+
+msgid "La tua voce"
+msgstr "Your voice"
+
+msgid "Quello che dici al microfono"
+msgstr "What you say into the microphone"
+
+msgid "Amici su Discord"
+msgstr "Friends on Discord"
+
+msgid "Le voci di chi è in chiamata con te"
+msgstr "The voices of whoever is in a call with you"
+
+msgid "Cambiare una voce o il suo volume fa ripartire il replay: i secondi non ancora salvati si perdono."
+msgstr "Changing a voice or its volume restarts the replay: the seconds not saved yet are lost."
+
+msgid "Dispositivo microfono"
+msgstr "Microphone device"
+
+msgid "Ingresso audio usato per la voce"
+msgstr "Audio input used for your voice"
+
+msgid "Tracce separate"
+msgstr "Separate tracks"
+
+msgid "Gioco e voci su tracce distinte nel file: nell'editor regoli ogni volume da solo"
+msgstr "Game and voices on separate tracks in the file: in the editor you set each volume on its own"
+
+msgid "Attive"
+msgstr "On"
+
+msgid "Spente"
+msgstr "Off"
+
+msgid "Salva una clip da sola quando succede qualcosa, con il replay acceso"
+msgstr "Saves a clip by itself when something happens, while the replay is on"
+
+msgid "Uccisioni"
+msgstr "Kills"
+
+msgid "Le tue uccisioni, da sole o di fila"
+msgstr "Your kills, single or in a row"
+
+msgid "Uccisioni di fila"
+msgstr "Kills in a row"
+
+msgid "Quante ne servono perché nasca una clip"
+msgstr "How many it takes to make a clip"
+
+msgid "Vittorie"
+msgstr "Victories"
+
+msgid "La fine di una partita vinta"
+msgstr "The end of a match you win"
+
+msgid "Gol"
+msgstr "Goals"
+
+msgid "I tuoi gol in Rocket League"
+msgstr "Your goals in Rocket League"
+
+msgid "Momenti speciali"
+msgstr "Special moments"
+
+msgid "I più rari, come ace, furti e progressi"
+msgstr "The rarest ones, like aces, steals and advancements"
+
+msgid "Morti"
+msgstr "Deaths"
+
+msgid "Anche quando a perdere sei tu"
+msgstr "Also when you're the one losing"
+
+msgid "Nessuna modifica al gioco"
+msgstr "No change to the game"
+
+msgid "Ciak ha cambiato una sua impostazione: spegnendo torna com'era"
+msgstr "Ciak changed one of its settings: turning this off puts it back"
+
+msgid "Serve il tuo permesso: Ciak cambia una sua impostazione"
+msgstr "Needs your permission: Ciak changes one of its settings"
+
+msgid "Clip automatiche in {}"
+msgstr "Automatic clips in {}"
+
+msgid "Esc per annullare"
+msgstr "Esc to cancel"
+
+msgid "Premi una scorciatoia per cambiarla"
+msgstr "Click a shortcut to change it"
+
+msgid "Salva gli ultimi secondi del replay"
+msgstr "Save the last seconds of the replay"
+
+msgid "Prepara l'ultima clip entro il limite impostato"
+msgstr "Prepare the last clip within the limit you set"
+
+msgid "Avvia o ferma una registrazione manuale"
+msgstr "Start or stop a manual recording"
+
+msgid "Attiva o silenzia il microfono mentre giochi"
+msgstr "Turn on or mute the microphone while you play"
+
+msgid "Segna il momento nelle registrazioni lunghe"
+msgstr "Mark the moment in long recordings"
+
+msgid "Stessi tasti di “{}”: scegline altri"
+msgstr "Same keys as “{}”: choose others"
+
+msgid "Scorciatoia {}"
+msgstr "Shortcut {}"
+
+msgid "Premi i tasti..."
+msgstr "Press the keys..."
+
+msgid "Ripristina predefiniti"
+msgstr "Restore defaults"
+
+msgid "{0} / {1} GB usati"
+msgstr "{0} / {1} GB used"
+
+msgid "Lingua"
+msgstr "Language"
+
+msgid "Language. Cambia subito, anche nelle notifiche"
+msgstr "Changes right away, notifications included"
+
+msgid "Avvio con Windows"
+msgstr "Start with Windows"
+
+msgid "Apri l'icona vicino all'orologio all'accesso"
+msgstr "Open the icon near the clock when you sign in"
+
+msgid "Aggiornamenti automatici"
+msgstr "Automatic updates"
+
+msgid "Hai la versione {}. Quelle nuove si installano da sole quando non stai giocando"
+msgstr "You have version {}. New ones install by themselves while you're not playing"
+
+msgid "Notifica"
+msgstr "Notification"
+
+msgid "Mostra un avviso quando una clip viene salvata"
+msgstr "Show a notice when a clip is saved"
+
+msgid "Suono"
+msgstr "Sound"
+
+msgid "Un breve segnale di conferma al salvataggio"
+msgstr "A short confirmation sound when saving"
+
+msgid "Cartella"
+msgstr "Folder"
+
+msgid "Cambia"
+msgstr "Change"
+
+msgid "Spazio massimo"
+msgstr "Maximum space"
+
+msgid "Limite totale per le clip su disco"
+msgstr "Total limit for the clips on disk"
+
+msgid "Spazio massimo in GB"
+msgstr "Maximum space in GB"
+
+msgid "Elimina da sole le clip automatiche più vecchie"
+msgstr "Delete the oldest automatic clips by itself"
+
+msgid "Spento: nessuna clip viene eliminata da sola, anche oltre lo spazio massimo."
+msgstr "Off: no clip is deleted by itself, even over the maximum space."
+
+msgid "Quando le clip superano {} GB, Ciak elimina per sempre le clip automatiche più vecchie: non vanno nel Cestino. Non tocca mai le preferite, le clip salvate da te, le registrazioni lunghe e le clip dell'ultimo giorno. Per tenere una clip, mettila tra le preferite."
+msgstr "When the clips exceed {} GB, Ciak deletes the oldest automatic clips forever: they don't go to the Recycle Bin. It never touches favorites, clips you saved yourself, long recordings and clips from the last day. To keep a clip, add it to your favorites."
+
+msgid "Le clip che Ciak non tocca superano da sole lo spazio massimo: eliminane qualcuna tu, oppure aumenta il limite."
+msgstr "The clips that Ciak doesn't touch exceed the maximum space on their own: delete some yourself, or raise the limit."
+
+msgid "Occupati {0} GB su {1} GB"
+msgstr "{0} GB of {1} GB used"
+
+msgid "{} GB liberi"
+msgstr "{} GB free"
+
+msgid "Chiudi avviso"
+msgstr "Close notice"
+
+msgid "Tutti"
+msgstr "All"
+
+msgid "Preferite"
+msgstr "Favorites"
+
+msgid "Automatiche"
+msgstr "Automatic"
+
+msgid "Più recenti"
+msgstr "Newest"
+
+msgid "Meno recenti"
+msgstr "Oldest"
+
+msgid "Titolo A–Z"
+msgstr "Title A–Z"
+
+msgid "Più grandi"
+msgstr "Largest"
+
+msgid "Ordina"
+msgstr "Sort"
+
+msgid "Disco"
+msgstr "Disk"
+
+msgid "1 clip"
+msgstr "1 clip"
+
+msgid "{} clip"
+msgstr "{} clips"
+
+msgid "Premi {0} in gioco per salvare gli ultimi {1}"
+msgstr "Press {0} in game to save the last {1}"
+
+msgid "La registrazione è spenta"
+msgstr "Recording is off"
+
+msgid "Il motore di Ciak non è acceso: il replay e le scorciatoie non funzionano."
+msgstr "Ciak's engine isn't running: the replay and the shortcuts don't work."
+
+msgid "Avvia"
+msgstr "Start"
+
+msgid "Salvataggio non riuscito"
+msgstr "Saving failed"
+
+msgid "L'ultima clip non è stata scritta nella cartella. Controlla i permessi e lo spazio disponibile."
+msgstr "The last clip wasn't written to the folder. Check the permissions and the free space."
+
+msgid "Riprova"
+msgstr "Try again"
+
+msgid "Le clip superano lo spazio massimo di {} GB"
+msgstr "The clips exceed the maximum space of {} GB"
+
+msgid "Disco quasi pieno: restano {} GB"
+msgstr "Disk almost full: {} GB left"
+
+msgid "Non ci sono clip automatiche da eliminare. Elimina qualche clip tu, oppure aumenta lo spazio massimo nelle Impostazioni."
+msgstr "There are no automatic clips to delete. Delete some clips yourself, or raise the maximum space in the Settings."
+
+msgid "Elimina qualche clip oppure aumenta lo spazio massimo nelle Impostazioni."
+msgstr "Delete some clips or raise the maximum space in the Settings."
+
+msgid "Apri Impostazioni"
+msgstr "Open Settings"
+
+msgid "Nessuna clip ancora"
+msgstr "No clips yet"
+
+msgid "Il replay è pronto. Quando succede qualcosa da tenere, usa la scorciatoia in gioco: la clip comparirà qui."
+msgstr "The replay is ready. When something worth keeping happens, use the shortcut in game: the clip will appear here."
+
+msgid "Copia l'ultima"
+msgstr "Copy the last one"
+
+msgid "Nessuna clip trovata"
+msgstr "No clips found"
+
+msgid "Nessun risultato{0}{1}{2}{3}. Cambia ricerca o togli i filtri."
+msgstr "No results{0}{1}{2}{3}. Change the search or remove the filters."
+
+msgid "per “{}”"
+msgstr "for “{}”"
+
+msgid "in {}"
+msgstr "in {}"
+
+msgid "tra le preferite"
+msgstr "among favorites"
+
+msgid "tra le automatiche"
+msgstr "among automatic clips"
+
+msgid "Azzera filtri"
+msgstr "Clear filters"
+
+msgid "Durata"
+msgstr "Length"
+
+msgid "Inizio, {}"
+msgstr "Start, {}"
+
+msgid "Fine, {}"
+msgstr "End, {}"
+
+msgid "Clip"
+msgstr "Clip"
+
+msgid "Torna alla clip"
+msgstr "Back to the clip"
+
+msgid "Pezzi"
+msgstr "Pieces"
+
+msgid "Finale"
+msgstr "Final"
+
+msgid "Spazio per riprodurre · S per dividere · Ctrl+Z per annullare"
+msgstr "Space to play · S to split · Ctrl+Z to undo"
+
+msgid "Pezzo scelto"
+msgstr "Selected piece"
+
+msgid "Transizione"
+msgstr "Transition"
+
+msgid "Testo"
+msgstr "Text"
+
+msgid "Musica"
+msgstr "Music"
+
+msgid "Formato ed esportazione"
+msgstr "Format and export"
+
+msgid "Formato"
+msgstr "Format"
+
+msgid "come registrato"
+msgstr "as recorded"
+
+msgid "Verticale 9:16"
+msgstr "Vertical 9:16"
+
+msgid "Quadrato 1:1"
+msgstr "Square 1:1"
+
+msgid "feed social"
+msgstr "social feeds"
+
+msgid "Largo 16:9"
+msgstr "Wide 16:9"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "immagine intera"
+msgstr "whole picture"
+
+msgid "riempie"
+msgstr "fills"
+
+msgid "Posizione"
+msgstr "Position"
+
+msgid "a sinistra"
+msgstr "left"
+
+msgid "a destra"
+msgstr "right"
+
+msgid "al centro"
+msgstr "center"
+
+msgid "Mostra le zone coperte dalle app"
+msgstr "Show the areas covered by the apps"
+
+msgid "Qualità migliore"
+msgstr "Best quality"
+
+msgid "Esportazione rapida: il video resta identico quando si può."
+msgstr "Quick export: the video stays identical when possible."
+
+msgid "Il video va ricodificato: ci vuole di più. L'audio diventa una traccia sola."
+msgstr "The video has to be re-encoded: it takes longer. The audio becomes a single track."
+
+msgid "Pezzo {0} di {1}"
+msgstr "Piece {0} of {1}"
+
+msgid "Dura {0}, da {1} a {2} della clip"
+msgstr "Lasts {0}, from {1} to {2} of the clip"
+
+msgid "Prima"
+msgstr "Earlier"
+
+msgid "Sposta il pezzo prima"
+msgstr "Move the piece earlier"
+
+msgid "Dopo"
+msgstr "Later"
+
+msgid "Sposta il pezzo dopo"
+msgstr "Move the piece later"
+
+msgid "Elimina pezzo"
+msgstr "Delete piece"
+
+msgid "Tira i bordi del pezzo per accorciarlo, o trascinalo per cambiare l'ordine. La clip originale non cambia."
+msgstr "Pull the edges of the piece to shorten it, or drag it to change the order. The original clip doesn't change."
+
+msgid "Come entra “{}”"
+msgstr "How “{}” comes in"
+
+msgid "Taglio netto"
+msgstr "Hard cut"
+
+msgid "Dissolvenza"
+msgstr "Crossfade"
+
+msgid "Dal nero"
+msgstr "From black"
+
+msgid "Lampo bianco"
+msgstr "White flash"
+
+msgid "Scorri a sinistra"
+msgstr "Slide left"
+
+msgid "Scorri in alto"
+msgstr "Slide up"
+
+msgid "Uno dei due pezzi è corto: la transizione dura {}."
+msgstr "One of the two pieces is short: the transition lasts {}."
+
+msgid "I due pezzi staccano di netto."
+msgstr "The two pieces switch with a hard cut."
+
+msgid "I due pezzi si sovrappongono, quindi il video finale è più corto."
+msgstr "The two pieces overlap, so the final video is shorter."
+
+msgid "Contenuto"
+msgstr "Content"
+
+msgid "Testo, anche su più righe"
+msgstr "Text, also on several lines"
+
+msgid "Duplica"
+msgstr "Duplicate"
+
+msgid "Duplica il testo"
+msgstr "Duplicate the text"
+
+msgid "Rimuovi"
+msgstr "Remove"
+
+msgid "Rimuovi il testo"
+msgstr "Remove the text"
+
+msgid "Dimensione"
+msgstr "Size"
+
+msgid "Piccolo"
+msgstr "Small"
+
+msgid "Normale"
+msgstr "Normal"
+
+msgid "Grande"
+msgstr "Large"
+
+msgid "Colore"
+msgstr "Color"
+
+msgid "Colore {}"
+msgstr "Color {}"
+
+msgid "bianco"
+msgstr "white"
+
+msgid "giallo"
+msgstr "yellow"
+
+msgid "verde"
+msgstr "green"
+
+msgid "rosso"
+msgstr "red"
+
+msgid "azzurro"
+msgstr "light blue"
+
+msgid "viola"
+msgstr "purple"
+
+msgid "Stile"
+msgstr "Style"
+
+msgid "Semplice"
+msgstr "Plain"
+
+msgid "Bordo"
+msgstr "Outline"
+
+msgid "Riquadro"
+msgstr "Box"
+
+msgid "Movimento"
+msgstr "Motion"
+
+msgctxt "text motion"
+msgid "Nessuno"
+msgstr "None"
+
+msgctxt "text motion"
+msgid "Dissolvenza"
+msgstr "Fade"
+
+msgctxt "text motion"
+msgid "Sale"
+msgstr "Rise"
+
+msgid "Carattere"
+msgstr "Font"
+
+msgid "Trascina il testo sul video per spostarlo. Sulla linea del tempo scegli quando compare."
+msgstr "Drag the text on the video to move it. On the timeline, choose when it appears."
+
+msgid "Una canzone del tuo PC"
+msgstr "A song from your PC"
+
+msgid "Scegli un file MP3, M4A, WAV, FLAC o WMA. Ciak non contiene canzoni."
+msgstr "Choose an MP3, M4A, WAV, FLAC or WMA file. Ciak doesn't include songs."
+
+msgid "Scegli musica"
+msgstr "Choose music"
+
+msgid "Cambia canzone"
+msgstr "Change song"
+
+msgid "Volume musica"
+msgstr "Music volume"
+
+msgid "Parti da"
+msgstr "Start from"
+
+msgid "Entra piano"
+msgstr "Fade in"
+
+msgid "Esce piano"
+msgstr "Fade out"
+
+msgid "Ripeti se finisce"
+msgstr "Repeat if it ends"
+
+msgid "Abbassa quando la clip è forte"
+msgstr "Lower it when the clip is loud"
+
+msgid "Le piattaforme possono silenziare i video con musica protetta."
+msgstr "Platforms may mute videos with protected music."
+
+msgid "Togli la musica"
+msgstr "Remove the music"
+
+msgid "Inizio e fine del video"
+msgstr "Start and end of the video"
+
+msgid "Inizio dal nero"
+msgstr "Start from black"
+
+msgid "Fine in nero"
+msgstr "End in black"
+
+msgid "Dividi"
+msgstr "Split"
+
+msgid "Dividi il pezzo al cursore"
+msgstr "Split the piece at the cursor"
+
+msgid "Elimina"
+msgstr "Delete"
+
+msgid "Elimina quello che è scelto"
+msgstr "Delete what is selected"
+
+msgid "Aggiungi clip"
+msgstr "Add clip"
+
+msgid "Aggiungi testo"
+msgstr "Add text"
+
+msgctxt "undo"
+msgid "Annulla"
+msgstr "Undo"
+
+msgid "Annulla l'ultima modifica"
+msgstr "Undo the last change"
+
+msgctxt "redo"
+msgid "Ripeti"
+msgstr "Redo"
+
+msgid "Ripeti la modifica annullata"
+msgstr "Redo the undone change"
+
+msgid "Zoom della linea del tempo"
+msgstr "Timeline zoom"
+
+msgid "Pezzi video"
+msgstr "Video pieces"
+
+msgid "Testi"
+msgstr "Texts"
+
+msgid "Pezzo {}"
+msgstr "Piece {}"
+
+msgid "Inizio del pezzo {}"
+msgstr "Start of piece {}"
+
+msgid "Fine del pezzo {}"
+msgstr "End of piece {}"
+
+msgid "Testo {}"
+msgstr "Text {}"
+
+msgid "Musica {}"
+msgstr "Music {}"
+
+msgid "Transizione prima di {}"
+msgstr "Transition before {}"
+
+msgid "Aggiungi una clip alla fine"
+msgstr "Add a clip at the end"
+
+msgid "Aggiungi {}"
+msgstr "Add {}"
+
+msgid "Riattiva {}"
+msgstr "Unmute {}"
+
+msgid "Silenzia {}"
+msgstr "Mute {}"
+
+msgid "muto"
+msgstr "muted"
+
+msgid "I suoni di altri programmi non saranno nella clip"
+msgstr "Sounds from other programs won't be in the clip"
+
+msgid "Volumi al 100%"
+msgstr "Volumes to 100%"
+
+msgid "Riporta tutti i volumi al 100%"
+msgstr "Put all volumes back to 100%"
+
+msgid "Pausa"
+msgstr "Pause"
+
+msgid "Riproduci"
+msgstr "Play"
+
+msgid "Torna all'inizio"
+msgstr "Back to the start"
+
+msgid "Oltre il limite"
+msgstr "Over the limit"
+
+msgid "Limite Discord"
+msgstr "Discord limit"
+
+msgid "Riduci limite"
+msgstr "Lower the limit"
+
+msgid "Aumenta limite"
+msgstr "Raise the limit"
+
+msgid "Supera il limite di {}"
+msgstr "Over the limit by {}"
+
+msgid "Entro il limite di {} MB"
+msgstr "Within the limit of {} MB"
+
+msgid "Sveglio il servizio. Può volerci circa un minuto."
+msgstr "Waking up the service. It can take about a minute."
+
+msgid "Sveglio il servizio…"
+msgstr "Waking up the service…"
+
+msgid "È gratuito e si riposa quando non lo usa nessuno. Può volerci circa un minuto{}."
+msgstr "It's free and it rests when nobody is using it. It can take about a minute{}."
+
+msgid ","
+msgstr "."
+
+msgid "APPENA ARRIVATA"
+msgstr "JUST ARRIVED"
+
+msgid "Automatica"
+msgstr "Automatic"
+
+msgid "1 segnalibro"
+msgstr "1 bookmark"
+
+msgid "{} segnalibri"
+msgstr "{} bookmarks"
+
+msgid "Copia per Discord"
+msgstr "Copy for Discord"
+
+msgid "Apri {}"
+msgstr "Open {}"
+
+msgid "Gestisci la condivisione di {}"
+msgstr "Manage sharing of {}"
+
+msgid "Condividi {}"
+msgstr "Share {}"
+
+msgid "Togli dalle preferite"
+msgstr "Remove from favorites"
+
+msgid "Aggiungi alle preferite"
+msgstr "Add to favorites"
+
+msgid "Elimina {}"
+msgstr "Delete {}"
+
+msgid "Come ti vedranno gli amici"
+msgstr "How your friends will see you"
+
+msgid "Accedi per la parte social"
+msgstr "Sign in for the social part"
+
+msgid "Scegli come entrare per aggiungere amici, commentare e condividere le clip."
+msgstr "Choose how to sign in to add friends, comment and share clips."
+
+msgid "Continua con Discord"
+msgstr "Continue with Discord"
+
+msgid "Continua con Steam"
+msgstr "Continue with Steam"
+
+msgid "Si apre il browser per confermare: Ciak non vede la password."
+msgstr "Your browser opens to confirm: Ciak doesn't see your password."
+
+msgid "L'originale resta sul tuo PC. Online va solo una copia leggera delle clip che scegli tu, fino a 7 giorni."
+msgstr "The original stays on your PC. Only a light copy of the clips you choose goes online, for up to 7 days."
+
+msgid "Registrazione e libreria funzionano anche senza account."
+msgstr "Recording and library work without an account too."
+
+msgid ": appena è pronto si apre il browser"
+msgstr ": the browser opens as soon as it's ready"
+
+msgid "Completa l'accesso nel browser, poi torna qui: Ciak se ne accorge da solo."
+msgstr "Finish signing in in the browser, then come back here: Ciak notices by itself."
+
+msgid "Non vedi la pagina? Puoi riaprirla."
+msgstr "Can't see the page? You can open it again."
+
+msgid "Riapri il browser"
+msgstr "Open the browser again"
+
+msgid "Le clip sul PC e la registrazione funzionano come sempre."
+msgstr "The clips on your PC and recording work as always."
+
+msgid "Gli amici ti trovano con il nome utente esatto. Puoi cambiarli quando vuoi."
+msgstr "Friends find you by your exact username. You can change these whenever you want."
+
+msgid "Nome utente"
+msgstr "Username"
+
+msgid "Da 3 a 20 caratteri: lettere senza accenti, numeri e _"
+msgstr "3 to 20 characters: letters without accents, numbers and _"
+
+msgid "Nome visibile"
+msgstr "Display name"
+
+msgid "Come ti chiamano"
+msgstr "What they call you"
+
+msgid "Salvo…"
+msgstr "Saving…"
+
+msgid "Va bene così"
+msgstr "Looks good"
+
+msgid "Clip condivisa"
+msgstr "Shared clip"
+
+msgid "Condividi clip"
+msgstr "Share clip"
+
+msgid "Va online una copia leggera, fino a 720p e 20 MB. L'originale resta sul tuo PC."
+msgstr "A light copy goes online, up to 720p and 20 MB. The original stays on your PC."
+
+msgid "Online si possono mettere clip fino a 3 minuti. Taglia la parte che vuoi far vedere, salvala e condividi quella."
+msgstr "Clips up to 3 minutes can go online. Cut the part you want to show, save it and share that one."
+
+msgid "Apri nell'editor"
+msgstr "Open in the editor"
+
+msgid "Titolo"
+msgstr "Title"
+
+msgid "Dai un titolo alla clip"
+msgstr "Give the clip a title"
+
+msgid "Chi può vederla"
+msgstr "Who can see it"
+
+msgid "Solo amici confermati"
+msgstr "Confirmed friends only"
+
+msgid "Con link"
+msgstr "With link"
+
+msgid "Chiunque abbia il link"
+msgstr "Anyone with the link"
+
+msgid "Privata"
+msgstr "Private"
+
+msgid "Solo tu"
+msgstr "Only you"
+
+msgid "La può guardare chiunque abbia il link, dal browser e senza account. Compare anche nella sezione Social dei tuoi amici."
+msgstr "Anyone with the link can watch it, in the browser and without an account. It also appears in your friends' Social section."
+
+msgid "La vedi solo tu. Mi piace e commenti restano, e puoi riaprirla agli amici quando vuoi."
+msgstr "Only you can see it. Likes and comments stay, and you can open it to friends again whenever you want."
+
+msgid "Resta online fino a 7 giorni, meno se lo spazio gratuito finisce. Chi la salva può tenerla anche dopo."
+msgstr "It stays online for up to 7 days, less if the free space runs out. Whoever saves it can keep it after that too."
+
+msgid "Copia link"
+msgstr "Copy link"
+
+msgid "Condividi di nuovo"
+msgstr "Share again"
+
+msgid "Smetti di condividere"
+msgstr "Stop sharing"
+
+msgid "Un momento…"
+msgstr "One moment…"
+
+msgid "Salva modifiche"
+msgstr "Save changes"
+
+msgid "Condividi"
+msgstr "Share"
+
+msgid "In coda: parte dopo quella che sta caricando"
+msgstr "Queued: it starts after the one uploading now"
+
+msgid "Aspetto la fine del gioco per non rallentarlo"
+msgstr "Waiting for the game to end so as not to slow it down"
+
+msgid "Preparo la copia leggera: {}%"
+msgstr "Preparing the light copy: {}%"
+
+msgid "Carico: {}%"
+msgstr "Uploading: {}%"
+
+msgid "È online"
+msgstr "It's online"
+
+msgid "Condividi subito"
+msgstr "Share right away"
+
+msgid "Togli mi piace"
+msgstr "Unlike"
+
+msgid "Mi piace"
+msgstr "Like"
+
+msgid "Scaduta"
+msgstr "Expired"
+
+msgid "La copia online non c'è più"
+msgstr "The online copy is gone"
+
+msgid "Tu"
+msgstr "You"
+
+msgid "Commenti"
+msgstr "Comments"
+
+msgid "Salva sul PC {}"
+msgstr "Save {} to the PC"
+
+msgid "Gestisci"
+msgstr "Manage"
+
+msgid "Clip condivise"
+msgstr "Shared clips"
+
+msgid "Tutte"
+msgstr "All"
+
+msgid "Disponibili"
+msgstr "Available"
+
+msgid "Le mie"
+msgstr "Mine"
+
+msgid "Aggiorno…"
+msgstr "Refreshing…"
+
+msgid "Aggiorna"
+msgstr "Refresh"
+
+msgid "Amici, richieste ricevute: {}"
+msgstr "Friends, requests received: {}"
+
+msgid "Account"
+msgstr "Account"
+
+msgid "Ancora nessuna clip"
+msgstr "No clips yet"
+
+msgid "Aggiungi un amico, oppure condividi una clip dalla Libreria: compariranno qui."
+msgstr "Add a friend, or share a clip from the Library: they will appear here."
+
+msgid "Quando tu o un tuo amico condividete una clip, compare qui."
+msgstr "When you or a friend share a clip, it appears here."
+
+msgid "Aggiungi amici"
+msgstr "Add friends"
+
+msgid "Nessuna clip qui"
+msgstr "No clips here"
+
+msgid "Le copie online che potevi guardare sono scadute."
+msgstr "The online copies you could watch have expired."
+
+msgid "Non hai ancora condiviso clip. Puoi farlo dalla Libreria."
+msgstr "You haven't shared any clips yet. You can do it from the Library."
+
+msgid "Mostra tutte"
+msgstr "Show all"
+
+msgid "Carico…"
+msgstr "Loading…"
+
+msgid "Carica altre"
+msgstr "Load more"
+
+msgid "Torna a Social"
+msgstr "Back to Social"
+
+msgid "Il tuo nome utente: @{}"
+msgstr "Your username: @{}"
+
+msgid "Copia il tuo nome utente"
+msgstr "Copy your username"
+
+msgid "1 amico"
+msgstr "1 friend"
+
+msgid "{} amici"
+msgstr "{} friends"
+
+msgid "Aggiungi un amico con il suo nome utente esatto"
+msgstr "Add a friend by their exact username"
+
+msgid "Invio…"
+msgstr "Sending…"
+
+msgid "Invia richiesta"
+msgstr "Send request"
+
+msgid "Gli amici vedono le clip che condividi con «Amici»: accetta solo persone che conosci."
+msgstr "Friends see the clips you share with “Friends”: only accept people you know."
+
+msgid "Richieste ricevute"
+msgstr "Requests received"
+
+msgid "Accetta"
+msgstr "Accept"
+
+msgid "Accetta {}"
+msgstr "Accept {}"
+
+msgid "Rifiuta"
+msgstr "Decline"
+
+msgid "Rifiuta {}"
+msgstr "Decline {}"
+
+msgid "Blocca"
+msgstr "Block"
+
+msgid "Blocca {}"
+msgstr "Block {}"
+
+msgid "I tuoi amici"
+msgstr "Your friends"
+
+msgid "Rimuovi {}"
+msgstr "Remove {}"
+
+msgid "Nessun amico aggiunto"
+msgstr "No friends added"
+
+msgid "Chiedi a chi conosci il suo nome utente e invia una richiesta da qui sopra. Il tuo è @{}."
+msgstr "Ask people you know for their username and send a request from above. Yours is @{}."
+
+msgid "Richieste inviate"
+msgstr "Requests sent"
+
+msgid "Annulla la richiesta a {}"
+msgstr "Cancel the request to {}"
+
+msgid "Come ti vedono gli amici"
+msgstr "How your friends see you"
+
+msgid "Accessi collegati"
+msgstr "Linked sign-ins"
+
+msgid "Puoi entrare con Discord o con Steam. Almeno uno deve restare collegato."
+msgstr "You can sign in with Discord or Steam. At least one must stay linked."
+
+msgid "Collegato"
+msgstr "Linked"
+
+msgid "Non collegato"
+msgstr "Not linked"
+
+msgid "Scollega"
+msgstr "Unlink"
+
+msgid "Collega"
+msgstr "Link"
+
+msgid "Persone bloccate"
+msgstr "Blocked people"
+
+msgid "Non possono mandarti richieste né vedere le tue clip."
+msgstr "They can't send you requests or see your clips."
+
+msgid "Sblocca"
+msgstr "Unblock"
+
+msgid "Sblocca {}"
+msgstr "Unblock {}"
+
+msgid "Dati e accesso"
+msgstr "Data and sign-in"
+
+msgctxt "account"
+msgid "Esci"
+msgstr "Sign out"
+
+msgid "Chiude l'accesso su questo PC. Le clip restano nella Libreria."
+msgstr "Signs out on this PC. The clips stay in the Library."
+
+msgid "Altri dispositivi"
+msgstr "Other devices"
+
+msgid "Chiude l'accesso su tutti gli altri PC."
+msgstr "Signs out on all your other PCs."
+
+msgid "Chiudi tutti gli altri"
+msgstr "Sign out all others"
+
+msgid "I miei dati"
+msgstr "My data"
+
+msgid "Salva in un file tutto quello che il servizio sa di te."
+msgstr "Saves everything the service knows about you to a file."
+
+msgid "Scarica i miei dati"
+msgstr "Download my data"
+
+msgid "Elimina account"
+msgstr "Delete account"
+
+msgid "Cancella profilo, amici, commenti e copie online. Le clip sul PC restano."
+msgstr "Deletes profile, friends, comments and online copies. The clips on your PC stay."
+
+msgid "Apro la clip…"
+msgstr "Opening the clip…"
+
+msgid "Apri nel lettore del PC"
+msgstr "Open in the PC's player"
+
+msgid "Posizione nel video"
+msgstr "Position in the video"
+
+msgid "Elimina il commento di {}"
+msgstr "Delete {}'s comment"
+
+msgid "Ancora nessun commento."
+msgstr "No comments yet."
+
+msgid "Carica altri"
+msgstr "Load more"
+
+msgid "Scrivi un commento…"
+msgstr "Write a comment…"
+
+msgid "Invia"
+msgstr "Send"
+
+msgid "Le clip dei tuoi amici, qui"
+msgstr "Your friends' clips, here"
+
+msgid "Accedi con Discord o Steam per aggiungere amici, guardare le loro clip e condividere le tue. Non serve per registrare."
+msgstr "Sign in with Discord or Steam to add friends, watch their clips and share yours. It isn't needed to record."
+
+msgid "Accedi"
+msgstr "Sign in"
+
+msgid "Non riesco ad aprire Social"
+msgstr "Can't open Social"

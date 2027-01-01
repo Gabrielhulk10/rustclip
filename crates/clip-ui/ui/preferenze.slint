@@ -47,6 +47,8 @@ export global Preferenze {
     // Le clip che non si eliminano da sole superano già lo spazio massimo.
     in property <bool> protette-oltre: false;
     // Sistema e archivio
+    in property <[string]> lingue: ["Come Windows", "Italiano", "English"];
+    in-out property <int> lingua: 0;
     in-out property <bool> avvio: true;
     in-out property <bool> aggiornamenti: true;
     in property <string> versione: "0.1.0";
@@ -74,6 +76,7 @@ export global Preferenze {
     changed amici => { root.cambiate(); }
     changed volume-amici => { root.cambiate(); }
     changed tracce-separate => { root.cambiate(); }
+    changed lingua => { root.cambiate(); }
     changed avvio => { root.cambiate(); }
     changed aggiornamenti => { root.cambiate(); }
     changed notifica => { root.cambiate(); }
@@ -101,7 +104,7 @@ export global Preferenze {
 
 export global Formato {
     pure public function decimale(v: float) -> string {
-        return floor(round(v * 10) / 10) + "," + mod(round(v * 10), 10);
+        return floor(round(v * 10) / 10) + @tr(",") + mod(round(v * 10), 10);
     }
     pure public function mb(v: float) -> string {
         return v >= 1024 ? self.decimale(v / 1024) + " GB" : self.decimale(v) + " MB";
@@ -116,7 +119,7 @@ export global Formato {
         return self.due(floor(s / 60)) + ":" + self.due(floor(mod(s, 60)));
     }
     pure public function tempo-decimi(s: float) -> string {
-        return self.tempo(floor(s * 10 + 0.01) / 10) + "," + mod(floor(s * 10 + 0.01), 10);
+        return self.tempo(floor(s * 10 + 0.01) / 10) + @tr(",") + mod(floor(s * 10 + 0.01), 10);
     }
     pure public function durata(s: float) -> string {
         return s <= 60 ? s + " s" : mod(s, 60) == 0 ? s / 60 + " min" : floor(s / 60) + " min " + mod(s, 60) + " s";

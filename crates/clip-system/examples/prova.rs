@@ -40,6 +40,7 @@ mod windows_only {
             return Ok(());
         }
 
+        clip_lang::choose("");
         let (tx, rx) = mpsc::channel();
         let (keys_tx, tray_tx) = (tx.clone(), tx.clone());
 

@@ -1,7 +1,8 @@
-//! Italian number formats for the tray and the notifications.
+//! Number formats for the tray and the notifications.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use clip_core::{Ticks, TICKS_PER_SEC};
+use clip_lang::t;
 
 /// `00:42`, or `1:02:03` from one hour up.
 pub fn clock(t: Ticks) -> String {
@@ -22,7 +23,7 @@ pub fn size(bytes: u64) -> String {
     } else {
         format!("{mb:.1} MB")
     };
-    s.replace('.', ",")
+    s.replace('.', t(","))
 }
 
 #[cfg(test)]

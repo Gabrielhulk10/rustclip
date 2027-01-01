@@ -48,6 +48,7 @@ mod app {
         if is("--uninstall") {
             return uninstall();
         }
+        clip_lang::choose(&Settings::load(&paths::settings_file()).language);
         log::write(&format!("start, version {}", env!("CARGO_PKG_VERSION")));
         clip_engine::keep_com();
         let (open, updated) = (is("--open"), is("--updated"));
@@ -278,6 +279,10 @@ mod app {
         }
 
         fn apply(&mut self, settings: &Settings) {
+            clip_lang::choose(&settings.language);
+            if let (Some(tray), Some(status)) = (&self.tray, &self.status) {
+                tray.update(status);
+            }
             self.hotkeys.unbind_all();
             let tx = self.tx.clone();
             let on_press = Box::new(move |c| drop(tx.send(Message::Command(c))));

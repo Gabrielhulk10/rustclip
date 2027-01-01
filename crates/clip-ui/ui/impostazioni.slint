@@ -66,7 +66,7 @@ component RigaVoce inherits Riga {
             Cursore {
                 width: 170px;
                 attivo: root.accesa;
-                descrizione: "Volume: " + root.chi;
+                descrizione: @tr("Volume {}", root.chi);
                 valore <=> root.in-mano;
                 rilasciato => { root.volume = round(root.in-mano); }
             }
@@ -95,7 +95,7 @@ export component Impostazioni inherits Rectangle {
     property <int> in-ascolto: -1;
     property <[string]> risoluzioni: ["720p", "1080p", "1440p", "4K"];
     property <[int]> fotogrammi: [30, 60, 120];
-    property <[string]> nomi-tasti: ["Salva clip", "Copia l'ultima per Discord", "Registra", "Microfono", "Aggiungi segnalibro"];
+    property <[string]> nomi-tasti: [@tr("Salva clip"), @tr("Copia l'ultima per Discord"), @tr("Registra"), @tr("Microfono"), @tr("Aggiungi segnalibro")];
     property <[string]> tasti-iniziali: ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
 
     // Megabit al secondo di video e audio al massimo, su uno schermo 16:9. Stessi conti di Settings::rate in clip-shared.
@@ -138,7 +138,7 @@ export component Impostazioni inherits Rectangle {
                 return accept;
             }
             if (Preferenze.combinazione(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) == "") {
-                root.avvisa("Usa Ctrl o Alt con una lettera o un numero, oppure un tasto F");
+                root.avvisa(@tr("Usa Ctrl o Alt con una lettera o un numero, oppure un tasto F"));
                 return accept;
             }
             Preferenze.tasti[root.in-ascolto] = Preferenze.combinazione(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift);
@@ -162,14 +162,14 @@ export component Impostazioni inherits Rectangle {
                 padding-left: Tema.margine;
                 padding-right: Tema.margine;
                 spacing: 6px;
-                for nome[i] in ["Replay", "Video", "Audio", "Clip automatiche", "Scorciatoie", "Sistema e archivio"]: Filtro {
+                for nome[i] in [@tr("Replay"), @tr("Video"), @tr("Audio"), @tr("Clip automatiche"), @tr("Scorciatoie"), @tr("Sistema e archivio")]: Filtro {
                     testo: nome;
                     scelto: root.sezione == i;
                     premuto => { root.vai(i); }
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: "Le modifiche si applicano subito";
+                    text: @tr("Le modifiche si applicano subito");
                     color: Tema.tenue;
                     font-size: Tema.piccolo;
                     horizontal-alignment: right;
@@ -196,9 +196,9 @@ export component Impostazioni inherits Rectangle {
                 spacing: 14px;
                 alignment: start;
                 HorizontalLayout {
-                    Text { horizontal-stretch: 1; text: "Impostazioni"; color: Tema.testo; font-size: Tema.titolo; font-weight: 700; }
+                    Text { horizontal-stretch: 1; text: @tr("Impostazioni"); color: Tema.testo; font-size: Tema.titolo; font-weight: 700; }
                     Text {
-                        text: "Replay: " + Formato.durata(Preferenze.durata) + (Preferenze.posizione == 0 ? " su disco" : " in RAM") + "  ·  " + root.risoluzioni[Preferenze.risoluzione] + "  ·  " + root.fotogrammi[Preferenze.fps] + " fps";
+                        text: (Preferenze.posizione == 0 ? @tr("Replay: {} su disco", Formato.durata(Preferenze.durata)) : @tr("Replay: {} in RAM", Formato.durata(Preferenze.durata))) + "  ·  " + root.risoluzioni[Preferenze.risoluzione] + "  ·  " + root.fotogrammi[Preferenze.fps] + " fps";
                         color: Tema.tenue;
                         font-size: Tema.piccolo;
                         vertical-alignment: center;
@@ -206,8 +206,8 @@ export component Impostazioni inherits Rectangle {
                 }
 
                 replay := Pannello {
-                    titolo: "Replay";
-                    nota: "Da 15 s a 10 min";
+                    titolo: @tr("Replay");
+                    nota: @tr("Da 15 s a 10 min");
                     icona: @image-url("immagini/replay.svg");
                     Rectangle {
                         Rectangle { x: 1px; y: 0; width: parent.width - 2px; height: 1px; background: Tema.linea; }
@@ -220,12 +220,12 @@ export component Impostazioni inherits Rectangle {
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 2px;
-                                    Text { text: "Durata del replay"; color: Tema.testo; font-weight: 600; }
-                                    Text { text: "Quanto viene salvato quando premi " + Preferenze.tasti[0]; color: Tema.tenue; font-size: Tema.piccolo; }
+                                    Text { text: @tr("Durata del replay"); color: Tema.testo; font-weight: 600; }
+                                    Text { text: @tr("Quanto viene salvato quando premi {}", Preferenze.tasti[0]); color: Tema.tenue; font-size: Tema.piccolo; }
                                 }
                                 Text { text: Formato.durata(Preferenze.durata); color: Tema.accento; font-size: 18px; font-weight: 700; vertical-alignment: center; }
                             }
-                            Cursore { descrizione: "Durata del replay in secondi"; minimo: 15; massimo: 600; passo: 15; valore <=> Preferenze.durata; }
+                            Cursore { descrizione: @tr("Durata del replay in secondi"); minimo: 15; massimo: 600; passo: 15; valore <=> Preferenze.durata; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 for s in [15, 30, 60, 120, 300, 600]: Filtro {
@@ -239,9 +239,9 @@ export component Impostazioni inherits Rectangle {
                         }
                     }
                     Riga {
-                        nome: "Posizione del replay";
-                        nota: "Dove tenere gli ultimi secondi mentre giochi";
-                        Segmenti { descrizione: "Posizione del replay"; voci: ["Su disco", "In RAM"]; scelta <=> Preferenze.posizione; }
+                        nome: @tr("Posizione del replay");
+                        nota: @tr("Dove tenere gli ultimi secondi mentre giochi");
+                        Segmenti { descrizione: @tr("Posizione del replay"); voci: [@tr("Su disco"), @tr("In RAM")]; scelta <=> Preferenze.posizione; }
                     }
                     VerticalLayout {
                         padding: 16px;
@@ -259,9 +259,9 @@ export component Impostazioni inherits Rectangle {
                                 VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: root.troppa-ram ? @image-url("immagini/attenzione.svg") : @image-url("immagini/info.svg"); colorize: root.troppa-ram ? Tema.preferita : Tema.tenue; } }
                                 Text {
                                     horizontal-stretch: 1;
-                                    text: root.troppa-ram ? "Consumo elevato in RAM: valuta una durata minore o il replay su disco."
-                                        : Preferenze.posizione == 1 ? "Consumo stimato in RAM: nessuna scrittura continua su disco mentre giochi."
-                                        : "Spazio temporaneo su disco: scrittura media di circa " + Formato.decimale(root.al-secondo) + " MB/s.";
+                                    text: root.troppa-ram ? @tr("Consumo elevato in RAM: valuta una durata minore o il replay su disco.")
+                                        : Preferenze.posizione == 1 ? @tr("Consumo stimato in RAM: nessuna scrittura continua su disco mentre giochi.")
+                                        : @tr("Spazio temporaneo su disco: scrittura media di circa {} MB/s.", Formato.decimale(root.al-secondo));
                                     color: root.troppa-ram ? Tema.attenzione-titolo : Tema.tenue;
                                     font-size: Tema.piccolo;
                                     vertical-alignment: center;
@@ -274,51 +274,51 @@ export component Impostazioni inherits Rectangle {
                 }
 
                 video-qualita := Pannello {
-                    titolo: "Video e qualità";
-                    nota: "Fino a " + Formato.decimale(root.video) + " Mbps, di più su schermi larghi";
+                    titolo: @tr("Video e qualità");
+                    nota: @tr("Fino a {} Mbps, di più su schermi larghi", Formato.decimale(root.video));
                     icona: @image-url("immagini/video.svg");
                     Riga {
-                        nome: "Sorgente";
-                        nota: "Con la finestra del gioco non si registra nulla fuori dal gioco";
-                        Tendina { width: 270px; descrizione: "Sorgente"; voci: Preferenze.sorgenti; scelta <=> Preferenze.sorgente; }
+                        nome: @tr("Sorgente");
+                        nota: @tr("Con la finestra del gioco non si registra nulla fuori dal gioco");
+                        Tendina { width: 270px; descrizione: @tr("Sorgente"); voci: Preferenze.sorgenti; scelta <=> Preferenze.sorgente; }
                     }
                     Riga {
-                        nome: "Risoluzione";
-                        nota: "Dimensione video delle clip";
-                        Segmenti { descrizione: "Risoluzione"; voci: root.risoluzioni; scelta <=> Preferenze.risoluzione; }
+                        nome: @tr("Risoluzione");
+                        nota: @tr("Dimensione video delle clip");
+                        Segmenti { descrizione: @tr("Risoluzione"); voci: root.risoluzioni; scelta <=> Preferenze.risoluzione; }
                     }
                     Riga {
-                        nome: "Fotogrammi al secondo";
-                        nota: "60 fps bilancia fluidità e dimensione del file";
-                        Segmenti { descrizione: "Fotogrammi al secondo"; voci: ["30 fps", "60 fps", "120 fps"]; scelta <=> Preferenze.fps; }
+                        nome: @tr("Fotogrammi al secondo");
+                        nota: @tr("60 fps bilancia fluidità e dimensione del file");
+                        Segmenti { descrizione: @tr("Fotogrammi al secondo"); voci: ["30 fps", "60 fps", "120 fps"]; scelta <=> Preferenze.fps; }
                     }
                     Riga {
-                        nome: "Qualità";
-                        nota: "Più dettaglio nell'immagine, più spazio occupato";
-                        Segmenti { descrizione: "Qualità"; voci: ["Bassa", "Media", "Alta"]; scelta <=> Preferenze.qualita; }
+                        nome: @tr("Qualità");
+                        nota: @tr("Più dettaglio nell'immagine, più spazio occupato");
+                        Segmenti { descrizione: @tr("Qualità"); voci: [@tr("Bassa"), @tr("Media"), @tr("Alta")]; scelta <=> Preferenze.qualita; }
                     }
                     Riga {
-                        nome: "Limite dimensione per Discord";
-                        nota: "Peso massimo usato da Copia per Discord";
-                        CampoNumero { descrizione: "Limite per Discord in MB"; minimo: 5; unita: "MB"; valore <=> Preferenze.limite-discord; }
+                        nome: @tr("Limite dimensione per Discord");
+                        nota: @tr("Peso massimo usato da Copia per Discord");
+                        CampoNumero { descrizione: @tr("Limite per Discord in MB"); minimo: 5; unita: "MB"; valore <=> Preferenze.limite-discord; }
                     }
                 }
 
                 audio := Pannello {
-                    titolo: "Audio";
-                    nota: Preferenze.microfono && root.amici ? "Si sentono la tua voce e gli amici" : Preferenze.microfono ? "Si sente solo la tua voce" : root.amici ? "Si sentono solo gli amici" : "Nessuna voce";
+                    titolo: @tr("Audio");
+                    nota: Preferenze.microfono && root.amici ? @tr("Si sentono la tua voce e gli amici") : Preferenze.microfono ? @tr("Si sente solo la tua voce") : root.amici ? @tr("Si sentono solo gli amici") : @tr("Nessuna voce");
                     icona: @image-url("immagini/microfono.svg");
                     RigaVoce {
-                        chi: "La tua voce";
-                        nome: "La tua voce";
-                        nota: "Quello che dici al microfono";
+                        chi: @tr("La tua voce");
+                        nome: @tr("La tua voce");
+                        nota: @tr("Quello che dici al microfono");
                         accesa <=> Preferenze.microfono;
                         volume <=> Preferenze.volume-microfono;
                     }
                     RigaVoce {
-                        chi: "Amici su Discord";
-                        nome: "Amici su Discord";
-                        nota: "Le voci di chi è in chiamata con te";
+                        chi: @tr("Amici su Discord");
+                        nome: @tr("Amici su Discord");
+                        nota: @tr("Le voci di chi è in chiamata con te");
                         accesa <=> Preferenze.amici;
                         volume <=> Preferenze.volume-amici;
                     }
@@ -330,76 +330,76 @@ export component Impostazioni inherits Rectangle {
                             padding-right: 16px;
                             spacing: 7px;
                             VerticalLayout { alignment: center; Image { width: 13px; height: 13px; source: @image-url("immagini/info.svg"); colorize: Tema.preferita; } }
-                            Text { horizontal-stretch: 1; text: "Cambiare una voce o il suo volume fa ripartire il replay: i secondi non ancora salvati si perdono."; color: Tema.attenzione-titolo; font-size: Tema.piccolo; wrap: word-wrap; }
+                            Text { horizontal-stretch: 1; text: @tr("Cambiare una voce o il suo volume fa ripartire il replay: i secondi non ancora salvati si perdono."); color: Tema.attenzione-titolo; font-size: Tema.piccolo; wrap: word-wrap; }
                         }
                     }
                     Riga {
                         attiva: Preferenze.microfono;
-                        nome: "Dispositivo microfono";
-                        nota: "Ingresso audio usato per la voce";
-                        Tendina { width: 320px; attivo: Preferenze.microfono; descrizione: "Dispositivo microfono"; voci: Preferenze.dispositivi; scelta <=> Preferenze.dispositivo; }
+                        nome: @tr("Dispositivo microfono");
+                        nota: @tr("Ingresso audio usato per la voce");
+                        Tendina { width: 320px; attivo: Preferenze.microfono; descrizione: @tr("Dispositivo microfono"); voci: Preferenze.dispositivi; scelta <=> Preferenze.dispositivo; }
                     }
                     Riga {
                         attiva: Preferenze.microfono || root.amici;
-                        nome: "Tracce separate";
-                        nota: "Gioco e voci su tracce distinte nel file: nell'editor regoli ogni volume da solo";
-                        Interruttore { attivo: Preferenze.microfono || root.amici; descrizione: "Tracce separate"; acceso <=> Preferenze.tracce-separate; }
+                        nome: @tr("Tracce separate");
+                        nota: @tr("Gioco e voci su tracce distinte nel file: nell'editor regoli ogni volume da solo");
+                        Interruttore { attivo: Preferenze.microfono || root.amici; descrizione: @tr("Tracce separate"); acceso <=> Preferenze.tracce-separate; }
                     }
                 }
 
                 automatiche := Pannello {
-                    titolo: "Clip automatiche";
-                    nota: Preferenze.automatiche ? "Attive" : "Spente";
+                    titolo: @tr("Clip automatiche");
+                    nota: Preferenze.automatiche ? @tr("Attive") : @tr("Spente");
                     icona: @image-url("immagini/automatica.svg");
                     Riga {
-                        nome: "Clip automatiche";
-                        nota: "Salva una clip da sola quando succede qualcosa, con il replay acceso";
-                        Interruttore { descrizione: "Clip automatiche"; acceso <=> Preferenze.automatiche; }
+                        nome: @tr("Clip automatiche");
+                        nota: @tr("Salva una clip da sola quando succede qualcosa, con il replay acceso");
+                        Interruttore { descrizione: @tr("Clip automatiche"); acceso <=> Preferenze.automatiche; }
                     }
                     Riga {
                         attiva: Preferenze.automatiche;
-                        nome: "Uccisioni";
-                        nota: "Le tue uccisioni, da sole o di fila";
-                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Uccisioni"; acceso <=> Preferenze.uccisioni; }
+                        nome: @tr("Uccisioni");
+                        nota: @tr("Le tue uccisioni, da sole o di fila");
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: @tr("Uccisioni"); acceso <=> Preferenze.uccisioni; }
                     }
                     if Preferenze.automatiche && Preferenze.uccisioni: Riga {
-                        nome: "Uccisioni di fila";
-                        nota: "Quante ne servono perché nasca una clip";
-                        Segmenti { descrizione: "Uccisioni di fila"; voci: ["1", "2", "3", "4", "5"]; scelta <=> Preferenze.uccisioni-minime; }
+                        nome: @tr("Uccisioni di fila");
+                        nota: @tr("Quante ne servono perché nasca una clip");
+                        Segmenti { descrizione: @tr("Uccisioni di fila"); voci: ["1", "2", "3", "4", "5"]; scelta <=> Preferenze.uccisioni-minime; }
                     }
                     Riga {
                         attiva: Preferenze.automatiche;
-                        nome: "Vittorie";
-                        nota: "La fine di una partita vinta";
-                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Vittorie"; acceso <=> Preferenze.vittorie; }
+                        nome: @tr("Vittorie");
+                        nota: @tr("La fine di una partita vinta");
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: @tr("Vittorie"); acceso <=> Preferenze.vittorie; }
                     }
                     Riga {
                         attiva: Preferenze.automatiche;
-                        nome: "Gol";
-                        nota: "I tuoi gol in Rocket League";
-                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Gol"; acceso <=> Preferenze.gol; }
+                        nome: @tr("Gol");
+                        nota: @tr("I tuoi gol in Rocket League");
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: @tr("Gol"); acceso <=> Preferenze.gol; }
                     }
                     Riga {
                         attiva: Preferenze.automatiche;
-                        nome: "Momenti speciali";
-                        nota: "I più rari, come ace, furti e progressi";
-                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Momenti speciali"; acceso <=> Preferenze.speciali; }
+                        nome: @tr("Momenti speciali");
+                        nota: @tr("I più rari, come ace, furti e progressi");
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: @tr("Momenti speciali"); acceso <=> Preferenze.speciali; }
                     }
                     Riga {
                         attiva: Preferenze.automatiche;
-                        nome: "Morti";
-                        nota: "Anche quando a perdere sei tu";
-                        Interruttore { attivo: Preferenze.automatiche; descrizione: "Morti"; acceso <=> Preferenze.morti; }
+                        nome: @tr("Morti");
+                        nota: @tr("Anche quando a perdere sei tu");
+                        Interruttore { attivo: Preferenze.automatiche; descrizione: @tr("Morti"); acceso <=> Preferenze.morti; }
                     }
                     for g in Preferenze.giochi-automatici: Riga {
                         attiva: Preferenze.automatiche;
                         nome: g.nome;
-                        nota: !g.permesso ? "Nessuna modifica al gioco"
-                            : g.acceso ? "Ciak ha cambiato una sua impostazione: spegnendo torna com'era"
-                            : "Serve il tuo permesso: Ciak cambia una sua impostazione";
+                        nota: !g.permesso ? @tr("Nessuna modifica al gioco")
+                            : g.acceso ? @tr("Ciak ha cambiato una sua impostazione: spegnendo torna com'era")
+                            : @tr("Serve il tuo permesso: Ciak cambia una sua impostazione");
                         Interruttore {
                             attivo: Preferenze.automatiche;
-                            descrizione: "Clip automatiche in " + g.nome;
+                            descrizione: @tr("Clip automatiche in {}", g.nome);
                             acceso: g.acceso;
                             cambiato => { Preferenze.gioco-automatico(g.id, self.acceso); }
                         }
@@ -407,18 +407,18 @@ export component Impostazioni inherits Rectangle {
                 }
 
                 scorciatoie := Pannello {
-                    titolo: "Scorciatoie";
-                    nota: root.in-ascolto >= 0 ? "Esc per annullare" : "Premi una scorciatoia per cambiarla";
+                    titolo: @tr("Scorciatoie");
+                    nota: root.in-ascolto >= 0 ? @tr("Esc per annullare") : @tr("Premi una scorciatoia per cambiarla");
                     icona: @image-url("immagini/tastiera.svg");
-                    for spiega[i] in ["Salva gli ultimi secondi del replay", "Prepara l'ultima clip entro il limite impostato", "Avvia o ferma una registrazione manuale", "Attiva o silenzia il microfono mentre giochi", "Segna il momento nelle registrazioni lunghe"]: Riga {
+                    for spiega[i] in [@tr("Salva gli ultimi secondi del replay"), @tr("Prepara l'ultima clip entro il limite impostato"), @tr("Avvia o ferma una registrazione manuale"), @tr("Attiva o silenzia il microfono mentre giochi"), @tr("Segna il momento nelle registrazioni lunghe")]: Riga {
                         nome: root.nomi-tasti[i];
                         avviso: root.gia-usata(i) >= 0;
-                        nota: self.avviso ? "Stessi tasti di “" + root.nomi-tasti[root.gia-usata(i)] + "”: scegline altri" : spiega;
+                        nota: self.avviso ? @tr("Stessi tasti di “{}”: scegline altri", root.nomi-tasti[root.gia-usata(i)]) : spiega;
                         Tasto {
                             property <bool> aspetta: root.in-ascolto == i;
                             width: 140px;
-                            descrizione: "Scorciatoia " + root.nomi-tasti[i] + ": " + Preferenze.tasti[i];
-                            testo: self.aspetta ? "Premi i tasti..." : Preferenze.tasti[i];
+                            descrizione: @tr("Scorciatoia {}", root.nomi-tasti[i]) + ": " + Preferenze.tasti[i];
+                            testo: self.aspetta ? @tr("Premi i tasti...") : Preferenze.tasti[i];
                             peso: 700;
                             fondo: self.aspetta ? Tema.accento-fondo : Tema.controllo;
                             fondo-sopra: self.aspetta ? Tema.accento-fondo : Tema.controllo-sopra;
@@ -441,7 +441,7 @@ export component Impostazioni inherits Rectangle {
                         padding-right: 16px;
                         alignment: end;
                         Tasto {
-                            testo: "Ripristina predefiniti";
+                            testo: @tr("Ripristina predefiniti");
                             premuto => {
                                 Preferenze.tasti = ["Alt+C", "Alt+D", "Alt+V", "Alt+M", "Alt+B"];
                                 Preferenze.cambiate();
@@ -452,59 +452,65 @@ export component Impostazioni inherits Rectangle {
                 }
 
                 sistema := Pannello {
-                    titolo: "Sistema e archivio";
-                    nota: Formato.decimale(Preferenze.spazio-usato) + " / " + Preferenze.spazio-massimo + " GB usati";
+                    titolo: @tr("Sistema e archivio");
+                    nota: @tr("{0} / {1} GB usati", Formato.decimale(Preferenze.spazio-usato), Preferenze.spazio-massimo);
                     icona: @image-url("immagini/cartella.svg");
                     Riga {
-                        nome: "Avvio con Windows";
-                        nota: "Apri l'icona vicino all'orologio all'accesso";
-                        Interruttore { descrizione: "Avvio con Windows"; acceso <=> Preferenze.avvio; }
+                        nome: @tr("Lingua");
+                        // La parola inglese c'è sempre: chi cerca questa riga può non capire la lingua di adesso.
+                        nota: @tr("Language. Cambia subito, anche nelle notifiche");
+                        Tendina { width: 200px; descrizione: @tr("Lingua"); voci: Preferenze.lingue; scelta <=> Preferenze.lingua; }
                     }
                     Riga {
-                        nome: "Aggiornamenti automatici";
-                        nota: "Hai la versione " + Preferenze.versione + ". Quelle nuove si installano da sole quando non stai giocando";
-                        Interruttore { descrizione: "Aggiornamenti automatici"; acceso <=> Preferenze.aggiornamenti; }
+                        nome: @tr("Avvio con Windows");
+                        nota: @tr("Apri l'icona vicino all'orologio all'accesso");
+                        Interruttore { descrizione: @tr("Avvio con Windows"); acceso <=> Preferenze.avvio; }
                     }
                     Riga {
-                        nome: "Notifica";
-                        nota: "Mostra un avviso quando una clip viene salvata";
-                        Interruttore { descrizione: "Notifica"; acceso <=> Preferenze.notifica; }
+                        nome: @tr("Aggiornamenti automatici");
+                        nota: @tr("Hai la versione {}. Quelle nuove si installano da sole quando non stai giocando", Preferenze.versione);
+                        Interruttore { descrizione: @tr("Aggiornamenti automatici"); acceso <=> Preferenze.aggiornamenti; }
                     }
                     Riga {
-                        nome: "Suono";
-                        nota: "Un breve segnale di conferma al salvataggio";
-                        Interruttore { descrizione: "Suono"; acceso <=> Preferenze.suono; }
+                        nome: @tr("Notifica");
+                        nota: @tr("Mostra un avviso quando una clip viene salvata");
+                        Interruttore { descrizione: @tr("Notifica"); acceso <=> Preferenze.notifica; }
                     }
                     Riga {
-                        nome: "Cartella";
+                        nome: @tr("Suono");
+                        nota: @tr("Un breve segnale di conferma al salvataggio");
+                        Interruttore { descrizione: @tr("Suono"); acceso <=> Preferenze.suono; }
+                    }
+                    Riga {
+                        nome: @tr("Cartella");
                         nota: Preferenze.cartella;
-                        TastoSecondario { testo: "Cambia"; icona: @image-url("immagini/cartella.svg"); lato-icona: 13px; premuto => { Preferenze.scegli-cartella(); } }
+                        TastoSecondario { testo: @tr("Cambia"); icona: @image-url("immagini/cartella.svg"); lato-icona: 13px; premuto => { Preferenze.scegli-cartella(); } }
                     }
                     Riga {
-                        nome: "Spazio massimo";
-                        nota: "Limite totale per le clip su disco";
-                        CampoNumero { descrizione: "Spazio massimo in GB"; minimo: 15; unita: "GB"; valore <=> Preferenze.spazio-massimo; }
+                        nome: @tr("Spazio massimo");
+                        nota: @tr("Limite totale per le clip su disco");
+                        CampoNumero { descrizione: @tr("Spazio massimo in GB"); minimo: 15; unita: "GB"; valore <=> Preferenze.spazio-massimo; }
                     }
                     Riga {
-                        nome: "Elimina da sole le clip automatiche più vecchie";
-                        nota: !Preferenze.elimina-vecchie ? "Spento: nessuna clip viene eliminata da sola, anche oltre lo spazio massimo."
-                            : "Quando le clip superano " + Preferenze.spazio-massimo + " GB, Ciak elimina per sempre le clip automatiche più vecchie: non vanno nel Cestino. Non tocca mai le preferite, le clip salvate da te, le registrazioni lunghe e le clip dell'ultimo giorno. Per tenere una clip, mettila tra le preferite.";
-                        Interruttore { descrizione: "Elimina da sole le clip automatiche più vecchie"; acceso <=> Preferenze.elimina-vecchie; }
+                        nome: @tr("Elimina da sole le clip automatiche più vecchie");
+                        nota: !Preferenze.elimina-vecchie ? @tr("Spento: nessuna clip viene eliminata da sola, anche oltre lo spazio massimo.")
+                            : @tr("Quando le clip superano {} GB, Ciak elimina per sempre le clip automatiche più vecchie: non vanno nel Cestino. Non tocca mai le preferite, le clip salvate da te, le registrazioni lunghe e le clip dell'ultimo giorno. Per tenere una clip, mettila tra le preferite.", Preferenze.spazio-massimo);
+                        Interruttore { descrizione: @tr("Elimina da sole le clip automatiche più vecchie"); acceso <=> Preferenze.elimina-vecchie; }
                     }
                     VerticalLayout {
                         padding: 16px;
                         padding-top: 4px;
                         spacing: 8px;
                         if Preferenze.elimina-vecchie && Preferenze.protette-oltre: Text {
-                            text: "Le clip che Ciak non tocca superano da sole lo spazio massimo: eliminane qualcuna tu, oppure aumenta il limite.";
+                            text: @tr("Le clip che Ciak non tocca superano da sole lo spazio massimo: eliminane qualcuna tu, oppure aumenta il limite.");
                             color: Tema.preferita;
                             font-size: Tema.piccolo;
                             wrap: word-wrap;
                         }
                         Barra { parte: Preferenze.spazio-parte; tinta: Preferenze.spazio-scarso ? Tema.preferita : Tema.accento; }
                         HorizontalLayout {
-                            Text { horizontal-stretch: 1; text: "Occupati " + Formato.decimale(Preferenze.spazio-usato) + " GB su " + Preferenze.spazio-massimo + " GB"; color: Tema.tenue; font-size: Tema.piccolo; }
-                            Text { text: Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato)) + " GB liberi"; color: Preferenze.spazio-scarso ? Tema.preferita : Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
+                            Text { horizontal-stretch: 1; text: @tr("Occupati {0} GB su {1} GB", Formato.decimale(Preferenze.spazio-usato), Preferenze.spazio-massimo); color: Tema.tenue; font-size: Tema.piccolo; }
+                            Text { text: @tr("{} GB liberi", Formato.decimale(max(0, Preferenze.spazio-massimo - Preferenze.spazio-usato))); color: Preferenze.spazio-scarso ? Tema.preferita : Tema.tenue; font-size: Tema.piccolo; font-weight: 600; }
                         }
                     }
                 }

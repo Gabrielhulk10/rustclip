@@ -8,6 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use clip_core::Error;
+use clip_lang::t;
 use clip_shared::{EditJob, ExportJob, ExportProgress};
 use serde::Deserialize;
 
@@ -27,6 +28,7 @@ fn send(message: &ExportProgress) {
 }
 
 fn main() -> ExitCode {
+    clip_lang::choose(&clip_shared::Settings::load(&clip_shared::paths::settings_file()).language);
     let mut line = String::new();
     let job = io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string());
     let job = job.and_then(|_| serde_json::from_str::<Job>(&line).map_err(|e| e.to_string()));
@@ -34,7 +36,7 @@ fn main() -> ExitCode {
         Ok(job) => job,
         Err(e) => {
             eprintln!("bad job: {e}");
-            send(&ExportProgress::Failed { reason: "Esportazione non riuscita: richiesta non valida.".into() });
+            send(&ExportProgress::Failed { reason: t("Esportazione non riuscita: richiesta non valida.").into() });
             return ExitCode::FAILURE;
         }
     };
@@ -88,17 +90,17 @@ fn watch(steps: Arc<AtomicU64>) {
 
 fn reason(e: &Error) -> &'static str {
     match e {
-        Error::Io(_) => "Non riesco a leggere o scrivere il file. Controlla che ci sia spazio sul disco.",
+        Error::Io(_) => t("Non riesco a leggere o scrivere il file. Controlla che ci sia spazio sul disco."),
         Error::Unsupported(m) if m.contains("music") => {
-            "Non riesco ad aprire la musica. Prova con un file MP3, M4A o WAV."
+            t("Non riesco ad aprire la musica. Prova con un file MP3, M4A o WAV.")
         }
         Error::Unsupported(m) if m.contains("too long") => {
-            "La clip è troppo lunga per questa dimensione. Accorciala o scegli un limite più alto."
+            t("La clip è troppo lunga per questa dimensione. Accorciala o scegli un limite più alto.")
         }
-        Error::Unsupported(m) if m.contains("too short") => "La parte scelta è troppo corta.",
-        Error::Unsupported(_) => "Questo PC non riesce a convertire la clip.",
-        Error::DeviceLost(_) => "La scheda video ha smesso di rispondere. Riprova.",
-        _ => "Esportazione non riuscita. La clip originale è intatta.",
+        Error::Unsupported(m) if m.contains("too short") => t("La parte scelta è troppo corta."),
+        Error::Unsupported(_) => t("Questo PC non riesce a convertire la clip."),
+        Error::DeviceLost(_) => t("La scheda video ha smesso di rispondere. Riprova."),
+        _ => t("Esportazione non riuscita. La clip originale è intatta."),
     }
 }
 

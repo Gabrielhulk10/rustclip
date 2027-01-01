@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use clip_core::Ticks;
+use clip_lang::{say, t};
 
 use crate::{Highlight, Options, AFTER, BEFORE};
 
@@ -76,21 +77,21 @@ impl Burst {
         let main = match (&self.special, self.kills, self.goals) {
             (Some(name), ..) => Some(name.clone()),
             (None, n, _) if enough => Some(match n {
-                1 => "Uccisione".into(),
-                2 => "Doppia uccisione".into(),
-                3 => "Tripla uccisione".into(),
-                4 => "Quadrupla uccisione".into(),
-                n => format!("{n} uccisioni"),
+                1 => t("Uccisione").into(),
+                2 => t("Doppia uccisione").into(),
+                3 => t("Tripla uccisione").into(),
+                4 => t("Quadrupla uccisione").into(),
+                n => say!("{n} uccisioni", n),
             }),
-            (None, _, 1) => Some("Gol".into()),
-            (None, _, n) if n > 1 => Some(format!("{n} gol")),
+            (None, _, 1) => Some(t("Gol").into()),
+            (None, _, n) if n > 1 => Some(say!("{n} gol", n)),
             _ => None,
         };
         match (main, self.win) {
-            (Some(main), true) => Some(format!("{main} e vittoria")),
-            (None, true) => Some("Vittoria".into()),
+            (Some(main), true) => Some(say!("{main} e vittoria", main)),
+            (None, true) => Some(t("Vittoria").into()),
             (Some(main), false) => Some(main),
-            (None, false) => self.death.then(|| "Morte".into()),
+            (None, false) => self.death.then(|| t("Morte").into()),
         }
     }
 }
