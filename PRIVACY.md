@@ -26,6 +26,11 @@ When you share a clip, the app uploads a smaller copy of it, with its title, gam
 it can include your microphone and the voices of the people you were talking to: ask them before you share. You choose whether
 your friends can see it, or anybody who has the link.
 
+If somebody reports a clip or a comment, whoever runs the service can look at it, also when it is shared only with friends, and
+can take it down. A report keeps what was reported, the reason, the note and the date, and the account that sent it, if there is
+one: the page of a clip shared with a link can also be reported without an account. Whoever looks at the reports in the app does
+not see who sent them, and neither does the person who was reported.
+
 The service uses IP addresses to limit the number of requests. It keeps them in memory only, and does not write them to its
 database or its log.
 
@@ -33,7 +38,7 @@ database or its log.
 
 - The online copy of a clip: 7 days. Title, picture, likes and comments stay until you delete the clip or the account.
 - Sign-ins: until 30 days without use, 180 days at most.
-- Reports: one year after they are closed.
+- Reports: one year after they are closed. They are closed by a decision, or when what was reported is no longer there.
 - Everything else: until you delete it or your account.
 
 In the app you can download your data and delete your account. Deleting it removes your profile, friends, clips, likes and

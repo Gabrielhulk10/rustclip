@@ -29,6 +29,11 @@ pub async fn clean(app: &App) -> Result<()> {
         "DELETE FROM copies WHERE status <> 'ready' AND created_at < now() - interval '1 hour'",
         "DELETE FROM clips WHERE NOT shown AND created_at < now() - interval '1 day'",
         "DELETE FROM daily WHERE day < current_date - 1",
+        // What was reported is gone: nothing is left to decide.
+        "UPDATE reports r SET resolved_at = now() WHERE resolved_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM clips WHERE id = r.target)
+           AND NOT EXISTS (SELECT 1 FROM comments WHERE id = r.target)
+           AND NOT EXISTS (SELECT 1 FROM users WHERE id = r.target)",
         "DELETE FROM reports WHERE resolved_at < now() - interval '1 year'",
     ] {
         sqlx::query(sql).execute(&app.db).await?;

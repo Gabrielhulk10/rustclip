@@ -252,11 +252,20 @@ impl Views {
 /// A link to the video, valid for an hour. Without an account `who` is an address, and
 /// all of them share one daily allowance.
 pub async fn link(app: &App, who: Who, clip: Uuid) -> Result<String> {
-    let (viewer, name, max) = match who {
-        Who::User(id) => (Some(id), id.to_string(), app.config.limits.user_views),
-        Who::Ip(_) => (None, "link".to_owned(), app.config.limits.link_views),
+    let viewer = match who {
+        Who::User(id) => Some(id),
+        Who::Ip(_) => None,
     };
     clips::find(app, viewer, clip).await?;
+    link_unchecked(app, who, clip).await
+}
+
+/// Like [`link`], for who was already found to be allowed to see the clip.
+pub async fn link_unchecked(app: &App, who: Who, clip: Uuid) -> Result<String> {
+    let (name, max) = match who {
+        Who::User(id) => (id.to_string(), app.config.limits.user_views),
+        Who::Ip(_) => ("link".to_owned(), app.config.limits.link_views),
+    };
     let (copy, key): (Uuid, String) = sqlx::query_as(
         "SELECT id, object_key FROM copies WHERE clip_id = $1 AND status = 'ready' AND expires_at > now()",
     )

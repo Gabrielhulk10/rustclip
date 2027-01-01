@@ -8,12 +8,12 @@ import { Montaggio, Pezzo, Scritta, Brano, SchermataMontaggio } from "montaggio.
 import { Impostazioni } from "impostazioni.slint";
 import { Esempi } from "esempi.slint";
 import { Anteprima, Segnalibro } from "anteprima.slint";
-import { Social, ClipOnline, Persona, Commento, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso } from "sociale.slint";
+import { Social, ClipOnline, Persona, Commento, Segnalata, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso } from "sociale.slint";
 import { SchermataSocial } from "social.slint";
-import { Accesso, Condividi, Caricamenti } from "social-finestre.slint";
+import { Accesso, Condividi, Segnala, Caricamenti } from "social-finestre.slint";
 
 export { Tema, Clip, Taglio, Volumi, Esempi, Preferenze, GiocoAutomatico, Anteprima, Segnalibro, Montaggio, Pezzo, Scritta, Brano }
-export { Social, ClipOnline, Persona, Commento, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso }
+export { Social, ClipOnline, Persona, Commento, Segnalata, Caricamento, FaseCaricamento, StatoSocial, PaginaSocial, FaseAccesso }
 
 enum Vista { libreria, editor, montaggio, social, impostazioni }
 
@@ -338,6 +338,7 @@ export component Finestra inherits Window {
         triggered => { Social.attesa += 1; }
     }
     if Social.condividi: Condividi { }
+    if Social.segnala: Segnala { }
     if Social.accesso != FaseAccesso.chiuso: Accesso { }
 
     // Domanda: copre la finestra finché non c'è una risposta

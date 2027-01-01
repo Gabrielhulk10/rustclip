@@ -10,7 +10,7 @@ use crate::auth::session::{Me, Recent};
 use crate::error::{Error, Result};
 use crate::rate::{self, Who};
 use crate::web::Body;
-use crate::{App, text};
+use crate::{App, moderation, text};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Account {
@@ -23,6 +23,11 @@ pub struct Account {
     clips: i64,
     #[sqlx(skip)]
     max_clips: i64,
+    /// Sees the reports, and how many things wait for a decision.
+    #[sqlx(skip)]
+    moderator: bool,
+    #[sqlx(skip)]
+    open_reports: usize,
 }
 
 async fn load(app: &App, me: Uuid) -> Result<Account> {
@@ -36,6 +41,10 @@ async fn load(app: &App, me: Uuid) -> Result<Account> {
     .fetch_one(&app.db)
     .await?;
     account.max_clips = app.config.limits.user_clips;
+    account.moderator = app.config.moderators.contains(&me);
+    if account.moderator {
+        account.open_reports = moderation::open(app).await?.len();
+    }
     Ok(account)
 }
 

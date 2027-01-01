@@ -1,5 +1,5 @@
-//! Moderation, only from the server's own command line. With no administration page
-//! there is no administrator password to steal.
+//! Moderation from the server's own command line. The everyday part is also in the app, for
+//! the accounts in MODERATORS: see `moderation`. Closing accounts is possible only here.
 
 use sqlx::PgPool;
 use uuid::Uuid;

@@ -66,6 +66,7 @@ Nessun sistema è impossibile da violare. Questo è costruito perché sia diffic
 | Amico con il PC infetto | Dimensione e impronta devono coincidere, e il file deve avere la struttura di una nostra clip |
 | Amicizia finita o blocco | I biglietti già dati non aprono altri download |
 | SQL injection | Query fisse. Il server usa un ruolo che può solo leggere e scrivere righe, e si rifiuta di partire con uno più potente |
+| Sessione rubata a chi legge le segnalazioni | Si può vedere e togliere solo ciò che qualcuno ha segnalato. Sospendere persone si fa solo dal database |
 | Abusi | Limiti di richieste, di clip, di download insieme e di velocità di invio |
 
 **Limiti da conoscere**
@@ -76,7 +77,7 @@ Nessun sistema è impossibile da violare. Questo è costruito perché sia diffic
 - Chi ha visto una clip può tenerne una copia.
 - Il database gratuito si raggiunge da internet: lo proteggono password lunga e connessione cifrata e verificata, che il server pretende.
 - La libreria iroh è grande (oltre 400 pacchetti). `cargo audit` non segnala falle, solo un pacchetto non più mantenuto (`chrono`).
-- Prima di aprirlo a molte persone servono una verifica fatta da qualcuno che non ha scritto il codice, una privacy policy e un contatto per le segnalazioni.
+- Prima di aprirlo a molte persone servono una verifica fatta da qualcuno che non ha scritto il codice, una privacy policy e qualcuno che legga le segnalazioni.
 
 ## Metterlo online
 
@@ -87,7 +88,9 @@ Nessun sistema è impossibile da violare. Questo è costruito perché sia diffic
 5. **`PROXIES`** dice quanti passaggi di Render stanno davanti al server. Si parte da 3. Per misurarlo apri `/health` da un browser e leggi nel log la riga `x-forwarded-for entries=N`: N è il valore giusto. Se è sbagliato, i limiti per indirizzo contano male.
 6. Scrivi l'indirizzo del servizio in `clip_online::SERVER`. Per provare l'accesso su Windows: `cargo run -p clip-online --example prova_accesso`.
 
-Moderazione, da un PC fidato con `DATABASE_URL`: `clip-server admin reports`.
+7. **Segnalazioni:** in `MODERATORS` scrivi l'identificativo dell'account di chi le legge, o più di uno separati da virgole. È il campo `id` di `account` nel file che l'app salva con «Scarica i miei dati». Quell'account vede «Segnalazioni» nella parte social dell'app: può guardare ciò che è stato segnalato, lasciarlo o toglierlo. Se la variabile manca, nessuno le vede nell'app.
+
+Da un PC fidato con `DATABASE_URL` si può anche sospendere una persona: `clip-server admin` elenca i comandi.
 
 ## Prove
 

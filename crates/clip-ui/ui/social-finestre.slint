@@ -247,6 +247,87 @@ export component Condividi inherits Dialogo {
     }
 }
 
+component Motivo inherits Rectangle {
+    in property <string> testo;
+    in property <int> valore;
+    property <bool> scelto: Social.motivo == root.valore;
+    height: 34px;
+    border-radius: Tema.raggio;
+    border-width: tasti.has-focus ? 2px : 1px;
+    border-color: tasti.has-focus ? Tema.fuoco : root.scelto ? Tema.accento : tocco.has-hover ? Tema.linea-forte : Tema.linea;
+    background: root.scelto ? Tema.accento-fondo : Tema.scheda;
+    accessible-role: radio-button;
+    accessible-label: root.testo;
+    accessible-checkable: true;
+    accessible-checked: root.scelto;
+    accessible-action-default => { Social.motivo = root.valore; }
+    tasti := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                Social.motivo = root.valore;
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: root.scelto ? 4px : 1px;
+                border-color: root.scelto ? Tema.accento : Tema.linea-forte;
+            }
+        }
+        Text { horizontal-stretch: 1; text: root.testo; color: Tema.testo; vertical-alignment: center; overflow: elide; }
+    }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { Social.motivo = root.valore; } }
+}
+
+// Dire a chi gestisce il servizio che una clip o un commento non vanno bene.
+export component Segnala inherits Dialogo {
+    titolo: Social.segnala-commento ? @tr("Segnala commento") : @tr("Segnala clip");
+    chiudi => { Social.segnala = false; }
+
+    Text { text: Social.segnala-cosa; color: Tema.testo-gioco; font-weight: 600; overflow: elide; }
+    VerticalLayout {
+        spacing: 6px;
+        Text { text: @tr("Cosa non va?"); color: Tema.testo; font-size: Tema.piccolo; font-weight: 700; }
+        Motivo { valore: 0; testo: @tr("Contenuto illegale"); }
+        Motivo { valore: 1; testo: @tr("Mette in pericolo un minore"); }
+        Motivo { valore: 2; testo: @tr("Insulti, minacce o molestie"); }
+        Motivo { valore: 3; testo: @tr("Usa materiale di altri senza permesso"); }
+        Motivo { valore: 4; testo: @tr("Spam o truffa"); }
+        Motivo { valore: 5; testo: @tr("Altro"); }
+    }
+    Campo { testo <=> Social.nota; suggerimento: @tr("Vuoi aggiungere qualcosa? (facoltativo)"); massimo: 500; invio => { Social.invia-segnalazione(); } }
+    Text {
+        text: @tr("La legge chi gestisce Ciak, che può guardare il contenuto e toglierlo. A chi l'ha pubblicato non diciamo chi l'ha segnalato.");
+        color: Tema.tenue;
+        font-size: Tema.piccolo;
+        wrap: word-wrap;
+    }
+    if Social.sveglio: Risveglio { attesa: Social.attesa; }
+    if Social.segnala-errore != "": Avvertenza { grave: true; testo: Social.segnala-errore; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        TastoSecondario { height: Tema.alto-grande; testo: @tr("Annulla"); premuto => { Social.segnala = false; } }
+        TastoPrimario {
+            height: Tema.alto-grande;
+            attivo: Social.motivo >= 0 && !Social.segnala-occupato;
+            testo: Social.segnala-occupato ? @tr("Invio…") : @tr("Invia segnalazione");
+            premuto => { Social.invia-segnalazione(); }
+        }
+    }
+}
+
 component Riga-caricamento inherits Rectangle {
     in property <Caricamento> dati;
     property <bool> finito: root.dati.fase == FaseCaricamento.fatto || root.dati.fase == FaseCaricamento.fallito;

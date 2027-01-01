@@ -9,6 +9,7 @@ pub mod copies;
 pub mod db;
 pub mod error;
 pub mod jobs;
+pub mod moderation;
 pub mod mp4;
 pub mod page;
 pub mod rate;

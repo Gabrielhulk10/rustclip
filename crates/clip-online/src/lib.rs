@@ -14,7 +14,8 @@ mod sign_in;
 pub mod upload;
 
 pub use api::{
-    Account, Blocked, Clip, Comment, Edit, Friend, NewClip, Owner, Page, Profile, Reason, Registered, Target, Ticket, Visibility,
+    Account, Blocked, Clip, Comment, Edit, Friend, NewClip, Owner, Page, Profile, Reason, Registered, Report, Reported,
+    Target, Ticket, Visibility,
 };
 pub use cache::Cache;
 pub use copy::Progress as Watching;

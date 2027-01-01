@@ -330,6 +330,10 @@ pub async fn picture(app: &App, viewer: Option<Uuid>, id: Uuid) -> Result<Respon
         .bind(id)
         .fetch_one(&app.db)
         .await?;
+    jpeg(picture)
+}
+
+pub fn jpeg(picture: Option<Vec<u8>>) -> Result<Response> {
     let picture = picture.ok_or(Error::NotFound)?;
     // Whoever asks keeps it: the free plan has little traffic.
     let headers = [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")];

@@ -13,7 +13,7 @@ use axum::routing::{delete, get, post, put};
 use tower::limit::GlobalConcurrencyLimitLayer;
 
 use crate::error::{Error, Result};
-use crate::{App, account, auth, clips, copies, page, reports, share, social};
+use crate::{App, account, auth, clips, copies, moderation, page, reports, share, social};
 
 #[derive(FromRequest)]
 #[from_request(via(axum::Json), rejection(Error))]
@@ -115,6 +115,7 @@ pub fn router(app: App) -> Router {
         .route("/c/{id}", get(page::clip))
         .route("/c/{id}/video", get(page::video))
         .route("/c/{id}/thumbnail", get(page::thumbnail))
+        .route("/c/{id}/report", get(page::report).post(page::send_report))
         // Originals from PC to PC
         .route("/v1/clips/{id}/pc", put(share::offer).delete(share::withdraw))
         .route("/v1/clips/{id}/ticket", post(share::ticket))
@@ -125,6 +126,10 @@ pub fn router(app: App) -> Router {
         .route("/v1/clips/{id}/comments", get(clips::comments).post(clips::comment))
         .route("/v1/comments/{id}", delete(clips::delete_comment))
         .route("/v1/reports", post(reports::create))
+        // Only for the accounts in MODERATORS
+        .route("/v1/moderation/reports", get(moderation::list).post(moderation::judge))
+        .route("/v1/moderation/clips/{id}/thumbnail", get(moderation::thumbnail))
+        .route("/v1/moderation/clips/{id}/watch", get(moderation::watch))
         .fallback(|| async { Error::NotFound })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
