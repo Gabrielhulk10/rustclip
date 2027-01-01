@@ -1,8 +1,12 @@
-//! Finds the delay of the voices of a chat program by comparing them with the output where they play.
+//! Finds the delay of the voices of a chat program, and keeps it small.
 //!
-//! That output cannot be trusted for long. On a real PC a capture that had been open for minutes moved away from the
-//! voices by 2.5 ms a minute, and by 60 ms at once when the PC stopped for a moment. A new capture has none of this
-//! behind it. So the output is captured only for the moment of a comparison, and anew for each.
+//! The first time they are compared with the output where they play. After that they fall behind. On a real PC, with the
+//! chat program on a USB headset, it was 2.5 ms a minute: the headset takes sound a little faster than Windows gives us
+//! that of the program, and the rest waits in the capture. When the PC stops for a moment, Windows throws away what
+//! waits, and the delay falls by up to 80 ms at once, often without a sign of it in the times.
+//!
+//! So later the voices are compared often with themselves, captured anew for a moment. In a new capture nothing waits
+//! yet. Once the old one is far enough behind, a new one takes its place while nobody talks.
 
 use clip_core::{Ticks, TICKS_PER_SEC};
 
@@ -44,90 +48,157 @@ impl Wait {
     }
 }
 
+/// What the voices should be compared with now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reference {
+    /// The output where they play.
+    Output,
+    /// The voices captured anew, moved this much earlier.
+    Anew { late: i64 },
+}
+
 /// The delay of the voices.
 #[derive(Default)]
 pub struct VoiceDelay {
     late: Option<i64>,
+    /// The delay of a new capture.
+    when_new: Option<i64>,
     comparison: Option<Comparison>,
     /// No comparison starts before this frame.
     due: i64,
     signs: u32,
     too_late: bool,
-    /// When the last ones were found, for the log.
+    /// The capture should be made anew as soon as nobody talks.
+    behind: bool,
+    renew: bool,
+    comparisons: u32,
+    last: i64,
+    /// The last changes: when and to what, for the log.
     found: Vec<(i64, i64)>,
     /// Comparisons ended without an answer.
     unanswered: u32,
 }
 
 struct Comparison {
+    with: Reference,
     until: i64,
     delay: VolumeCorrection,
+    /// Blocks with sound in both.
+    audible: u32,
 }
 
 impl VoiceDelay {
-    /// Between a comparison and the next one: 2 minutes.
-    const EVERY: i64 = 120 * SAMPLE_RATE;
-    /// The capture of the output is not used for longer than this.
+    /// Between a comparison and the next one.
+    const EVERY: i64 = 30 * SAMPLE_RATE;
+    /// After one without an answer.
+    const AGAIN: i64 = 10 * SAMPLE_RATE;
+    /// The second capture is not used for longer than this.
     const LONGEST: i64 = 60 * SAMPLE_RATE;
     /// After a sign that something moved, until all the captures go on regularly.
     const SETTLING: i64 = 2 * SAMPLE_RATE;
     /// Below this nobody is talking.
     const AUDIBLE: f32 = 0.003;
+    /// The voices are found in a new capture of them after about 50 blocks. After 10 seconds they are too far away.
+    const LOST: u32 = 470;
     /// Another place this good leaves a large change open.
     const RIVAL: f32 = 0.8;
     const FOUND_KEPT: usize = 8;
+    /// Smaller changes are left alone: 8 ms. Nobody hears them, and two new captures can differ by almost as much.
+    const SMALL: i64 = SAMPLE_RATE * 8 / 1000;
+    /// A new capture cannot have more delay than this, 60 ms, nor less than none.
+    const LONGEST_NEW: i64 = SAMPLE_RATE * 60 / 1000;
 
     pub fn known(&self) -> Option<i64> {
         self.late
     }
 
-    /// Whether the output where the voices play should be captured now.
-    pub fn wants_output(&self) -> bool {
-        self.comparison.is_some()
+    /// What should be captured now besides the voices.
+    pub fn wants(&self) -> Option<Reference> {
+        self.comparison.as_ref().map(|c| c.with)
     }
 
-    /// Takes one block of the voices, and of the output once it is captured. `guess` is the delay to use until the
-    /// voices' own is known. `signs` grows whenever a capture shows that something may have moved.
-    pub fn hear(&mut self, start: i64, voices: &[Frame], output: Option<&[Frame]>, guess: i64, signs: u32) {
+    /// Takes one block of the voices, and of what [`Self::wants`] asks for once it is captured. `guess` is the delay to
+    /// use until the voices' own is known. `signs` grows whenever a capture shows that something may have moved.
+    pub fn hear(&mut self, start: i64, voices: &[Frame], reference: Option<&[Frame]>, guess: i64, signs: u32) {
         if signs != self.signs {
             self.signs = signs;
             self.due = self.due.min(start + Self::SETTLING);
         }
+        if self.behind && !is_audible(voices) {
+            (self.behind, self.renew) = (false, true);
+        }
         let applied = self.late.unwrap_or(guess);
         let Some(comparison) = &mut self.comparison else {
-            if start >= self.due && voices.iter().any(|f| f[0].abs().max(f[1].abs()) > Self::AUDIBLE) {
+            if start >= self.due && is_audible(voices) {
+                let with = match self.late {
+                    Some(late) => Reference::Anew { late: self.when_new.unwrap_or(late) },
+                    None => Reference::Output,
+                };
                 let delay = VolumeCorrection::of_delay_only(applied);
-                self.comparison = Some(Comparison { until: start + Self::LONGEST, delay });
+                self.comparison = Some(Comparison { with, until: start + Self::LONGEST, delay, audible: 0 });
             }
             return;
         };
         let delay = &mut comparison.delay;
         delay.assume(applied);
-        if let Some(output) = output {
-            delay.block(start, output, Some(voices));
+        if let Some(reference) = reference {
+            delay.block(start, reference, Some(voices));
+            comparison.audible += u32::from(is_audible(voices) && is_audible(reference));
         }
-        if let Some(late) = delay.known().late {
-            // A large change needs a clear answer. Without one it is tried again with other sound.
-            let is_sure = self.late.is_none_or(|l| (late - l).abs() < JUMP) || delay.rival() < Self::RIVAL;
+        let (found, rival, with) = (delay.known().late, delay.rival(), comparison.with);
+        let is_lost = with != Reference::Output && comparison.audible >= Self::LOST;
+        if let Some(found) = found {
             self.comparison = None;
-            if is_sure {
-                self.late = Some(late);
-                self.due = start + Self::EVERY;
-                if self.found.len() == Self::FOUND_KEPT {
-                    self.found.remove(0);
-                }
-                self.found.push((start, late));
-            } else {
-                self.unanswered += 1;
+            self.due = start + if self.learn(start, found, rival, with) { Self::EVERY } else { Self::AGAIN };
+            if self.when_new.is_none() {
+                self.due = start + Self::SETTLING;
             }
-        } else if delay.take_too_late() {
+        } else if delay.take_too_late() || is_lost {
             self.too_late = true;
             self.comparison = None;
             self.due = start + Self::EVERY;
         } else if start >= comparison.until {
             self.comparison = None;
             self.unanswered += 1;
+            self.due = start + Self::AGAIN;
         }
+    }
+
+    /// Whether the answer of a comparison is believed.
+    fn learn(&mut self, start: i64, found: i64, rival: f32, with: Reference) -> bool {
+        // A large change needs a clear answer. Without one it is tried again with other sound.
+        if self.late.is_some_and(|late| (found - late).abs() >= JUMP) && rival >= Self::RIVAL {
+            self.unanswered += 1;
+            return false;
+        }
+        if let (Some(late), None, Reference::Anew { .. }) = (self.late, self.when_new, with) {
+            // Nobody may have talked for long before the first comparison, so the capture may already be behind.
+            let when_new = late - (found - late);
+            if !(0..=Self::LONGEST_NEW).contains(&when_new) {
+                self.late = None;
+                self.unanswered += 1;
+                return false;
+            }
+            self.when_new = Some(when_new);
+            self.behind = late - when_new >= Self::SMALL;
+            return true;
+        }
+        self.comparisons += 1;
+        self.last = found;
+        if self.late.is_none_or(|late| (found - late).abs() >= Self::SMALL) {
+            self.late = Some(found);
+            self.behind = self.when_new.is_some_and(|new| (found - new).abs() >= Self::SMALL);
+            if self.found.len() == Self::FOUND_KEPT {
+                self.found.remove(0);
+            }
+            self.found.push((start, found));
+        }
+        true
+    }
+
+    /// Whether the voices should be captured anew now, since the last call.
+    pub fn take_renew(&mut self) -> bool {
+        std::mem::take(&mut self.renew)
     }
 
     /// See [`VolumeCorrection::take_too_late`].
@@ -135,19 +206,35 @@ impl VoiceDelay {
         std::mem::take(&mut self.too_late)
     }
 
-    /// The voices are captured anew, so their delay is another one.
+    /// The voices are captured anew.
     pub fn opened_again(&mut self) {
-        self.late = None;
+        self.late = self.when_new;
         self.comparison = None;
+        (self.behind, self.renew) = (false, false);
         self.due = 0;
     }
 }
 
+fn is_audible(sound: &[Frame]) -> bool {
+    sound.iter().any(|f| f[0].abs().max(f[1].abs()) > VoiceDelay::AUDIBLE)
+}
+
 impl std::fmt::Display for VoiceDelay {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{} comparisons without an answer, found", self.unanswered)?;
+        let ms = |frames: i64| frames as f64 * 1000.0 / SAMPLE_RATE as f64;
+        if let Some(late) = self.when_new {
+            write!(f, "{:.1} ms when new, ", ms(late))?;
+        }
+        write!(
+            f,
+            "{} comparisons, last {:.1} ms, {} without an answer, ",
+            self.comparisons,
+            ms(self.last),
+            self.unanswered
+        )?;
+        write!(f, "moved")?;
         for (at, late) in &self.found {
-            write!(f, " {:.1} ms at {} s,", *late as f64 * 1000.0 / SAMPLE_RATE as f64, at / SAMPLE_RATE)?;
+            write!(f, " to {:.1} ms at {} s,", ms(*late), at / SAMPLE_RATE)?;
         }
         Ok(())
     }
@@ -170,12 +257,11 @@ mod tests {
     struct Wrong {
         /// How much later the voices come for each frame that passes.
         voices_drift: f64,
-        /// How much earlier the output seems for each frame since its capture started.
+        /// How much earlier the output seems for each frame, whenever its capture started.
         output_drift: f64,
         stall: Option<i64>,
-        /// What the stall adds to the delay of the voices, and to that of an output being captured.
+        /// What the stall adds to the delay of the voices.
         voices_step: f64,
-        output_step: f64,
         /// Captured anew, the voices lose this.
         queued: f64,
     }
@@ -185,7 +271,7 @@ mod tests {
     fn run(wrong: Wrong, seconds: i64) -> (Vec<f64>, u32) {
         let sound = noise(((seconds + 1) * SAMPLE_RATE) as usize, 9, 0.1);
         let mut voices = Timeline::new();
-        let mut output: Option<(Timeline, f64)> = None;
+        let mut reference: Option<(Timeline, Reference)> = None;
         let mut delay = VoiceDelay::default();
         let (mut applied, mut renewed, mut opened_at) = (GUESS, 0, 0.0);
         let (mut next, mut signs, mut errors) = (0_i64, 0, Vec::new());
@@ -202,14 +288,20 @@ mod tests {
             let time = Timing::Device { frame: (real - applied) as f64, after_loss: false };
             voices.write(time, content(real as f64 - extra), 1.0, next);
 
-            if !delay.wants_output() {
-                output = None;
-            } else if let Some((timeline, since)) = &mut output {
-                let step = stalled.filter(|s| *s > *since).map_or(0.0, |_| wrong.output_step);
-                let from = real as f64 - step + wrong.output_drift * (real as f64 - *since);
-                timeline.write(Timing::Device { frame: real as f64, after_loss: false }, content(from), 1.0, next);
-            } else {
-                output = Some((Timeline::new(), real as f64));
+            reference = reference.filter(|(_, with)| delay.wants() == Some(*with));
+            if let (None, Some(with)) = (&reference, delay.wants()) {
+                reference = Some((Timeline::new(), with));
+            }
+            match &mut reference {
+                Some((timeline, Reference::Output)) => {
+                    let time = Timing::Device { frame: real as f64, after_loss: false };
+                    timeline.write(time, content(real as f64 + wrong.output_drift * real as f64), 1.0, next);
+                }
+                Some((timeline, Reference::Anew { late })) => {
+                    let time = Timing::Device { frame: (real - *late) as f64, after_loss: false };
+                    timeline.write(time, content(real as f64 - FIRST), 1.0, next);
+                }
+                None => {}
             }
             signs += u32::from(stalled == Some(real as f64));
 
@@ -217,12 +309,12 @@ mod tests {
                 let mut blocks = [vec![[0.0; 2]; BLOCK], vec![[0.0; 2]; BLOCK]];
                 voices.add_to(next, &mut blocks[0]);
                 voices.release(next, BLOCK);
-                if let Some((timeline, _)) = &mut output {
+                if let Some((timeline, _)) = &mut reference {
                     timeline.add_to(next, &mut blocks[1]);
                     timeline.release(next, BLOCK);
                 }
-                let output = output.is_some().then_some(&blocks[1][..]);
-                delay.hear(next, &blocks[0], output, GUESS, signs);
+                let reference = reference.is_some().then_some(&blocks[1][..]);
+                delay.hear(next, &blocks[0], reference, GUESS, signs);
                 next += BLOCK as i64;
             }
             if delay.take_too_late() {
@@ -246,20 +338,19 @@ mod tests {
     fn voices_that_really_come_later_are_followed() {
         // More than twice as fast as seen.
         let (errors, _) = run(Wrong { voices_drift: 100e-6, ..Wrong::default() }, 160);
-        assert!(largest(&errors[4..]) < 13.0 * MS && largest(&errors[125..]) < 5.0 * MS, "{errors:?}");
+        assert!(largest(&errors[4..]) < 12.0 * MS, "{errors:?}");
     }
 
     #[test]
-    fn a_capture_of_the_output_that_drifts_does_not_move_the_voices() {
+    fn an_output_that_drifts_does_not_move_the_voices() {
         let (errors, _) = run(Wrong { output_drift: 100e-6, ..Wrong::default() }, 160);
         assert!(largest(&errors[4..]) < MS, "{errors:?}");
     }
 
     #[test]
     fn after_a_stall_the_voices_are_right_again() {
-        let stall = Wrong { stall: Some(20), ..Wrong::default() };
-        for (voices_step, output_step) in [(0.0, 3_050.0), (1_900.0, 0.0), (-2_300.0, 0.0), (1_400.0, 3_050.0)] {
-            let (errors, _) = run(Wrong { voices_step, output_step, ..stall }, 30);
+        for voices_step in [1_900.0, -700.0, 0.0] {
+            let (errors, _) = run(Wrong { voices_step, stall: Some(20), ..Wrong::default() }, 30);
             assert!(largest(&errors[4..18]) < MS && largest(&errors[26..]) < MS, "{voices_step}: {errors:?}");
         }
     }
@@ -268,6 +359,41 @@ mod tests {
     fn voices_too_late_are_captured_anew() {
         let (errors, renewed) = run(Wrong { queued: 4_000.0, ..Wrong::default() }, 15);
         assert!(renewed == 1 && largest(&errors[10..]) < MS, "{renewed} {errors:?}");
+        let (errors, renewed) = run(Wrong { voices_step: 5_000.0, stall: Some(20), ..Wrong::default() }, 38);
+        assert!(renewed == 1 && largest(&errors[34..]) < MS, "{renewed} {errors:?}");
+    }
+
+    #[test]
+    fn the_first_comparison_can_come_when_the_capture_is_already_behind() {
+        // 24 ms behind before anybody talks. Later it falls so far behind that it is captured anew.
+        let wrong = Wrong { queued: 1_200.0, voices_step: 3_000.0, stall: Some(10), ..Wrong::default() };
+        let (errors, renewed) = run(wrong, 20);
+        assert!(renewed == 1 && largest(&errors[4..8]) < MS && largest(&errors[16..]) < MS, "{renewed} {errors:?}");
+    }
+
+    #[test]
+    fn voices_that_are_behind_are_captured_anew_when_nobody_talks() {
+        let mut delay = VoiceDelay { late: Some(900), when_new: Some(900), ..VoiceDelay::default() };
+        let anew = Reference::Anew { late: 900 };
+        assert!(delay.learn(0, 1_200, 0.0, anew) && delay.known() == Some(900));
+        assert!(delay.learn(0, 1_300, 0.0, anew) && delay.known() == Some(1_300));
+        delay.hear(0, &[[0.1; 2]; BLOCK], None, 0, 0);
+        assert!(!delay.take_renew());
+        delay.hear(BLOCK as i64, &[[0.0; 2]; BLOCK], None, 0, 0);
+        assert!(delay.take_renew() && !delay.take_renew());
+        delay.opened_again();
+        assert_eq!(delay.known(), Some(900));
+    }
+
+    #[test]
+    fn an_impossible_delay_of_a_new_capture_is_not_believed() {
+        let mut delay = VoiceDelay::default();
+        // The capture is where a new one is, so this cannot be the real delay.
+        assert!(delay.learn(0, -900, 0.0, Reference::Output));
+        assert!(!delay.learn(0, -900, 0.0, Reference::Anew { late: -900 }) && delay.known().is_none());
+        // Here it has lost 1,800 frames.
+        assert!(delay.learn(0, -900, 0.0, Reference::Output));
+        assert!(delay.learn(0, -2_700, 0.0, Reference::Anew { late: -900 }) && delay.when_new == Some(900));
     }
 
     #[test]
@@ -275,15 +401,15 @@ mod tests {
         let mut delay = VoiceDelay::default();
         for n in 0..500 {
             delay.hear(n * BLOCK as i64, &[[0.001; 2]; BLOCK], None, 0, 0);
-            assert!(!delay.wants_output());
+            assert!(delay.wants().is_none());
         }
         // One that cannot be captured is given up after a while.
         let mut open = 0;
         for n in 500..500 + 60 * 47 {
             delay.hear(n * BLOCK as i64, &[[if n == 500 { 0.1 } else { 0.0 }; 2]; BLOCK], None, 0, 0);
-            open += u32::from(delay.wants_output());
+            open += u32::from(delay.wants().is_some());
         }
-        assert!(open > 2_700 && !delay.wants_output(), "{open}");
+        assert!(open > 2_700 && delay.wants().is_none(), "{open}");
         assert_eq!(delay.unanswered, 1);
     }
 
