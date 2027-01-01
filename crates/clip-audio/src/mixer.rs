@@ -20,8 +20,8 @@ pub enum Source {
     System,
     Game,
     Voice,
-    /// What the output of the chat program plays. Only compared with the voices, never in a track.
-    VoiceOutput,
+    /// The output of the chat program, or its voices captured anew. Only compared with the voices, never in a track.
+    VoiceReference,
     Music,
     Microphone,
 }
