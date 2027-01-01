@@ -29,7 +29,7 @@ use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMm
 use self::aac::{Encoder, CHANNELS, PACKET_TICKS};
 use self::stream::Stream;
 use crate::compress::{Compressor, Encode};
-use crate::drift::VoiceDelay;
+use crate::drift::{Reference, VoiceDelay};
 use crate::mixer::{sources_of, supported_kbps, Clock, Limiter, Source, BLOCK, LATENCY};
 use crate::processes::{tree_roots, Process};
 use crate::timeline::{Frame, SAMPLE_RATE};
@@ -219,7 +219,7 @@ struct Voices {
     next: Option<(Recipe, Target)>,
     /// The id of the output where the voices play. The last one stays when they are quiet.
     output: Option<String>,
-    /// Their own delay, found by comparing them with that output. Their volume is not looked at.
+    /// Their own delay, found by comparing them with that output and with themselves. Their volume is not looked at.
     delay: VoiceDelay,
     /// How loud the output, the game in its place and the voices were in the last block.
     gains: [f32; 3],
@@ -314,6 +314,10 @@ impl Session {
             self.follow_programs();
             let muted = self.setup.muted.load(Ordering::Relaxed);
             let voices_late = self.voices_late();
+            let reference_late = match self.voices.delay.wants() {
+                Some(Reference::Anew { late }) => late,
+                _ => 0,
+            };
             for input in &mut self.inputs {
                 input.open(&*self.setup.events);
                 let gain = match input.source {
@@ -324,13 +328,13 @@ impl Session {
                 };
                 let late = match input.source {
                     Source::Voice => voices_late,
-                    Source::VoiceOutput => 0,
+                    Source::VoiceReference => reference_late,
                     _ => self.late,
                 };
                 input.read(&self.clock, gain, late, &self.setup.outputs);
             }
             self.change_recipe();
-            self.follow_voice_output();
+            self.follow_voice_reference();
             self.renew_programs(time);
             // Sound that comes later is waited for a little longer. At the end nothing is.
             let latency = if stopping { 0 } else { LATENCY.max(self.late.max(self.voices_late()) + MARGIN) };
@@ -507,12 +511,15 @@ impl Session {
         self.voices.output = voice_output.or(self.voices.output.take());
     }
 
-    /// Captures the output where the voices play while they are compared with it. Nothing of it is recorded.
-    fn follow_voice_output(&mut self) {
-        let wanted = self.voices.output.clone().filter(|_| self.voices.delay.wants_output()).map(Target::Output);
-        self.inputs.retain(|i| i.source != Source::VoiceOutput || Some(&i.target) == wanted.as_ref());
-        if let Some(target) = wanted.filter(|_| !self.inputs.iter().any(|i| i.source == Source::VoiceOutput)) {
-            self.inputs.push(Input::new(Source::VoiceOutput, target));
+    /// Captures what the voices are compared with, while they are. Nothing of it is recorded.
+    fn follow_voice_reference(&mut self) {
+        let wanted = self.voices.delay.wants().and_then(|with| match with {
+            Reference::Output => self.voices.output.clone().map(Target::Output),
+            Reference::Anew { .. } => self.inputs.iter().find(|i| i.source == Source::Voice).map(|i| i.target.clone()),
+        });
+        self.inputs.retain(|i| i.source != Source::VoiceReference || Some(&i.target) == wanted.as_ref());
+        if let Some(target) = wanted.filter(|_| !self.inputs.iter().any(|i| i.source == Source::VoiceReference)) {
+            self.inputs.push(Input::new(Source::VoiceReference, target));
         }
     }
 
@@ -525,13 +532,13 @@ impl Session {
             return;
         };
         let Some(sound) = voice.block(start) else {
-            // The next capture has a delay of its own.
-            self.voices.delay = VoiceDelay::default();
+            // The next capture is a new one.
+            self.voices.delay.opened_again();
             return;
         };
-        let output = self.inputs.iter().find(|i| i.source == Source::VoiceOutput).and_then(|i| i.block(start));
-        let signs = self.inputs.iter().filter(|i| i.source != Source::VoiceOutput).map(Input::signs).sum();
-        self.voices.delay.hear(start, &sound, output.as_deref(), self.late, signs);
+        let reference = self.inputs.iter().find(|i| i.source == Source::VoiceReference).and_then(|i| i.block(start));
+        let signs = self.inputs.iter().filter(|i| i.source != Source::VoiceReference).map(Input::signs).sum();
+        self.voices.delay.hear(start, &sound, reference.as_deref(), self.late, signs);
     }
 
     fn voices_late(&self) -> i64 {
@@ -579,6 +586,13 @@ impl Session {
                 }
             }
         }
+        if self.voices.delay.take_renew() {
+            for input in self.inputs.iter_mut().filter(|i| i.source == Source::Voice) {
+                if input.fresh.is_none() && matches!(input.state, State::Open(_)) {
+                    input.fresh = Some(open_apart(input.target.clone()));
+                }
+            }
+        }
         let (mut game_renewed, mut voice_renewed) = (false, false);
         for input in &mut self.inputs {
             let renewed = input.renew();
@@ -586,7 +600,6 @@ impl Session {
             voice_renewed |= renewed && input.source == Source::Voice;
         }
         if voice_renewed {
-            // Until the new delay is known, that of the game takes its place.
             self.voices.delay.opened_again();
         }
         if game_renewed {
@@ -720,7 +733,7 @@ impl Input {
         self.failures += 1;
         let wait = (TICKS_PER_SEC << self.failures.min(8)).min(LONGEST_RETRY);
         self.state = State::Closed { retry_at: time + wait };
-        if self.source == Source::VoiceOutput {
+        if self.source == Source::VoiceReference {
             // The voices are recorded all the same.
             return;
         }
@@ -730,7 +743,7 @@ impl Input {
                 format!("no sound for the game track: {error}")
             }
             Source::Game => format!("no sound from the game alone: {error}"),
-            Source::Voice | Source::VoiceOutput => format!("no sound from the voice program: {error}"),
+            Source::Voice | Source::VoiceReference => format!("no sound from the voice program: {error}"),
             Source::Music => format!("no sound from the music program: {error}"),
             Source::Microphone => format!("no sound from the microphone: {error}"),
         };
