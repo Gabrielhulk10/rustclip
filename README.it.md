@@ -5,7 +5,7 @@
 **Un registratore di clip di gioco leggero, per Windows, scritto in Rust.**
 Tiene gli ultimi secondi di gioco e li salva quando premi un tasto.
 
-**[Scarica per Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Segnala un problema](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribuisci](CONTRIBUTING.md) · [English](README.md)
+**[Scarica per Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Segnala un problema](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Discord](https://discord.gg/QKrm5BJqSC) (in inglese) · [Contribuisci](CONTRIBUTING.md) · [English](README.md)
 
 </div>
 

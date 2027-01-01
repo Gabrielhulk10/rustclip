@@ -10,7 +10,7 @@ It keeps the last seconds of play, and saves them when you press a key.
 [![Check](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/Gabrielhulk10/rustclip?color=3bd686)](LICENSE)
 
-**[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
+**[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Discord](https://discord.gg/QKrm5BJqSC) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
 
 </div>
 
