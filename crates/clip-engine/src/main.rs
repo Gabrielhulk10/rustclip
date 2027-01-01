@@ -306,8 +306,8 @@ mod app {
             }
         }
 
-        fn window_is_open(&self) -> bool {
-            self.windows.any()
+        fn in_use(&self) -> bool {
+            self.windows.connected()
         }
 
         fn open_window(&mut self, target: &OpenTarget) -> Result<()> {

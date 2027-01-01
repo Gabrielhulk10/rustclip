@@ -68,6 +68,7 @@ Name: "desktop"; Description: "{cm:CreateDesktopIcon}"
 Source: "{#Programs}\{#Engine}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\{#Window}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\clip-export.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Programs}\clip-upload.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Programs}\clip-update.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion

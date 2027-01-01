@@ -4,19 +4,28 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use windows::core::{w, Interface, PCWSTR};
-use windows::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, RECT, SIZE, SYSTEMTIME, TRUE};
+use windows::Win32::Foundation::{BOOL, FILETIME, HANDLE, HWND, LPARAM, RECT, SIZE, SYSTEMTIME, TRUE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFOEXW,
 };
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat24bppRGB,
+    IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
-use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IStream, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED, STREAM_SEEK_END, STREAM_SEEK_SET,
+};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+use windows::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalUnlock, HeapOptimizeResources, HeapSetInformation, GMEM_MOVEABLE,
+};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW,
+    FileOpenDialog, SHCreateMemStream, IFileOpenDialog, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW,
     FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, MONITORINFOF_PRIMARY, SW_SHOWNORMAL};
@@ -96,6 +105,114 @@ pub fn init_com() {
     // SAFETY: plain call. An error means that the thread already has COM.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+}
+
+/// COM for a thread that ends.
+pub struct Com(());
+
+impl Com {
+    pub fn new() -> Option<Self> {
+        // SAFETY: plain call. Only a success is closed.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok().then_some(Self(())) }
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: closes what `new` opened. Keep the value on its thread.
+        unsafe { CoUninitialize() }
+    }
+}
+
+/// Width, height and three bytes a pixel.
+pub type Rgb = (u32, u32, Vec<u8>);
+
+/// A picture that came from the network, no larger than `max`. Windows' own decoders do the work. Needs COM.
+pub fn decode_picture(bytes: &[u8], max: (u32, u32)) -> Option<Rgb> {
+    // SAFETY: the stream copies the bytes; the buffer has the size that is passed.
+    unsafe {
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = SHCreateMemStream(Some(bytes))?;
+        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+            return None;
+        }
+        let scale = (f64::from(max.0) / f64::from(w)).min(f64::from(max.1) / f64::from(h)).min(1.0);
+        let fit = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
+        let (w, h) = (fit(w), fit(h));
+        let scaler = factory.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&frame, w, h, WICBitmapInterpolationModeFant).ok()?;
+        let converter = factory.CreateFormatConverter().ok()?;
+        let format = &GUID_WICPixelFormat24bppRGB;
+        converter
+            .Initialize(&scaler, format, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+            .ok()?;
+        let mut rgb = vec![0; w as usize * h as usize * 3];
+        converter.CopyPixels(std::ptr::null(), w * 3, &mut rgb).ok()?;
+        Some((w, h, rgb))
+    }
+}
+
+/// The picture of a clip as a JPEG. Needs COM.
+pub fn encode_jpeg((w, h, rgb): &Rgb) -> Option<Vec<u8>> {
+    // The encoder wants blue first.
+    let bgr: Vec<u8> = rgb.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    // SAFETY: every buffer outlives the call that uses it and has the size that is passed.
+    unsafe {
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream: IStream = SHCreateMemStream(None)?;
+        let encoder = factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null()).ok()?;
+        encoder.Initialize(&stream, WICBitmapEncoderNoCache).ok()?;
+        let mut frame = None;
+        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut()).ok()?;
+        let frame = frame?;
+        frame.Initialize(None).ok()?;
+        frame.SetSize(*w, *h).ok()?;
+        let mut format = GUID_WICPixelFormat24bppBGR;
+        frame.SetPixelFormat(&mut format).ok()?;
+        if format != GUID_WICPixelFormat24bppBGR {
+            return None;
+        }
+        frame.WritePixels(*h, *w * 3, &bgr).ok()?;
+        frame.Commit().ok()?;
+        encoder.Commit().ok()?;
+        let mut size = 0;
+        stream.Seek(0, STREAM_SEEK_END, Some(&mut size)).ok()?;
+        stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+        let mut jpeg = vec![0; usize::try_from(size).ok()?];
+        let mut read = 0;
+        stream.Read(jpeg.as_mut_ptr().cast(), jpeg.len() as u32, Some(&mut read)).ok().ok()?;
+        (read as usize == jpeg.len()).then_some(jpeg)
+    }
+}
+
+/// Puts text in the clipboard.
+pub fn copy_text(owner: isize, text: &str) -> bool {
+    const CF_UNICODETEXT: u32 = 13;
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: the memory has room for the text, and belongs to Windows once SetClipboardData accepts it.
+    unsafe {
+        if OpenClipboard(HWND(owner as *mut _)).is_err() {
+            return false;
+        }
+        let put = || {
+            EmptyClipboard().ok()?;
+            let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2).ok()?;
+            let to = GlobalLock(memory).cast::<u16>();
+            if to.is_null() {
+                return None;
+            }
+            to.copy_from_nonoverlapping(text.as_ptr(), text.len());
+            let _ = GlobalUnlock(memory);
+            SetClipboardData(CF_UNICODETEXT, HANDLE(memory.0)).ok()
+        };
+        let done = put().is_some();
+        let _ = CloseClipboard();
+        done
     }
 }
 
@@ -190,6 +307,18 @@ unsafe fn pixels(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_survives_the_trip() {
+        let _com = Com::new();
+        let rgb: Vec<u8> = (0..64 * 36).flat_map(|_| [200, 40, 90]).collect();
+        let jpeg = encode_jpeg(&(64, 36, rgb)).unwrap();
+        assert!(jpeg.starts_with(&[0xff, 0xd8]));
+        let (w, h, back) = decode_picture(&jpeg, (32, 32)).unwrap();
+        assert_eq!((w, h, back.len()), (32, 18, 32 * 18 * 3));
+        assert!([200i32, 40, 90].iter().zip(&back[300..303]).all(|(a, b)| (a - i32::from(*b)).abs() < 12), "{:?}", &back[300..303]);
+        assert!(decode_picture(b"not a picture", (32, 32)).is_none());
+    }
 
     #[test]
     fn there_is_one_main_monitor() {

@@ -14,7 +14,7 @@ Un registratore di clip di gioco per Windows, scritto in Rust e pensato per usar
 - Audio del PC, del gioco e del microfono su tracce separate
 - Riconoscimento dei giochi e clip automatiche in alcuni di essi
 - Libreria, editor ed esportazione
-- Accesso, amici e condivisione delle clip: scritti, ma il servizio non è online
+- Accesso, amici e condivisione delle clip: scritti, da provare su PC veri
 
 **Com'è organizzato**
 
@@ -64,7 +64,7 @@ A game clip recorder for Windows, written in Rust and meant to use little memory
 - PC, game and microphone sound on separate tracks
 - Game detection, and automatic clips in some games
 - Library, editor and export
-- Sign-in, friends and clip sharing: written, but the service is not online
+- Sign-in, friends and clip sharing: written, still to be tried on real PCs
 
 **Layout**
 

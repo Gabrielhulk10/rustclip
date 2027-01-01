@@ -1,6 +1,6 @@
 """Makes the installer from programs that are already compiled. Needs Inno Setup 6.7 or later.
 
-    cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-update --bins
+    cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-online -p clip-update --bins
     python installer/build.py
 
 The installer goes in target/installer. On Linux, Inno Setup runs with Wine: ISCC="wine /path/to/ISCC.exe".
@@ -17,8 +17,8 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = "x86_64-pc-windows-gnu"
-PACKAGES = ["clip-engine", "clip-ui", "clip-media", "clip-update"]
-PROGRAMS = ["clip-engine.exe", "clip-ui.exe", "clip-export.exe", "clip-update.exe"]
+PACKAGES = ["clip-engine", "clip-ui", "clip-media", "clip-online", "clip-update"]
+PROGRAMS = ["clip-engine.exe", "clip-ui.exe", "clip-export.exe", "clip-upload.exe", "clip-update.exe"]
 SOURCE = "https://github.com/Gabrielhulk10/rustclip"
 
 

@@ -8,15 +8,18 @@ mod cache;
 mod copy;
 mod http;
 mod keep;
+mod shared;
 pub mod sharing;
 mod sign_in;
 pub mod upload;
 
 pub use api::{
-    Account, Clip, Comment, Edit, Friend, NewClip, Owner, Page, Profile, Reason, Registered, Target, Ticket, Visibility,
+    Account, Blocked, Clip, Comment, Edit, Friend, NewClip, Owner, Page, Profile, Reason, Registered, Target, Ticket, Visibility,
 };
 pub use cache::Cache;
+pub use copy::Progress as Watching;
 pub use http::Online;
+pub use shared::{Shared, SharedClips};
 pub use sign_in::{open_browser, Provider};
 
 #[derive(Debug)]

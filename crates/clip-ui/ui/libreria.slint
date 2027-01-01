@@ -4,7 +4,7 @@ import { Preferenze, Formato } from "preferenze.slint";
 import { Clip, Scheda } from "scheda.slint";
 
 // Messaggio grande al posto della griglia.
-component Riquadro inherits Rectangle {
+export component Riquadro inherits Rectangle {
     in property <image> icona;
     in property <string> titolo;
     in property <string> testo;
@@ -44,7 +44,7 @@ component Riquadro inherits Rectangle {
 }
 
 // Avviso sopra la griglia, rosso o ambra.
-component Banda inherits Rectangle {
+export component Banda inherits Rectangle {
     in property <bool> grave;
     in property <string> titolo;
     in property <string> testo;
@@ -119,6 +119,7 @@ export component Libreria inherits Rectangle {
     callback filtra();
     callback apri(int);
     callback copia(int);
+    callback condividi(int);
     callback elimina(int, string);
     callback riprova();
     callback avvia-motore();
@@ -287,6 +288,7 @@ export component Libreria inherits Rectangle {
                         dati: c;
                         apri => { root.apri(i); }
                         copia => { root.copia(c.id); }
+                        condividi => { root.condividi(c.id); }
                         preferita => {
                             root.preferita(c.id, !c.preferita);
                             root.elenco[i].preferita = !c.preferita;

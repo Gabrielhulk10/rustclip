@@ -113,7 +113,8 @@ pub trait Outside {
     /// Called at the start and whenever the settings change.
     fn apply(&mut self, settings: &Settings);
     fn open_window(&mut self, target: &OpenTarget) -> Result<()>;
-    fn window_is_open(&self) -> bool;
+    /// A window is open, or a clip is going online: both close with the engine.
+    fn in_use(&self) -> bool;
 }
 
 /// Where the engine keeps its files.
@@ -945,7 +946,7 @@ impl<O: Outside> Engine<O> {
             && self.recording.is_none()
             && self.to_save.is_empty()
             && self.saving.iter().all(JoinHandle::is_finished)
-            && !self.outside.window_is_open()
+            && !self.outside.in_use()
     }
 
     // --- Status ---

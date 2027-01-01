@@ -4,14 +4,15 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clip_online::upload::{run, Card, Job, Place, Progress};
-use clip_online::{Cache, Error, Online, Visibility};
+use clip_online::{Cache, Error, Online, SharedClips, Visibility};
 use clip_shared::Server;
 use common::{ask, befriend, clip, folder, people};
 
@@ -35,12 +36,12 @@ echo '{\"done\":{\"path\":\"x\",\"bytes\":1,\"copied\":false}}'
 fn place(folder: &Path) -> Place {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let engine = format!("copies-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-    Place { exporter: exporter(folder), folder: folder.join("uploads"), engine }
+    Place { exporter: exporter(folder), folder: folder.join("uploads"), data: folder.into(), engine }
 }
 
 fn job(source: PathBuf, card: Card) -> Job {
     let picture = std::env::var_os("TEST_PICTURE").map(PathBuf::from);
-    Job { source, start_ms: 0, end_ms: None, card, picture, during_game: false }
+    Job { source, start_ms: 0, end_ms: None, card, account: "me".into(), picture, during_game: false }
 }
 
 fn new() -> Card {
@@ -66,11 +67,13 @@ async fn a_clip_goes_online_and_a_friend_watches_it() {
     let id = ask(&anna, move |o| {
         let seen = Mutex::new(Vec::new());
         let tell = |p| seen.lock().unwrap().push(p);
-        let never = AtomicBool::new(false);
+        let never = Arc::new(AtomicBool::new(false));
         let Progress::Done { clip, share_url } = run(o, &place, &job(source.clone(), new()), &never, &tell).unwrap()
         else {
             panic!("not done")
         };
+        let noted = SharedClips::open(&from, "me").unwrap().all();
+        assert!(noted.len() == 1 && noted[0].clip == clip && noted[0].path == source && noted[0].share_url == share_url);
         assert!(share_url.unwrap().ends_with(&format!("/c/{clip}")));
         let seen = seen.into_inner().unwrap();
         assert!(
@@ -118,7 +121,7 @@ async fn it_waits_for_the_end_of_the_game_and_can_be_cancelled() {
     let folder = folder();
     let source = folder.join("Vespera 1.mp4");
     std::fs::write(&source, clip(1 << 20)).unwrap();
-    let place = place(&folder);
+    let (place, other) = (place(&folder), place(&folder));
     let started = {
         let folder = folder.clone();
         move || std::fs::read_to_string(folder.join("started")).unwrap_or_default().lines().count()
@@ -126,7 +129,7 @@ async fn it_waits_for_the_end_of_the_game_and_can_be_cancelled() {
     ask(&anna, move |o: &Online| {
         let (tx, heard) = channel();
         let engine = Server::start(&place.engine, move |r| drop(tx.send(r))).unwrap();
-        let (never, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+        let [never, stop, closed] = std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
         let (tx, seen) = channel();
         let tx = Mutex::new(tx);
         let tell = |p| drop(tx.lock().unwrap().send(p));
@@ -152,6 +155,16 @@ async fn it_waits_for_the_end_of_the_game_and_can_be_cancelled() {
             wait(Progress::Preparing(50));
             stop.store(true, Ordering::Relaxed);
             assert!(matches!(upload.join().unwrap(), Err(Error::Cancelled)));
+
+            // Ciak closes: the upload does too. A bare socket, because the real server lives as long as its program.
+            let socket = std::env::temp_dir().join(format!("{}.sock", other.engine));
+            let ciak = UnixListener::bind(&socket).unwrap();
+            let upload = threads.spawn(|| run(o, &other, &job(source.clone(), new()), &closed, &tell));
+            let (window, _) = ciak.accept().unwrap();
+            wait(Progress::Preparing(50));
+            drop(window);
+            assert!(matches!(upload.join().unwrap(), Err(Error::Cancelled)));
+            std::fs::remove_file(socket).unwrap();
         });
         assert_eq!(left(&folder), 0);
         assert_eq!(o.feed(None).unwrap().items.len(), 1);

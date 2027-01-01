@@ -17,7 +17,7 @@ runs:
         key: installer-${{ hashFiles('Cargo.lock') }}
     - name: Build the programs
       shell: bash
-      run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-update --bins
+      run: cargo build --release --locked --target x86_64-pc-windows-gnu -p clip-engine -p clip-ui -p clip-media -p clip-online -p clip-update --bins
     - name: Build the installer
       shell: bash
       run: python installer/build.py

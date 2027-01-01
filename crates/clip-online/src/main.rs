@@ -52,6 +52,7 @@ fn run() -> Result<Progress> {
     let place = Place {
         exporter: std::env::current_exe()?.with_file_name(format!("clip-export{}", std::env::consts::EXE_SUFFIX)),
         folder: clip_shared::paths::data_dir().join("uploads"),
+        data: clip_shared::paths::data_dir(),
         engine: clip_shared::APP_NAME.to_owned(),
     };
     upload::run(&online, &place, &job, &cancelled, &send)

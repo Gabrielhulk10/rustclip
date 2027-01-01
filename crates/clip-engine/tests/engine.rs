@@ -168,7 +168,7 @@ impl Outside for FakeOutside {
     fn open_window(&mut self, _: &OpenTarget) -> Result<()> {
         Ok(())
     }
-    fn window_is_open(&self) -> bool {
+    fn in_use(&self) -> bool {
         self.1.load(Ordering::SeqCst)
     }
 }

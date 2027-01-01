@@ -1,0 +1,177 @@
+// La parte social: la riempie il codice Rust. Finché non la si apre resta vuota.
+
+// Una clip online, propria o di un amico.
+export struct ClipOnline {
+    id: string,
+    titolo: string,
+    gioco: string,
+    autore: string,
+    // Nome utente dell'autore.
+    chi: string,
+    iniziali: string,
+    foto: image,
+    quando: string,
+    durata: string,
+    secondi: float,
+    scadenza: string,
+    scade-oggi: bool,
+    scaduta: bool,
+    // 0 = privata, 1 = amici, 2 = con link
+    visibile: int,
+    mia: bool,
+    mi-piace: bool,
+    piace: int,
+    commenti: int,
+    anteprima: image,
+}
+
+export struct Persona {
+    chi: string,
+    nome: string,
+    iniziali: string,
+    foto: image,
+}
+
+export struct Commento {
+    id: string,
+    chi: string,
+    nome: string,
+    iniziali: string,
+    foto: image,
+    quando: string,
+    testo: string,
+    si-elimina: bool,
+}
+
+export enum FaseCaricamento { in-coda, gioco, preparo, carico, fatto, fallito }
+
+export struct Caricamento {
+    numero: int,
+    titolo: string,
+    fase: FaseCaricamento,
+    percento: int,
+    // Perché non è riuscito.
+    motivo: string,
+    link: bool,
+}
+
+export enum StatoSocial { chiuso, fuori, carico, pronto, errore }
+export enum PaginaSocial { clip, guarda, amici, account }
+export enum FaseAccesso { chiuso, scelta, sveglio, browser, errore, nome }
+
+export global Social {
+    in-out property <StatoSocial> stato: StatoSocial.chiuso;
+    in-out property <PaginaSocial> pagina: PaginaSocial.clip;
+    // Il servizio gratuito dormiva e si sta accendendo, da quanti secondi.
+    in property <bool> sveglio;
+    in-out property <int> attesa;
+    in property <string> errore;
+
+    // Chi sono
+    in property <string> mio-nome;
+    in property <string> mio-chi;
+    in property <string> mie-iniziali;
+    in property <image> mia-foto;
+    in property <bool> con-discord;
+    in property <bool> con-steam;
+    in property <[Persona]> bloccati;
+
+    // Accesso
+    in-out property <FaseAccesso> accesso: FaseAccesso.chiuso;
+    in property <string> accesso-errore;
+    in-out property <string> nuovo-chi;
+    in-out property <string> nuovo-nome;
+    in property <string> nome-errore;
+    in property <bool> nome-occupato;
+    callback accedi(steam: bool);
+    callback riapri-browser();
+    callback annulla-accesso();
+    callback salva-nome();
+
+    // Clip
+    in-out property <int> filtro;
+    in property <[ClipOnline]> elenco;
+    in property <bool> altre;
+    in property <bool> aggiorno;
+    callback apri();
+    callback lascia();
+    callback filtra();
+    callback carica-altre();
+    callback piace(id: string);
+
+    // La clip aperta
+    in property <ClipOnline> aperta;
+    // Quanto è arrivato della copia, da 0 a 100. -1 = non sta arrivando.
+    in property <int> scaricata: -1;
+    in property <string> non-si-vede;
+    // La copia è arrivata ma qui non si vede: resta il lettore del PC.
+    in property <bool> solo-fuori;
+    in property <[Commento]> commenti;
+    in property <bool> altri-commenti;
+    in-out property <string> nuovo-commento;
+    in property <bool> commento-in-invio;
+    callback guarda(id: string);
+    callback riprova-guarda();
+    callback apri-fuori();
+    callback torna();
+    callback salva(id: string);
+    callback commenta();
+    callback carica-altri-commenti();
+    callback elimina-commento(id: string);
+
+    // Amici
+    in property <[Persona]> amici;
+    in property <[Persona]> ricevute;
+    in property <[Persona]> inviate;
+    in-out property <string> cerca-chi;
+    in property <string> cerca-esito;
+    in property <bool> cerca-errore;
+    in property <bool> cerco;
+    // La pagina si apre subito con quello che si sa e poi si aggiorna.
+    callback apri-amici();
+    callback chiedi-amicizia();
+    callback accetta(chi: string);
+    // Rifiuta una richiesta ricevuta o ritira la propria.
+    callback rifiuta(chi: string);
+    callback rimuovi(chi: string, nome: string);
+    callback blocca(chi: string, nome: string);
+    callback sblocca(chi: string);
+    callback copia-nome();
+
+    // Condividere una clip
+    in-out property <bool> condividi;
+    in property <ClipOnline> scelta;
+    in-out property <string> titolo;
+    in-out property <int> visibile: 1;
+    // È già online, oppure lo è stata.
+    in property <bool> gia-online;
+    in property <bool> file-presente;
+    in property <bool> troppo-lunga;
+    in property <string> vedono-amici;
+    in property <string> condividi-errore;
+    in property <bool> condividi-occupato;
+    // Numero della clip nella libreria.
+    callback condividi-clip(numero: int);
+    callback condividi-online(id: string);
+    callback conferma();
+    callback di-nuovo();
+    callback copia-link(id: string);
+    callback smetti();
+    callback taglia();
+
+    // Caricamenti
+    in property <[Caricamento]> caricamenti;
+    callback annulla-caricamento(numero: int);
+    callback subito(numero: int);
+    callback link-caricamento(numero: int);
+    callback togli-caricamento(numero: int);
+
+    // Account
+    callback salva-profilo();
+    callback esci();
+    callback esci-altrove();
+    callback collega(steam: bool);
+    callback scollega(steam: bool);
+    callback scarica-dati();
+    callback elimina-account();
+}

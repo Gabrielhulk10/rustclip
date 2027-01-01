@@ -51,6 +51,12 @@ pub struct Friend {
     pub since: i64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct Blocked {
+    pub handle: String,
+    pub display_name: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
@@ -213,6 +219,10 @@ impl Online {
     /// Removes a friend, refuses a request or takes one back.
     pub fn unfriend(&self, handle: &str) -> Result<()> {
         self.act(Method::DELETE, &format!("/v1/friends/{}", part(handle)?))
+    }
+
+    pub fn blocks(&self) -> Result<Vec<Blocked>> {
+        self.get("/v1/blocks")
     }
 
     pub fn block(&self, handle: &str) -> Result<()> {

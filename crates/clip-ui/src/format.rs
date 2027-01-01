@@ -49,6 +49,50 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
+/// `Adesso`, `12 min fa`, `3 ore fa`, `Ieri`, `5 giorni fa`.
+pub fn ago(then: i64, now: i64) -> String {
+    match (now - then).max(0) {
+        s if s < 60 => "Adesso".into(),
+        s if s < 3600 => format!("{} min fa", s / 60),
+        s if s < 7200 => "1 ora fa".into(),
+        s if s < 86_400 => format!("{} ore fa", s / 3600),
+        s if s < 2 * 86_400 => "Ieri".into(),
+        s => format!("{} giorni fa", s / 86_400),
+    }
+}
+
+/// How long a copy stays online at most.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expiry {
+    pub text: String,
+    pub soon: bool,
+    pub over: bool,
+}
+
+pub fn expiry(at: Option<i64>, now: i64) -> Expiry {
+    let Some(left) = at.map(|at| at - now).filter(|left| *left > 0) else {
+        return Expiry { text: "Scaduta".into(), soon: false, over: true };
+    };
+    let text = match left {
+        s if s < 3600 => "Scade a momenti".into(),
+        s if s < 7200 => "Scade tra 1 ora".into(),
+        s if s < 86_400 => format!("Scade tra {} ore", s / 3600),
+        // Rounded: a copy just put online has seven days, less some seconds.
+        s => match (s + 43_200) / 86_400 {
+            1 => "Scade tra 1 giorno".into(),
+            days => format!("Scade tra {days} giorni"),
+        },
+    };
+    Expiry { text, soon: left < 86_400, over: false }
+}
+
+/// For the round picture of who has none.
+pub fn initials(name: &str) -> String {
+    let mut words = name.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next());
+    let first = words.next();
+    first.into_iter().chain(words.last()).flat_map(char::to_uppercase).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +113,23 @@ mod tests {
         assert_eq!(size(3 << 30), "3,0 GB");
         assert_eq!(duration(Duration::from_millis(60_900)), "01:00");
         assert_eq!(duration(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn times_of_the_clips_online() {
+        let day = 86_400;
+        assert_eq!([0, 59, 120, 3600, 7200, day, 5 * day].map(|s| ago(1000, 1000 + s)), [
+            "Adesso", "Adesso", "2 min fa", "1 ora fa", "2 ore fa", "Ieri", "5 giorni fa"
+        ]);
+        let left = |s| expiry(Some(1000 + s), 1000);
+        assert_eq!(left(7 * day - 5).text, "Scade tra 7 giorni");
+        assert_eq!(left(day).text, "Scade tra 1 giorno");
+        assert!(!left(day).soon && left(day - 1).soon && left(day - 1).text == "Scade tra 23 ore");
+        assert!(left(0).over && expiry(None, 0).over && !left(1).over);
+    }
+
+    #[test]
+    fn initials_of_a_name() {
+        assert_eq!(["Marta Villa", "dario", "anna maria rossi", "🎮", "x_y"].map(initials), ["MV", "D", "AR", "", "XY"]);
     }
 }
