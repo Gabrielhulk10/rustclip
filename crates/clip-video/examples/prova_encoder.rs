@@ -1,7 +1,7 @@
 //! Compares the settings of the graphics card's H.264 encoder: speed, quality and memory.
 //!
 //! It compresses a picture made by the program itself, captures nothing and writes only `prova-encoder.txt` next to
-//! itself. It takes about a minute. The messages are in Italian, for the person who runs it.
+//! itself. It takes about a minute. By default it runs the settings worth comparing during a game, `--tutte` runs all. The messages are in Italian, for the person who runs it.
 
 #[cfg(not(windows))]
 fn main() {
@@ -36,37 +36,15 @@ mod windows_only {
     }
 
     pub fn main() {
-        let wide = (3440, 1440);
-        let trial = |what, low_latency, quality_over_speed| Trial {
-            what,
-            size: wide,
-            low_latency,
-            quality_over_speed,
-            level: 72,
-            ceiling: NO_CEILING,
-            first: false,
-        };
-        let trials = [
-            trial("come oggi", true, 75),
-            trial("piu' fotogrammi insieme", false, 75),
-            trial("insieme, sforzo medio", false, 50),
-            trial("insieme, veloce", false, 10),
-            trial("uno alla volta, veloce", true, 10),
-            Trial { size: (2580, 1080), ..trial("1080p, come oggi", true, 75) },
-            Trial { size: (2580, 1080), ..trial("1080p, insieme, sforzo medio", false, 50) },
-            Trial { first: true, ..trial("insieme, veloce, precedenza sul gioco", false, 10) },
-            Trial { size: (2580, 1080), first: true, ..trial("1080p, insieme, sforzo medio, precedenza", false, 50) },
-            Trial { level: 85, ..trial("qualita' 85, chiesto QP 20", false, 10) },
-            Trial { level: 40, ..trial("qualita' 40, chiesto QP 35", false, 10) },
-            Trial { ceiling: 60, ..trial("tetto basso, il QP deve salire", false, 10) },
-        ];
+        let all = std::env::args().any(|a| a == "--tutte");
+        let trials = if all { every_setting() } else { in_a_game() };
         let mut report = String::new();
         let mut say = |line: String| {
             println!("{line}");
             report += &line;
             report += "\r\n";
         };
-        say("Prova dell'encoder: non registra nulla. Dura circa un minuto.".into());
+        say("Prova dell'encoder: non registra nulla. Dura circa un minuto. Scheda: % di tutti/nostra.".into());
         for t in &trials {
             let config = VideoConfig {
                 target: CaptureTarget::Monitor(None),
@@ -90,16 +68,18 @@ mod windows_only {
             let (w, h) = t.size;
             say(match outcome {
                 Ok(o) => format!(
-                    "{w}x{h}, {}: {:.0} fotogrammi al secondo, {:.1} ms l'uno, {:.3} bit per pixel, QP {}, memoria \
-                     {memory:.0} MB, precedenza {}{} ({})",
+                    "{w}x{h}, {}: {:.0} fotogrammi al secondo, {:.1} ms l'uno, {} insieme, {:.3} bit per pixel, QP {}, memoria \
+                     {memory:.0} MB, precedenza {}{} ({}); scheda: {}",
                     t.what,
                     o.fps,
                     o.mean_encode_ms,
+                    o.inside,
                     o.bits_per_pixel,
                     o.qp.map_or("non leggibile".into(), |(a, b, c)| format!("{a}/{b}/{c}")),
                     if t.first { o.priority } else { "no" },
                     if o.reordered { ", ORDINE CAMBIATO" } else { "" },
                     o.encoder,
+                    o.card,
                 ),
                 Err(e) => format!("{w}x{h}, {}: errore: {e}", t.what),
             });
@@ -108,6 +88,56 @@ mod windows_only {
         if let Err(e) = path.and_then(|p| std::fs::write(p, &report)) {
             println!("Non riesco a scrivere il risultato: {e}");
         }
+    }
+
+    /// To run while a game, and maybe another recorder, use the card. What slows the encoder comes and goes, so the
+    /// settings take turns instead of running once each.
+    fn in_a_game() -> Vec<Trial> {
+        let trial = |what, low_latency, quality_over_speed| Trial {
+            what,
+            size: (2580, 1080),
+            low_latency,
+            quality_over_speed,
+            level: 85,
+            ceiling: NO_CEILING,
+            first: true,
+        };
+        let round = || {
+            [
+                trial("come in Ciak", true, 50),
+                trial("uno alla volta, veloce", true, 10),
+                trial("insieme", false, 50),
+                trial("insieme, veloce", false, 10),
+            ]
+        };
+        (0..3).flat_map(|_| round()).collect()
+    }
+
+    fn every_setting() -> Vec<Trial> {
+        let wide = (3440, 1440);
+        let trial = |what, low_latency, quality_over_speed| Trial {
+            what,
+            size: wide,
+            low_latency,
+            quality_over_speed,
+            level: 72,
+            ceiling: NO_CEILING,
+            first: false,
+        };
+        vec![
+            trial("come oggi", true, 75),
+            trial("piu' fotogrammi insieme", false, 75),
+            trial("insieme, sforzo medio", false, 50),
+            trial("insieme, veloce", false, 10),
+            trial("uno alla volta, veloce", true, 10),
+            Trial { size: (2580, 1080), ..trial("1080p, come oggi", true, 75) },
+            Trial { size: (2580, 1080), ..trial("1080p, insieme, sforzo medio", false, 50) },
+            Trial { first: true, ..trial("insieme, veloce, precedenza sul gioco", false, 10) },
+            Trial { size: (2580, 1080), first: true, ..trial("1080p, insieme, sforzo medio, precedenza", false, 50) },
+            Trial { level: 85, ..trial("qualita' 85, chiesto QP 20", false, 10) },
+            Trial { level: 40, ..trial("qualita' 40, chiesto QP 35", false, 10) },
+            Trial { ceiling: 60, ..trial("tetto basso, il QP deve salire", false, 10) },
+        ]
     }
 
     fn private_mb() -> f64 {

@@ -235,6 +235,11 @@ impl Stats {
         *most = frames.max(*most);
     }
 
+    /// The most frames that the encoder had at once.
+    pub fn most_inside(&self) -> usize {
+        self.worst[0].1.max(self.worst[1].1)
+    }
+
     fn phase(&mut self) -> &mut ([Ticks; STEPS], usize) {
         &mut self.worst[usize::from(self.elapsed >= STARTUP)]
     }

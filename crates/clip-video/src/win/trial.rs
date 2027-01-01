@@ -6,6 +6,7 @@ use clip_core::{CaptureTarget, Error, Result, Ticks, TrackId, VideoConfig, TICKS
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
+use super::card::Card;
 use super::convert::Converter;
 use super::device::{self, Monitor};
 use super::encoder::Encoder;
@@ -13,6 +14,7 @@ use super::pipeline::{open_device, Platform};
 use super::signal::{now, Signal, Timer};
 use super::{explain, filled, WinResult};
 use crate::geometry::Rect;
+use crate::load::Load;
 use crate::quality::Effort;
 use crate::stats::Stats;
 
@@ -30,6 +32,10 @@ pub struct Outcome {
     pub encoder: String,
     pub fps: f64,
     pub mean_encode_ms: f64,
+    /// The most frames that the encoder had at once.
+    pub inside: usize,
+    /// How much of the time each part of the card worked, for everybody and for us.
+    pub card: String,
     pub bits_per_pixel: f64,
     /// Lowest, middle and highest quantiser found in the stream.
     pub qp: Option<(usize, usize, usize)>,
@@ -66,6 +72,9 @@ pub fn encoder_trial(
     let (begin, length) = (now(), WARM_UP + Ticks::from(seconds) * TICKS_PER_SEC);
     let (mut stats, mut frames, mut packets, mut bytes) = (Stats::default(), 0u32, 0u64, 0u64);
     let (mut last, mut reordered) = (Ticks::MIN, false);
+    let (card, parts) = Card::open(adapter.luid);
+    let load = Load::new(parts);
+    let mut before = card.worked();
     let mut warm = false;
     loop {
         let t = now() - begin;
@@ -75,6 +84,7 @@ pub fn encoder_trial(
         if !warm && t >= WARM_UP {
             warm = true;
             (stats, packets, bytes) = (Stats::default(), 0, 0);
+            before = card.worked();
         }
         stats.in_front = true;
         while encoder.has_room() {
@@ -95,13 +105,17 @@ pub fn encoder_trial(
         })?;
         timer.wait(&signal, encoder.unfinished(), now() + TICKS_PER_SEC / 1000).map_err(explain("waiting"))?;
     }
+    let time = now() - begin - WARM_UP;
+    let card = load.busy(time, &before, &card.worked());
     measured();
-    let took = (now() - begin - WARM_UP) as f64 / TICKS_PER_SEC as f64;
+    let took = time as f64 / TICKS_PER_SEC as f64;
     Ok(Outcome {
         priority,
         encoder: encoder.name.clone(),
         fps: packets as f64 / took,
         mean_encode_ms: stats.mean_encode(),
+        inside: stats.most_inside(),
+        card,
         bits_per_pixel: bytes as f64 * 8.0 / (packets.max(1) as f64 * f64::from(size.0) * f64::from(size.1)),
         qp: stats.quantisers(),
         reordered,

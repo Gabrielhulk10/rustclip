@@ -50,6 +50,15 @@ impl Load {
         !self.parts.is_empty() && self.last.as_ref().is_none_or(|l| t - l.at >= TICKS_PER_SEC)
     }
 
+    /// Leaves out the parts that hardly work.
+    pub fn busy(&self, time: Ticks, before: &[Worked], after: &[Worked]) -> String {
+        let percent = |from, to| grown(from, to) as f64 * 100.0 / time.max(1) as f64;
+        let parts = self.parts.iter().zip(before).zip(after);
+        let parts = parts.map(|((name, b), a)| (name, percent(b.0, a.0), percent(b.1, a.1)));
+        let parts = parts.filter(|(_, all, _)| *all >= IDLE);
+        parts.map(|(name, all, ours)| format!("{name} {all:.0}/{ours:.0}")).collect::<Vec<_>>().join(" ")
+    }
+
     pub fn see(&mut self, now: Reading) {
         if let Some(last) = &self.last {
             let tally = if now.dropped - last.dropped >= LOSING { &mut self.losing } else { &mut self.calm };
@@ -124,6 +133,13 @@ mod tests {
             "card busy, % all/ours, calm 8 s: encode 8.0 ms 3d 60/2 encoder 40/40, losing frames 2 s: encode 40.0 ms 3d \
              99/2 encoder 95/40"
         );
+    }
+
+    #[test]
+    fn a_single_stretch_can_be_described() {
+        let load = Load::new(vec!["3d".into(), "encoder".into(), "copy".into()]);
+        let before = [(100, 100), (200, 100), (5, 5)];
+        assert_eq!(load.busy(1000, &before, &[(1000, 150), (700, 300), (5, 5)]), "3d 90/5 encoder 50/20");
     }
 
     #[test]
