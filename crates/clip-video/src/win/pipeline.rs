@@ -17,12 +17,14 @@ use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTIT
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 
 use super::capture::{Capture, Look};
+use super::card::Card;
 use super::convert::{Converter, Surface};
 use super::device::{self, Adapter, Monitor};
 use super::encoder::Encoder;
 use super::explain;
 use super::signal::{now, Signal, Timer};
 use crate::geometry::{is_usable, output_size};
+use crate::load::{Load, Reading};
 use crate::pacing::Pacer;
 use crate::quality::{Effort, VENDOR_INTEL};
 use crate::stats::{Missing, Stats, Step};
@@ -194,6 +196,8 @@ struct Session<'a> {
     last: Option<Rc<Surface>>,
     opened: Ticks,
     stats: Stats,
+    card: Card,
+    load: Load,
     /// A whole monitor is recorded, not a window.
     follows_monitor: bool,
     resize: Resize,
@@ -244,6 +248,7 @@ impl<'a> Session<'a> {
         let white = if adapter.hdr { monitor.sdr_white() } else { 1.0 };
         let converter = Converter::new(&device, &context, out, config.fps, white)
             .map_err(explain("preparing the video converter"))?;
+        let (card, parts) = Card::open(adapter.luid);
         let session = Self {
             gpu: adapter.name.clone(),
             priority,
@@ -258,6 +263,8 @@ impl<'a> Session<'a> {
             last: None,
             opened: now(),
             stats: Stats::default(),
+            card,
+            load: Load::new(parts),
             follows_monitor: matches!(config.target, CaptureTarget::Monitor(_)),
             resize: Resize::default(),
         };
@@ -268,7 +275,7 @@ impl<'a> Session<'a> {
     fn describe(&self) {
         if let Ok(mut d) = DIAGNOSTICS.lock() {
             *d = format!(
-                "{}, {}, {}{}, GPU priority: {}{}; {}; {}",
+                "{}, {}, {}{}, GPU priority: {}{}; {}; {}; {}",
                 self.gpu,
                 self.encoder.name,
                 self.capture.method(),
@@ -276,6 +283,7 @@ impl<'a> Session<'a> {
                 self.priority,
                 self.capture.trouble(),
                 self.converter.need,
+                self.load,
                 self.stats
             );
         }
@@ -293,6 +301,11 @@ impl<'a> Session<'a> {
                 self.stats.late(missed, || self.capture.front());
                 if !self.tick(pts, pacer.frame_duration(), t - self.opened)? {
                     return Ok(false);
+                }
+                let at = t - self.opened;
+                if self.load.is_due(at) {
+                    let (dropped, encode) = (self.stats.dropped(), self.stats.encode_times());
+                    self.load.see(Reading { at, worked: self.card.worked(), dropped, encode });
                 }
                 if let Some(total) = self.stats.news() {
                     self.describe();

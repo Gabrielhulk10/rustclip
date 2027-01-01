@@ -205,6 +205,11 @@ impl Stats {
         mean(self.wait)
     }
 
+    /// Sum and count of the encoding times while the recorded window was in front.
+    pub fn encode_times(&self) -> (Ticks, u64) {
+        self.encode
+    }
+
     /// Counts the quantiser of a frame.
     pub fn quantiser(&mut self, qp: u32) {
         let at = qp as usize;
