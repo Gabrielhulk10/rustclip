@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="" width="88">
-
-# Ciak
+<img src="docs/images/banner.webp" alt="Ciak: un registratore di clip di gioco leggero, per Windows, scritto in Rust. Alt+C salva gli ultimi 60 secondi. Sotto, gioco, microfono e amici su tracce separate">
 
 **Un registratore di clip di gioco leggero, per Windows, scritto in Rust.**
 Tiene gli ultimi secondi di gioco e li salva quando premi un tasto.
@@ -10,8 +8,6 @@ Tiene gli ultimi secondi di gioco e li salva quando premi un tasto.
 **[Scarica per Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Segnala un problema](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribuisci](CONTRIBUTING.md) · [English](README.md)
 
 </div>
-
-![La libreria di Ciak, con nove clip di quattro giochi](docs/images/library.webp)
 
 > [!WARNING]
 > **Progetto giovane.** La prima versione pubblica è di gennaio 2027 ed è stata provata su pochi PC: può bloccarsi o perdere registrazioni.
@@ -27,14 +23,9 @@ Tiene gli ultimi secondi di gioco e li salva quando premi un tasto.
 - **Editor.** Taglia, unisce le clip, aggiunge testi, musica e transizioni, fa video verticali.
 - **Condivisione, se la vuoi.** Accedi con Discord o Steam per mostrare le clip agli amici. La copia online sparisce dopo 7 giorni, l'originale resta sul tuo PC.
 
-| | |
+| **Clip automatiche**, gioco per gioco | **Replay e video**, le modifiche valgono subito |
 |---|---|
-| ![L'editor: una clip durante il taglio, con le tracce di gioco, microfono e amici](docs/images/editor.webp) | ![Le impostazioni delle clip automatiche](docs/images/automatic-clips.webp) |
-| **Editor**, con una traccia per ogni voce | **Clip automatiche**, gioco per gioco |
-| ![Le clip condivise dagli amici](docs/images/social.webp) | ![Le impostazioni del replay e del video](docs/images/settings.webp) |
-| **Social**, facoltativo | **Impostazioni** che valgono subito |
-
-<sub>Le immagini mostrano l'app vera con giochi, clip e persone inventati.</sub>
+| ![Le impostazioni delle clip automatiche](docs/images/automatic-clips.webp) | ![Le impostazioni del replay e del video](docs/images/settings.webp) |
 
 ## Fatta per non disturbare
 

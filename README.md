@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="" width="88">
-
-# Ciak
+<img src="docs/images/banner.webp" alt="Ciak: a light game clip recorder for Windows, written in Rust. Alt+C saves the last 60 seconds. Below, the sound of the game, the microphone and the friends on separate tracks">
 
 **A light game clip recorder for Windows, written in Rust.**
 It keeps the last seconds of play, and saves them when you press a key.
@@ -15,8 +13,6 @@ It keeps the last seconds of play, and saves them when you press a key.
 **[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
 
 </div>
-
-![The library of Ciak, with nine clips from four games](docs/images/library.webp)
 
 > [!WARNING]
 > **A young project.** The first public version is from January 2027 and was tried on few PCs: it may crash or lose recordings.
@@ -32,14 +28,9 @@ It keeps the last seconds of play, and saves them when you press a key.
 - **Editor.** Cut, join clips, add text, music and transitions, make a vertical video.
 - **Sharing, if you want it.** Sign in with Discord or Steam to show clips to your friends. The online copy disappears after 7 days, the original stays on your PC.
 
-| | |
+| **Automatic clips**, game by game | **Replay and video**, changes apply right away |
 |---|---|
-| ![The editor: a clip being cut, with the tracks of game, microphone and friends](docs/images/editor.webp) | ![The settings of the automatic clips](docs/images/automatic-clips.webp) |
-| **Editor**, with a track for each voice | **Automatic clips**, game by game |
-| ![The clips shared by friends](docs/images/social.webp) | ![The settings of the replay and of the video](docs/images/settings.webp) |
-| **Social**, optional | **Settings** that apply right away |
-
-<sub>The pictures show the real app with made-up games, clips and people.</sub>
+| ![The settings of the automatic clips](docs/images/automatic-clips.webp) | ![The settings of the replay and of the video](docs/images/settings.webp) |
 
 ## Made to stay out of the way
 
