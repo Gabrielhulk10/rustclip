@@ -514,6 +514,16 @@ export component Impostazioni inherits Rectangle {
                         }
                     }
                 }
+                Pannello {
+                    titolo: @tr("Sostieni Ciak");
+                    nota: @tr("Facoltativo");
+                    icona: @image-url("immagini/cuore.svg");
+                    Riga {
+                        nome: @tr("Fai una donazione");
+                        nota: @tr("Ciak è gratis e lo resta, senza pubblicità né abbonamenti. Una donazione non sblocca niente: aiuta a continuare a lavorarci.");
+                        TastoSecondario { testo: @tr("Apri Ko-fi"); icona: @image-url("immagini/esterno.svg"); lato-icona: 13px; premuto => { Preferenze.sostieni(); } }
+                    }
+                }
             }
         }
     }

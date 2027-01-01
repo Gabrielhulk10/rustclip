@@ -10,7 +10,7 @@ It keeps the last seconds of play, and saves them when you press a key.
 [![Check](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Gabrielhulk10/rustclip/actions/workflows/check.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/Gabrielhulk10/rustclip?color=3bd686)](LICENSE)
 
-**[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
+**[Download for Windows](https://github.com/Gabrielhulk10/rustclip/releases/latest)** · [Report a problem](https://github.com/Gabrielhulk10/rustclip/issues/new/choose) · [Discord](https://discord.gg/QKrm5BJqSC) · [Contribute](CONTRIBUTING.md) · [Italiano](README.it.md)
 
 </div>
 
@@ -61,6 +61,8 @@ You can change them all in the settings.
 ## Help the project
 
 The most useful thing right now is to **try it on your PC and [tell us what happened](https://github.com/Gabrielhulk10/rustclip/issues/new/choose)**, above all with an Intel graphics card, which nobody has tried yet. If you like the idea, a star helps other players find it.
+
+Ciak is free and stays free. If you want to support it, there is a [Ko-fi page](https://ko-fi.com/gabrielhulk10): donations are optional and unlock nothing.
 
 To change the code, start from [CONTRIBUTING.md](CONTRIBUTING.md): how to build it, where things are, and some ideas.
 

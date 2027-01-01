@@ -467,6 +467,21 @@ msgstr "{0} GB of {1} GB used"
 msgid "{} GB liberi"
 msgstr "{} GB free"
 
+msgid "Sostieni Ciak"
+msgstr "Support Ciak"
+
+msgid "Facoltativo"
+msgstr "Optional"
+
+msgid "Fai una donazione"
+msgstr "Make a donation"
+
+msgid "Ciak è gratis e lo resta, senza pubblicità né abbonamenti. Una donazione non sblocca niente: aiuta a continuare a lavorarci."
+msgstr "Ciak is free and stays free, with no ads or subscriptions. A donation unlocks nothing: it helps keep the work going."
+
+msgid "Apri Ko-fi"
+msgstr "Open Ko-fi"
+
 msgid "Chiudi avviso"
 msgstr "Close notice"
 

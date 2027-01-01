@@ -13,6 +13,8 @@ Only the check for new versions: an installed copy asks GitHub for the newest re
 address and the version of the app. You can turn this off in the settings, under "Aggiornamenti automatici".
 GitHub's rules: [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
+The donation button in the settings only opens the Ko-fi page in your browser, when you press it. The app sends nothing to Ko-fi.
+
 ## What is sent if you use the social part
 
 Signing in is optional, and recording works without it. If you sign in, the service keeps:
