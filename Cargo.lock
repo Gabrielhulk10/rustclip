@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "clip-audio"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "windows 0.58.0",
@@ -725,14 +725,14 @@ dependencies = [
 
 [[package]]
 name = "clip-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "clip-engine"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-audio",
  "clip-core",
@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "clip-highlights"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "clip-lang",
@@ -760,11 +760,11 @@ dependencies = [
 
 [[package]]
 name = "clip-lang"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "clip-media"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "clip-lang",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "clip-shared"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "rusqlite",
@@ -806,14 +806,14 @@ dependencies = [
 
 [[package]]
 name = "clip-storage"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
 ]
 
 [[package]]
 name = "clip-system"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "clip-lang",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "clip-ui"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-audio",
  "clip-core",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "clip-update"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "clip-shared",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "clip-video"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clip-core",
  "windows 0.58.0",
