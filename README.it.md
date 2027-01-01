@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" alt="Il simbolo di Ciak" width="128">
+
 <img src="docs/images/banner.webp" alt="Ciak: un registratore di clip di gioco leggero, per Windows, scritto in Rust. Alt+C salva gli ultimi 60 secondi. Sotto, gioco, microfono e amici su tracce separate">
 
 **Un registratore di clip di gioco leggero, per Windows, scritto in Rust.**
