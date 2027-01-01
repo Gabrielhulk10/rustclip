@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts a throwaway PostgreSQL and S3 server, runs every test, removes both.
 # With COMMAND set, runs that instead, with a server for tests at http://127.0.0.1:54331.
+# There, MODERATOR=1 makes the first person who signs in the one who reads the reports.
 # CLIP=file.mp4 uses that clip instead of a made-up one.
 # Needs PostgreSQL 16, ffmpeg and `cargo install s3s-fs --features binary`.
 set -eu

@@ -19,7 +19,7 @@ Il token dura 30 giorni dall'ultimo uso, 180 al massimo. Va salvato con DPAPI o 
 
 | | |
 |---|---|
-| `GET /v1/me` | Profilo, accessi collegati, numero di clip e massimo |
+| `GET /v1/me` | Profilo, accessi collegati, numero di clip e massimo. `moderator` e `open_reports` per chi gestisce il servizio |
 | `PATCH /v1/me` | `handle`, `display_name`, `bio` |
 | `DELETE /v1/me` | Elimina tutto |
 | `GET /v1/me/export` | Tutti i propri dati |
@@ -48,12 +48,23 @@ Tutto richiede l'accesso, tranne le pagine `/c/`. Si vedono le proprie clip, que
 | `PUT`, `DELETE /v1/clips/{id}/like` | Mi piace |
 | `GET /v1/clips/{id}/comments?after=`, `POST` con `{"body"}` | Commenti, dal più vecchio |
 | `DELETE /v1/comments/{id}` | Chi l'ha scritto o il proprietario della clip |
-| `POST /v1/reports` | Uno tra `clip`, `comment` e `user`, più `reason` (`illegal`, `minor_safety`, `harassment`, `copyright`, `spam`, `other`) e `note` |
+| `POST /v1/reports` | Uno tra `clip`, `comment` e `user`, più `reason` (`illegal`, `minor_safety`, `harassment`, `copyright`, `spam`, `other`) e `note`. Una seconda segnalazione uguale vale solo se la prima è stata chiusa |
 | `GET /c/{id}` | Pagina per il browser, solo per le clip «con link» |
+| `GET`, `POST /c/{id}/report` | Modulo per segnalarla senza account |
 
 In una clip, `expires_at` manca se la copia è scaduta, `on_pc` dice se l'originale si può scaricare adesso dal PC del proprietario, `share_url` c'è solo «con link».
 
 Rifiuti da spiegare alla persona: `copy_too_large`, `too_long`, `not_a_clip`, `your_space_is_full`, `server_is_full`, `too_many_uploads`, `upload_in_progress`, `too_many_uploads_today`, `server_uploads_finished_today`, `too_many_views_today`, `server_views_finished_today`, `expired`.
+
+## Segnalazioni
+
+Solo per gli account scritti in `MODERATORS`. Per tutti gli altri rispondono `not_found`.
+
+| | |
+|---|---|
+| `GET /v1/moderation/reports` | Le cose segnalate e ancora da decidere, le più gravi prima: `kind`, `target`, di chi è, testo o titolo, e per ogni segnalazione `reason`, `note`, `created_at`. Mai chi l'ha mandata |
+| `POST /v1/moderation/reports` con `{"kind","target","remove"}` | Chiude le segnalazioni su quella cosa. Con `remove` elimina la clip o il commento |
+| `GET /v1/moderation/clips/{id}/watch`, `/thumbnail` | Video e anteprima di una clip, solo finché ha una segnalazione aperta |
 
 ## Scambio tra PC
 

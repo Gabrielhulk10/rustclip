@@ -19,6 +19,9 @@ const PORT: u16 = 45678;
 const DISCORD_A: &str = "80351110224678912";
 const DISCORD_B: &str = "80351110224678913";
 const STEAM_A: &str = "76561197960287930";
+/// The account that reads the reports, and the first one that `authorize` lets in.
+const MODERATOR: &str = "11111111-2222-4333-8444-555555555555";
+const FIRST_IN: &str = "700000000000000001";
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is missing: use ./test.sh"))
@@ -120,6 +123,7 @@ impl Server {
                 discord: Some(DiscordApp { client_id: "123".into(), client_secret: "s3cret".into() }),
                 storage,
                 limits,
+                moderators: vec![MODERATOR.parse().unwrap()],
                 insecure: true,
             },
         });
@@ -286,6 +290,24 @@ impl Server {
     /// Asks as somebody without an account, from always the same address.
     async fn visit(&self, path: &str, from: &str) -> reqwest::Response {
         self.http.get(format!("{}{path}", self.url)).header("x-forwarded-for", from).send().await.unwrap()
+    }
+
+    /// The account whose id was in the settings before it existed.
+    async fn moderator(&self) -> String {
+        let user = "INSERT INTO users (id, handle, display_name) VALUES ($1::uuid, 'gestore', 'Gestore')";
+        sqlx::query(user).bind(MODERATOR).execute(&self.owner).await.unwrap();
+        let login = "INSERT INTO identities (provider, provider_id, user_id) VALUES ('discord', $2, $1::uuid)";
+        sqlx::query(login).bind(MODERATOR).bind(FIRST_IN).execute(&self.owner).await.unwrap();
+        self.sign_in("discord", FIRST_IN).await
+    }
+
+    async fn report(&self, token: &str, body: Value) -> StatusCode {
+        self.ask(Method::POST, "/v1/reports", token, Some(body)).await.0
+    }
+
+    async fn judge(&self, token: &str, kind: &str, target: &str, remove: bool) -> StatusCode {
+        let body = json!({ "kind": kind, "target": target, "remove": remove });
+        self.ask(Method::POST, "/v1/moderation/reports", token, Some(body)).await.0
     }
 
     async fn sql(&self, sql: &'static str) {
@@ -827,7 +849,7 @@ async fn pages_and_input_resist_injection() {
     let path = format!("/v1/clips/{id}");
     assert_eq!(s.ask(Method::PATCH, &path, &me, Some(json!({ "title": evil, "game": evil }))).await.0, 200);
     assert_eq!(s.get(&path, &me).await.1["title"], evil, "kept as plain text");
-    for page in [format!("/c/{id}"), "/v1/login/discord/callback".into()] {
+    for page in [format!("/c/{id}"), format!("/c/{id}/report"), "/v1/login/discord/callback".into()] {
         let answer = s.visit(&page, "1.1.1.1").await;
         let policy = answer.headers()["content-security-policy"].to_str().unwrap().to_owned();
         assert!(policy.contains("default-src 'none'") && !policy.contains("script-src"));
@@ -909,6 +931,127 @@ async fn moderation() {
 }
 
 #[tokio::test]
+async fn reports_are_read_and_decided_in_the_app() {
+    let s = Server::start().await;
+    let (boss, anna, bruno) = (s.moderator().await, s.person("anna").await, s.person("bruno").await);
+    s.befriend(("anna", &anna), ("bruno", &bruno)).await;
+    let (clip, other) = (s.clip(&anna, "friends").await, s.clip(&anna, "friends").await);
+    let picture = s.http.put(format!("{}/v1/clips/{clip}/thumbnail", s.url)).bearer_auth(&anna);
+    assert_eq!(picture.body(std::fs::read(env("TEST_PICTURE")).unwrap()).send().await.unwrap().status(), 200);
+    let say = Some(json!({ "body": "parolacce" }));
+    let (_, said) = s.ask(Method::POST, &format!("/v1/clips/{other}/comments"), &anna, say).await;
+    let comment = said["id"].as_str().unwrap();
+
+    // Nothing to see before somebody reports it, not even for who runs the service.
+    for part in ["thumbnail", "watch"] {
+        assert_eq!(s.get(&format!("/v1/moderation/clips/{clip}/{part}"), &boss).await.0, 404);
+    }
+    assert_eq!(s.judge(&boss, "clip", &clip, true).await, 404);
+    assert_eq!(s.report(&bruno, json!({ "comment": comment, "reason": "harassment", "note": "offende" })).await, 200);
+    assert_eq!(s.report(&bruno, json!({ "clip": clip, "reason": "minor_safety" })).await, 200);
+    assert_eq!(s.report(&bruno, json!({ "clip": clip, "reason": "spam" })).await, 200, "twice is once");
+
+    // For everybody else these addresses do not exist.
+    for (who, status) in [(&anna, 404), (&bruno, 404), (&String::new(), 401)] {
+        assert_eq!(s.get("/v1/moderation/reports", who).await.0, status);
+        assert_eq!(s.get(&format!("/v1/moderation/clips/{clip}/watch"), who).await.0, status);
+        assert_eq!(s.get(&format!("/v1/moderation/clips/{clip}/thumbnail"), who).await.0, status);
+        assert_eq!(s.judge(who, "clip", &clip, true).await, status);
+    }
+    let (_, me) = s.get("/v1/me", &bruno).await;
+    assert_eq!((&me["moderator"], &me["open_reports"]), (&json!(false), &json!(0)));
+    let (_, me) = s.get("/v1/me", &boss).await;
+    assert_eq!((&me["moderator"], &me["open_reports"]), (&json!(true), &json!(2)));
+
+    let (_, list) = s.get("/v1/moderation/reports", &boss).await;
+    assert_eq!(list[0]["target"], clip, "the most serious first: {list}");
+    assert_eq!((&list[0]["handle"], &list[0]["title"]), (&json!("anna"), &json!("Ace")));
+    assert_eq!((&list[0]["has_thumbnail"], &list[0]["online"]), (&json!(true), &json!(true)));
+    assert_eq!(list[0]["reports"].as_array().unwrap().len(), 1);
+    assert_eq!((&list[1]["text"], &list[1]["reports"][0]["note"]), (&json!("parolacce"), &json!("offende")));
+    assert!(!list.to_string().contains("bruno"), "who reported stays unknown");
+    // A clip among friends, which this account could not open otherwise.
+    assert_eq!(s.get(&format!("/v1/clips/{clip}"), &boss).await.0, 404);
+    assert_eq!(s.get(&format!("/v1/moderation/clips/{clip}/thumbnail"), &boss).await.0, 200);
+    let (_, link) = s.get(&format!("/v1/moderation/clips/{clip}/watch"), &boss).await;
+    let video = async || s.http.get(link["url"].as_str().unwrap()).send().await.unwrap().status();
+    assert_eq!(video().await, 200);
+
+    // Nothing wrong: it stays, and it can be reported again later.
+    assert_eq!(s.judge(&boss, "clip", &clip, false).await, 200);
+    assert_eq!(s.get(&format!("/v1/clips/{clip}"), &bruno).await.0, 200);
+    assert_eq!(s.get(&format!("/v1/moderation/clips/{clip}/watch"), &boss).await.0, 404, "closed");
+    assert_eq!(s.report(&bruno, json!({ "clip": clip, "reason": "illegal" })).await, 200);
+    let (_, list) = s.get("/v1/moderation/reports", &boss).await;
+    assert_eq!(list[0]["reports"][0]["reason"], "illegal");
+
+    // Taken down: the file goes at once, also for who had the link already.
+    assert_eq!(s.judge(&boss, "clip", &clip, true).await, 200);
+    assert_eq!(s.get(&format!("/v1/clips/{clip}"), &anna).await.0, 404);
+    for _ in 0..50 {
+        if video().await == 404 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(video().await, 404);
+    assert_eq!(s.judge(&boss, "comment", comment, true).await, 200);
+    assert_eq!(s.get(&format!("/v1/clips/{other}/comments"), &bruno).await.1["items"], json!([]));
+    assert_eq!(s.get(&format!("/v1/clips/{other}"), &bruno).await.0, 200, "only the comment");
+    assert_eq!(s.report(&bruno, json!({ "user": "anna", "reason": "other" })).await, 200);
+    let (_, me) = s.get("/v1/me", &anna).await;
+    let anna_id = me["id"].as_str().unwrap();
+    assert_eq!(s.judge(&boss, "user", anna_id, true).await, 400, "people are not deleted from here");
+    assert_eq!(s.judge(&boss, "user", anna_id, false).await, 200);
+
+    // What its owner removed needs no decision.
+    assert_eq!(s.report(&bruno, json!({ "clip": other, "reason": "spam" })).await, 200);
+    assert_eq!(s.ask(Method::DELETE, &format!("/v1/clips/{other}"), &anna, None).await.0, 200);
+    assert_eq!(s.get("/v1/moderation/reports", &boss).await.1, json!([]));
+    jobs::clean(&s.app).await.unwrap();
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM reports WHERE resolved_at IS NULL").fetch_one(&s.owner).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_clip_with_a_link_can_be_reported_without_an_account() {
+    let s = Server::start().await;
+    let (boss, anna) = (s.moderator().await, s.person("anna").await);
+    let (link, friends) = (s.clip(&anna, "link").await, s.clip(&anna, "friends").await);
+    let page = async |path: String, language: &str| {
+        let ask = s.http.get(format!("{}{path}", s.url)).header("x-forwarded-for", ip());
+        let answer = ask.header("accept-language", language).send().await.unwrap();
+        (answer.status().as_u16(), answer.text().await.unwrap())
+    };
+    assert!(page(format!("/c/{link}"), "it-IT,it;q=0.9").await.1.contains("Segnala questa clip"));
+    assert!(page(format!("/c/{link}"), "de-DE,it;q=0.5").await.1.contains("Report this clip"));
+    assert!(page(format!("/c/{link}/report"), "en").await.1.contains("Send report"));
+    assert_eq!(page(format!("/c/{friends}/report"), "en").await.0, 404);
+
+    let send = async |clip: &str, from: &str, form: &[(&str, &str)]| {
+        let post = s.http.post(format!("{}/c/{clip}/report", s.url)).header("x-forwarded-for", from).form(form);
+        post.send().await.unwrap().status().as_u16()
+    };
+    assert_eq!(send(&friends, "3.3.3.3", &[("reason", "spam")]).await, 404);
+    for form in [vec![], vec![("reason", "boh")], vec![("reason", "spam"), ("note", "\u{1b}[2J")]] {
+        assert_eq!(send(&link, "3.3.3.4", &form).await, 400);
+    }
+    for n in 0..8 {
+        let note = [("reason", "copyright"), ("note", "è mia\r\ndavvero")];
+        assert_eq!(send(&link, &format!("3.3.4.{n}"), &note).await, 200);
+    }
+    let (_, list) = s.get("/v1/moderation/reports", &boss).await;
+    assert_eq!(list[0]["reports"].as_array().unwrap().len(), 5, "a crowd does not fill the database");
+    assert_eq!(list[0]["reports"][0]["note"], "è mia\ndavvero");
+    let mut last = 200;
+    for _ in 0..=10 {
+        last = send(&link, "3.3.3.5", &[("reason", "spam")]).await;
+    }
+    assert_eq!(last, 429);
+}
+
+#[tokio::test]
 async fn lists_continue_without_gaps_or_repeats() {
     let s = Server::start().await;
     let me = s.person("anna").await;
@@ -978,6 +1121,10 @@ async fn the_server_role_is_limited() {
 async fn stay_up() {
     let listener = tokio::net::TcpListener::bind(env("STAY_UP")).await.unwrap();
     let url = format!("http://{}", env("STAY_UP"));
-    let _server = Server::on(listener, url, Limits::default()).await;
+    let server = Server::on(listener, url, Limits::default()).await;
+    // With MODERATOR set, the first person who signs in finds an account that reads the reports.
+    if std::env::var_os("MODERATOR").is_some() {
+        server.moderator().await;
+    }
     std::future::pending::<()>().await;
 }

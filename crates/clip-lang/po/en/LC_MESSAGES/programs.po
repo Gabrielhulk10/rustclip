@@ -706,3 +706,54 @@ msgstr "Choose the music"
 
 msgid "Musica"
 msgstr "Music"
+
+msgid "Togliere questa clip?"
+msgstr "Take this clip down?"
+
+msgid "La copia online, il link, i mi piace e i commenti si cancellano per sempre, per tutti. L'originale resta sul PC di chi l'ha fatta."
+msgstr "The online copy, the link, the likes and the comments are deleted forever, for everyone. The original stays on the PC of whoever made it."
+
+msgid "Togliere questo commento?"
+msgstr "Remove this comment?"
+
+msgid "Si cancella per sempre, per tutti."
+msgstr "It is deleted forever, for everyone."
+
+msgid "La nota può avere fino a 500 caratteri."
+msgstr "The note can have up to 500 characters."
+
+msgid "Contenuto illegale"
+msgstr "Illegal content"
+
+msgid "Mette in pericolo un minore"
+msgstr "Puts a minor in danger"
+
+msgid "Insulti, minacce o molestie"
+msgstr "Insults, threats or harassment"
+
+msgid "Usa materiale di altri senza permesso"
+msgstr "Uses someone else's work without permission"
+
+msgid "Spam o truffa"
+msgstr "Spam or scam"
+
+msgid "Altro"
+msgstr "Something else"
+
+msgid "Segnalazione inviata. Grazie: la guarderemo appena possibile"
+msgstr "Report sent. Thank you: we will look at it as soon as possible"
+
+msgid "Commento di {name}"
+msgstr "Comment by {name}"
+
+msgid "@{handle}, sotto «{clip}»"
+msgstr "@{handle}, under “{clip}”"
+
+msgid "Profilo di {name}"
+msgstr "Profile of {name}"
+
+msgid "Tolto: non lo vede più nessuno"
+msgstr "Taken down: nobody sees it any more"
+
+msgid "Segnalazione chiusa: resta online"
+msgstr "Report closed: it stays online"
