@@ -57,7 +57,8 @@ fn used(folder: &str, ending: &str, calls: &[&str]) -> BTreeSet<Key> {
     }
     let mut keys = BTreeSet::new();
     for file in found {
-        let code = std::fs::read_to_string(file).unwrap();
+        // Git on Windows may end the lines in its own way; the compiler reads them like the others.
+        let code = std::fs::read_to_string(file).unwrap().replace("\r\n", "\n");
         for call in calls {
             texts(&code, call, &mut keys);
         }
