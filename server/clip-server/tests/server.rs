@@ -1122,7 +1122,9 @@ async fn stay_up() {
     let listener = tokio::net::TcpListener::bind(env("STAY_UP")).await.unwrap();
     let url = format!("http://{}", env("STAY_UP"));
     let server = Server::on(listener, url, Limits::default()).await;
-    // The first person who signs in can read the reports.
-    server.moderator().await;
+    // With MODERATOR set, the first person who signs in finds an account that reads the reports.
+    if std::env::var_os("MODERATOR").is_some() {
+        server.moderator().await;
+    }
     std::future::pending::<()>().await;
 }
